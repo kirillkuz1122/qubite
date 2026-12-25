@@ -1,0 +1,58 @@
+# Временная быстрая проверка ветки android-ink. Перед вливанием в main удаляется.
+name: ink-dev
+on:
+  push:
+    branches: [android-ink]
+    paths: ['crates/**', 'apps/web/**', 'packages/**', '.github/workflows/ink-dev.yml']
+concurrency: { group: 'ink-dev-${{ github.ref }}', cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18-trixie
+        env: { POSTGRES_USER: qubite, POSTGRES_PASSWORD: qubite }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U qubite" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://qubite:qubite@127.0.0.1:5432/postgres
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy -p qubite-server --all-targets --locked
+      - run: cargo test -p qubite-server --locked --lib --test ink --test policy --test api
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile && pnpm gen:api
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api-client
+          path: |
+            packages/api-client/openapi.json
+            packages/api-client/src/schema.ts
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - if: always()
+        run: pnpm typecheck
+      - if: always()
+        run: pnpm lint
+      - if: always()
+        run: pnpm format:check
+      - if: always()
+        run: pnpm test
+      - if: always()
+        run: pnpm build
