@@ -114,6 +114,17 @@ const sectionRoutes = [
     path: '/docs/$id',
     component: () => null,
   }),
+  // «Рисование» (INK-005): список и тетрадь рисует раздел по адресу
+  createRoute({
+    getParentRoute: () => appRoute,
+    path: '/ink',
+    component: () => null,
+  }),
+  createRoute({
+    getParentRoute: () => appRoute,
+    path: '/ink/$id',
+    component: () => null,
+  }),
   // CAL-001b: экран и пункт навигации подключены в AppShell.
   createRoute({
     getParentRoute: () => appRoute,

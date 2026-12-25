@@ -433,6 +433,7 @@ impl AppState {
         ink::get_page,
         ink::remove_page,
         ink::preview,
+        ink::cover,
         ink::put_pdf,
         ink::get_pdf,
         ink::ask
@@ -1313,6 +1314,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
                 .layer(DefaultBodyLimit::max(ink::MAX_PAGE_BODY)),
         )
         .route("/api/v1/ink/{id}/pages/{page}/preview", get(ink::preview))
+        .route("/api/v1/ink/{id}/cover", get(ink::cover))
         .route(
             "/api/v1/ink/{id}/pdf",
             get(ink::get_pdf)

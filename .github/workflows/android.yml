@@ -45,7 +45,7 @@ jobs:
           KEY: ${{ secrets.ANDROID_KEYSTORE }}
         run: printf '%s' "$KEY" | base64 -d > release.jks
       - name: Тесты
-        run: ./gradlew --no-daemon :app:testReleaseUnitTest
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: APK
         run: |
           set -euo pipefail

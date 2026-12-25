@@ -735,6 +735,44 @@ pub async fn preview(
     authorize::<Read>(&state, &session, MODULE).await?;
     let mut conn = connection(&state).await?;
     owned(&mut conn, session.0.account_id, id).await?;
+    picture(&mut conn, id, page, &headers).await
+}
+
+/// Обложка: картинка первой страницы, у которой она есть. Её показывает рисунок в документе.
+#[utoipa::path(get, path = "/api/v1/ink/{id}/cover", tag = "ink",
+    params(("id" = Uuid, Path, description = "ID тетради")),
+    responses(
+        (status = 200, description = "WebP, PNG или JPEG", content_type = "image/webp", body = Vec<u8>),
+        (status = 304, description = "Не изменилась"),
+        (status = 404, description = "Картинок ещё нет или тетрадь чужая", body = ApiErrorBody),
+    ))]
+pub async fn cover(
+    State(state): State<AppState>,
+    session: Authenticated,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    authorize::<Read>(&state, &session, MODULE).await?;
+    let mut conn = connection(&state).await?;
+    owned(&mut conn, session.0.account_id, id).await?;
+    let page: Uuid = sqlx::query_scalar(
+        "SELECT page_id FROM ink_pages WHERE notebook_id = $1 AND preview IS NOT NULL \
+         ORDER BY position, page_id LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_error)?
+    .ok_or_else(not_found)?;
+    picture(&mut conn, id, page, &headers).await
+}
+
+async fn picture(
+    conn: &mut PgConnection,
+    id: Uuid,
+    page: Uuid,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
     let revision: i64 = sqlx::query_scalar(
         "SELECT revision FROM ink_pages \
          WHERE notebook_id = $1 AND page_id = $2 AND preview IS NOT NULL",
@@ -745,7 +783,7 @@ pub async fn preview(
     .await
     .map_err(db_error)?
     .ok_or_else(not_found)?;
-    let tag = format!("\"{revision}\"");
+    let tag = format!("\"{page}-{revision}\"");
     let caching = [
         (header::ETAG, tag.clone()),
         (header::CACHE_CONTROL, "private, no-cache".to_owned()),

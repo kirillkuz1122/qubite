@@ -72,7 +72,10 @@ async fn pages_are_saved_found_and_never_silently_overwritten() {
     let picture = me.get(address, &format!("{path}/preview")).await;
     assert_eq!(picture.status, 200);
     assert_eq!(picture.headers["content-type"], "image/png");
-    assert_eq!(picture.headers["etag"], "\"2\"");
+    assert_eq!(picture.headers["etag"], format!("\"{sheet}-2\""));
+    let cover = me.get(address, &format!("/api/v1/ink/{id}/cover")).await;
+    assert_eq!(cover.status, 200);
+    assert_eq!(cover.headers["etag"], picture.headers["etag"]);
 
     // Поиск: по рукописному тексту в другой форме слова и по названию.
     for q in ["импульс", "физик"] {

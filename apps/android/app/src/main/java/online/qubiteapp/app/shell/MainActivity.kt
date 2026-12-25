@@ -119,6 +119,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        // Вернулись с экрана рисования: документу пора обновить картинку.
+        if (ours(web.url?.toUri())) web.evaluateJavascript("window.dispatchEvent(new Event('qubite:drawing'))", null)
         InkSync.poke(this, (application as QubiteApp).scope, wait = 1_500)
     }
     override fun onPause() {

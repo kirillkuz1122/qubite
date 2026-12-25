@@ -15,6 +15,7 @@ import {
   type LexicalNode,
 } from 'lexical';
 import type { DocLink } from '@qubite/sync-client';
+import { $createInkNode, $isInkNode, InkNode } from './InkNode';
 import { $createMentionNode, $isMentionNode, MentionNode } from './MentionNode';
 import {
   $createBlockNode,
@@ -28,6 +29,7 @@ import {
 export const DOC_NODES = [
   BlockNode,
   MentionNode,
+  InkNode,
   {
     replace: ParagraphNode,
     with: () => $createBlockNode(),
@@ -121,6 +123,18 @@ const paragraph: ElementTransformer = {
   },
 };
 
+/** Рисунок — строка `![Рисунок](qubite-ink://id)`: в чужом редакторе видно, что здесь был рисунок. */
+const drawing: ElementTransformer = {
+  type: 'element',
+  dependencies: [InkNode],
+  regExp:
+    /^!\[[^\]]*\]\(qubite-ink:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)\s*$/i,
+  export: (node) => ($isInkNode(node) ? `![Рисунок](qubite-ink://${node.getTarget()})` : null),
+  replace(parent, _children, match) {
+    parent.replace($createInkNode(match[1]!.toLowerCase()));
+  },
+};
+
 const MENTION_PATTERN =
   /\[@((?:\\.|[^\]\\])*)\]\(qubite:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/i;
 
@@ -149,6 +163,7 @@ function mention(links: readonly DocLink[]): TextMatchTransformer {
 
 export const DOC_TRANSFORMERS: Transformer[] = [
   code,
+  drawing,
   ...blocks,
   paragraph,
   mention([]),

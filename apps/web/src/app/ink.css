@@ -1,0 +1,154 @@
+/* INK-005: рисунки с планшета. Листы — светлая бумага в обеих темах, как на планшете. */
+.ink-search {
+  max-width: 460px;
+}
+.ink-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
+  gap: 24px 16px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ink-grid li {
+  min-width: 0;
+}
+.ink-card.q-btn {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  justify-items: stretch;
+}
+.ink-cover {
+  display: block;
+  aspect-ratio: 0.78;
+  margin-bottom: 4px;
+  overflow: hidden;
+  border: 1px solid var(--q-line);
+  border-radius: 10px;
+  background: var(--q-panel);
+}
+.ink-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.ink-cover-fit img {
+  object-fit: contain;
+  object-position: center;
+}
+.ink-card-title,
+.ink-card-when {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ink-card-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--q-ink);
+}
+.ink-card-when {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--q-dim);
+}
+.ink-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.ink-title {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ink-pages {
+  display: grid;
+  gap: 16px;
+}
+.ink-page {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--q-line);
+  border-radius: 10px;
+  background: var(--q-panel);
+}
+.ink-page img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ink-form {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+}
+.ink-form .q-field {
+  width: 100%;
+}
+.ink-form p {
+  margin: 0;
+}
+
+/* Рисунок внутри документа */
+.docs-ink {
+  position: relative;
+  margin: 12px 0;
+}
+.docs-ink-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--q-mute);
+  font: 500 12px/1 var(--q-text);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .docs-ink:not(:hover, :focus-within) .docs-ink-remove {
+    opacity: 0;
+  }
+}
+.docs-ink a {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--q-line);
+  border-radius: 10px;
+  background: var(--q-panel);
+  color: var(--q-mute);
+  text-decoration: none;
+}
+.docs-ink img {
+  display: block;
+  width: 100%;
+  max-height: 480px;
+  object-fit: contain;
+}
+.docs-ink span {
+  display: none;
+  padding: 16px;
+  font-size: 13px;
+}
+.docs-ink[data-empty] img {
+  display: none;
+}
+.docs-ink[data-empty] span {
+  display: block;
+}
+.ink-picker {
+  max-height: 60dvh;
+  overflow-y: auto;
+}

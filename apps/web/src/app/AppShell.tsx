@@ -63,9 +63,11 @@ import { usePult } from './pult';
 import { DocsScreen } from './screens/Docs';
 import { HomeScreen } from './screens/Home';
 import { InboxScreen } from './screens/Inbox';
+import { InkScreen } from './screens/Ink';
 import { PlannerScreen } from './screens/Planner';
 import { SettingsScreen } from './screens/Settings';
 import { TodayScreen } from './screens/Today';
+import { androidApp } from './android';
 import { reveal } from './reveal';
 import { useStore, type State } from './state';
 import { useInbox } from './inbox-context';
@@ -76,7 +78,7 @@ import { installViewportVars } from './viewport';
 import './app.css';
 
 // CAL-001b ограничен подключением раздела в оболочке: общий Command пока не меняем.
-type ShellSectionId = SectionId | 'calendar' | 'english' | 'pult';
+type ShellSectionId = SectionId | 'calendar' | 'english' | 'ink' | 'pult';
 type ShellSection = Omit<Section, 'id' | 'path'> & { id: ShellSectionId; path: string };
 /* «Английский» — отдельный модуль, а не вкладка Агента (DS-013, находка 22, D-914) */
 const ENGLISH: ShellSection = {
@@ -85,6 +87,15 @@ const ENGLISH: ShellSection = {
   name: 'Английский',
   title: 'АНГЛИЙСКИЙ',
   icon: 'learn',
+  who: 'neit',
+};
+/* «Рисование» (INK-005): в приложении — экран со стилусом, на сайте — просмотр и поиск */
+const INK: ShellSection = {
+  id: 'ink',
+  path: '/ink',
+  name: 'Рисование',
+  title: 'РИСОВАНИЕ',
+  icon: 'ink',
   who: 'neit',
 };
 /* «Пульт» агентов (HAR-002, AOS-5) — модуль только для владельца (D-949) */
@@ -98,7 +109,7 @@ const PULT: ShellSection = {
 };
 const SECTIONS = [...BASE_SECTIONS, PULT].flatMap<ShellSection>((section) =>
   section.id === 'docs'
-    ? [section, ENGLISH]
+    ? [section, INK, ENGLISH]
     : section.id === 'planner'
       ? [
           section,
@@ -124,6 +135,7 @@ const SCREENS: Record<ShellSectionId, () => ReactNode> = {
   pult: () => <PultScreen />,
   agent: () => <AgentScreen />,
   docs: () => <DocsScreen />,
+  ink: () => <InkScreen />,
   settings: () => <SettingsScreen />,
 };
 
@@ -205,6 +217,8 @@ function subtitle(
       return 'что сделал и почему · любое — откатить';
     case 'docs':
       return 'заметки и документы · доступны без сети';
+    case 'ink':
+      return 'тетради и черновики с планшета';
     case 'settings':
       return 'вид, помощники, голос и аккаунт';
     case 'pult':
@@ -225,6 +239,13 @@ export function AppShell() {
   const me = useMe().data;
   const owner = !!me?.is_owner;
   const pult = usePult(owner);
+  /* приложению — тема для полос и рисования и аккаунт: у каждого свои тетради на планшете */
+  const { theme } = useLook();
+  useEffect(() => androidApp()?.setTheme(theme === 'dark'), [theme]);
+  const account = me?.id;
+  useEffect(() => {
+    if (account) androidApp()?.signedIn(account);
+  }, [account]);
   const waiting = pult.data?.counts.waiting ?? 0;
   const [documents, setDocuments] = useState<State['docs']>([]);
   useEffect(() => installViewportVars(), []);
@@ -320,7 +341,11 @@ export function AppShell() {
 
   /* ---------- что оболочка даёт разделам ---------- */
   const go = useCallback(
-    (to: ShellSectionId) => void navigate({ to: SECTIONS.find((s) => s.id === to)!.path }),
+    (to: ShellSectionId) => {
+      const app = to === 'ink' ? androidApp() : undefined;
+      if (app) app.openDrawing();
+      else void navigate({ to: SECTIONS.find((s) => s.id === to)!.path });
+    },
     [navigate],
   );
   const helperOn = state.helpers[sec.who];
