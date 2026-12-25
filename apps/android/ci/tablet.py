@@ -1,5 +1,5 @@
 """Живая проверка на эмуляторе планшета: ставит APK, рисует стилусом, снимает экраны в shots/."""
-import pathlib, re, subprocess, sys, time
+import pathlib, re, subprocess, sys, time, zipfile
 import xml.etree.ElementTree as ET
 
 PKG = "online.qubiteapp.app"
@@ -45,6 +45,7 @@ def pen(points, hold=0):
 def alive(where):
     if not sh(f"pidof {PKG}", check=False).strip(): failures.append(f"приложение закрылось: {where}"); print("УПАЛО", where, flush=True)
 
+if "assets/licenses.txt" not in zipfile.ZipFile(sys.argv[1]).namelist(): failures.append("в APK нет лицензий чужого кода")
 adb("install", "-r", sys.argv[1])
 sh("settings put system accelerometer_rotation 0"); sh("cmd locale set-device-locale ru-RU", check=False)
 adb("logcat", "-c")
