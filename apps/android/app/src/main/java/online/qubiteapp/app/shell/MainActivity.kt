@@ -6,7 +6,11 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -48,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -103,7 +108,7 @@ class MainActivity : ComponentActivity() {
         frame.addView(web, full)
         frame.addView(ComposeView(this).apply { setContent { QubiteTheme { Over() } } }, FrameLayout.LayoutParams(full))
         setContentView(frame)
-        paint(ThemeChoice.dark(this) ?: true)
+        paint(ThemeChoice.dark(this) ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES))
         ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             (view.layoutParams as FrameLayout.LayoutParams).apply { setMargins(bars.left, bars.top, bars.right, bars.bottom) }
@@ -114,6 +119,14 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         if (web.url == null) web.loadUrl(Api.SITE + "/home")
         lifecycleScope.launch { update = Updates.check(this@MainActivity) }
+        // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online)
+    }
+
+    private val online = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) {
+            if (now.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) runOnUiThread { if (offline && !isDestroyed) web.reload() }
+        }
     }
 
     override fun onResume() {
@@ -129,7 +142,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
-    override fun onDestroy() { frame.removeView(web); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(online); frame.removeView(web); web.destroy(); super.onDestroy() }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setUp(web: WebView) {
@@ -263,7 +276,7 @@ class MainActivity : ComponentActivity() {
         if (offline) Box(Modifier.fillMaxSize().background(c.bg).padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 QText("НЕТ СЕТИ", QText.dots, c.ink)
-                QText("Рисовать можно и так: всё сохранится на устройстве и отправится само.", QText.body, c.mute, Modifier.widthIn(max = 420.dp))
+                QText("Рисовать можно и так: всё сохранится на устройстве и отправится само.", QText.body.copy(textAlign = TextAlign.Center), c.mute, Modifier.widthIn(max = 420.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     QButton("Рисование", { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }, kind = ButtonKind.Fill)
                     QButton("Повторить", { web.reload() })

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 /** Лист изменился не из редактора (пришёл с другого устройства): [before] — общие штрихи до слияния. */
@@ -29,6 +30,8 @@ class InkStore private constructor(private val root: File) {
     private val outside = MutableSharedFlow<OutsideChange>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val notebooks: StateFlow<Map<String, Notebook>> = books
     val outsideChanges: SharedFlow<OutsideChange> = outside
+    /** Растёт, когда обновилась чья-то обложка: картинка лежит файлом, список сам этого не заметит. */
+    val covers = MutableStateFlow(0)
 
     init {
         root.mkdirs()
@@ -114,6 +117,7 @@ class InkStore private constructor(private val root: File) {
         val file = cover(notebook); val temp = File(file.path + ".tmp")
         FileOutputStream(temp).use { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it) }
         temp.renameTo(file)
+        covers.update { it + 1 }
     }
 
     private fun save(notebook: Notebook): Notebook {

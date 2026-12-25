@@ -240,7 +240,8 @@ class LibraryActivity : ComponentActivity() {
     private fun Cover(book: Notebook, open: () -> Unit, more: () -> Unit) {
         val c = LocalColors.current
         val shape = RoundedCornerShape(10.dp)
-        val picture by produceState<ImageBitmap?>(null, book.id, book.updated, book.pages.firstOrNull()?.revision) {
+        val covers by store.covers.collectAsState()
+        val picture by produceState<ImageBitmap?>(null, book.id, covers) {
             value = withContext(Dispatchers.IO) { store.cover(book.id).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
         }
         Column(Modifier.clip(shape).combinedClickable(onLongClick = more, onLongClickLabel = "Название и удаление", onClick = open).semantics { contentDescription = book.title }) {

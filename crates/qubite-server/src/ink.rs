@@ -207,7 +207,7 @@ type ItemRow = (
 );
 
 /// Мои тетради и черновики; с `q` — поиск по названию и рукописному тексту.
-#[utoipa::path(get, path = "/api/v1/ink", tag = "ink", params(ListQuery),
+#[utoipa::path(get, path = "/api/v1/ink", tag = "ink", operation_id = "ink_list", params(ListQuery),
     responses(
         (status = 200, description = "Свежие сверху, до 500", body = InkList),
         (status = 403, description = "Нет права читать Рисование", body = ApiErrorBody),
@@ -341,7 +341,7 @@ async fn pdf_of(
 }
 
 /// Создать тетрадь. Повтор с тем же ID возвращает уже созданную.
-#[utoipa::path(post, path = "/api/v1/ink", tag = "ink", request_body = InkCreate,
+#[utoipa::path(post, path = "/api/v1/ink", tag = "ink", operation_id = "ink_create", request_body = InkCreate,
     responses(
         (status = 200, description = "Тетрадь", body = InkNotebook),
         (status = 400, description = "Неверное название или вид", body = ApiErrorBody),
@@ -399,7 +399,7 @@ pub async fn create(
 }
 
 /// Тетрадь и её страницы.
-#[utoipa::path(get, path = "/api/v1/ink/{id}", tag = "ink",
+#[utoipa::path(get, path = "/api/v1/ink/{id}", tag = "ink", operation_id = "ink_get",
     params(("id" = Uuid, Path, description = "ID тетради")),
     responses(
         (status = 200, description = "Тетрадь", body = InkNotebook),
@@ -423,7 +423,7 @@ pub struct InkRename {
 }
 
 /// Переименовать тетрадь: побеждает последнее название.
-#[utoipa::path(patch, path = "/api/v1/ink/{id}", tag = "ink", request_body = InkRename,
+#[utoipa::path(patch, path = "/api/v1/ink/{id}", tag = "ink", operation_id = "ink_rename", request_body = InkRename,
     params(("id" = Uuid, Path, description = "ID тетради")),
     responses(
         (status = 200, description = "Тетрадь", body = InkNotebook),
@@ -454,7 +454,7 @@ pub async fn rename(
 }
 
 /// Удалить тетрадь (мягко: данные остаются в базе). Повтор безвреден.
-#[utoipa::path(delete, path = "/api/v1/ink/{id}", tag = "ink",
+#[utoipa::path(delete, path = "/api/v1/ink/{id}", tag = "ink", operation_id = "ink_remove",
     params(("id" = Uuid, Path, description = "ID тетради")),
     responses(
         (status = 204, description = "Удалена"),
@@ -518,7 +518,7 @@ pub struct InkPage {
 }
 
 /// Сохранить страницу.
-#[utoipa::path(put, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink", request_body = InkPageWrite,
+#[utoipa::path(put, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink", operation_id = "ink_put_page", request_body = InkPageWrite,
     params(("id" = Uuid, Path, description = "ID тетради"), ("page" = Uuid, Path, description = "ID страницы")),
     responses(
         (status = 200, description = "Сохранено", body = InkPageSaved),
@@ -648,7 +648,7 @@ pub async fn put_page(
 type PageRow = (f64, f32, f32, String, Option<i32>, i64, Vec<u8>);
 
 /// Забрать страницу со штрихами.
-#[utoipa::path(get, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink",
+#[utoipa::path(get, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink", operation_id = "ink_get_page",
     params(("id" = Uuid, Path, description = "ID тетради"), ("page" = Uuid, Path, description = "ID страницы")),
     responses(
         (status = 200, description = "Страница", body = InkPage),
@@ -686,7 +686,7 @@ pub async fn get_page(
 }
 
 /// Удалить страницу. Повтор безвреден.
-#[utoipa::path(delete, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink",
+#[utoipa::path(delete, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink", operation_id = "ink_remove_page",
     params(("id" = Uuid, Path, description = "ID тетради"), ("page" = Uuid, Path, description = "ID страницы")),
     responses(
         (status = 204, description = "Удалена"),
@@ -719,7 +719,7 @@ pub async fn remove_page(
 }
 
 /// Картинка страницы. `ETag` — версия страницы: сайт не качает её повторно.
-#[utoipa::path(get, path = "/api/v1/ink/{id}/pages/{page}/preview", tag = "ink",
+#[utoipa::path(get, path = "/api/v1/ink/{id}/pages/{page}/preview", tag = "ink", operation_id = "ink_preview",
     params(("id" = Uuid, Path, description = "ID тетради"), ("page" = Uuid, Path, description = "ID страницы")),
     responses(
         (status = 200, description = "WebP, PNG или JPEG", content_type = "image/webp", body = Vec<u8>),
@@ -739,7 +739,7 @@ pub async fn preview(
 }
 
 /// Обложка: картинка первой страницы, у которой она есть. Её показывает рисунок в документе.
-#[utoipa::path(get, path = "/api/v1/ink/{id}/cover", tag = "ink",
+#[utoipa::path(get, path = "/api/v1/ink/{id}/cover", tag = "ink", operation_id = "ink_cover",
     params(("id" = Uuid, Path, description = "ID тетради")),
     responses(
         (status = 200, description = "WebP, PNG или JPEG", content_type = "image/webp", body = Vec<u8>),
@@ -809,7 +809,7 @@ async fn picture(
 }
 
 /// Прислать исходный PDF тетради. Второй раз тот же файл не пишется.
-#[utoipa::path(put, path = "/api/v1/ink/{id}/pdf", tag = "ink",
+#[utoipa::path(put, path = "/api/v1/ink/{id}/pdf", tag = "ink", operation_id = "ink_put_pdf",
     params(("id" = Uuid, Path, description = "ID тетради")),
     request_body(content = Vec<u8>, content_type = "application/pdf"),
     responses(
@@ -847,7 +847,7 @@ pub async fn put_pdf(
 }
 
 /// Скачать исходный PDF.
-#[utoipa::path(get, path = "/api/v1/ink/{id}/pdf", tag = "ink",
+#[utoipa::path(get, path = "/api/v1/ink/{id}/pdf", tag = "ink", operation_id = "ink_get_pdf",
     params(("id" = Uuid, Path, description = "ID тетради")),
     responses(
         (status = 200, description = "PDF", content_type = "application/pdf", body = Vec<u8>),
@@ -914,7 +914,7 @@ pub struct InkAnswer {
 }
 
 /// Спросить агента про обведённое.
-#[utoipa::path(post, path = "/api/v1/ink/ask", tag = "ink", request_body = InkAsk,
+#[utoipa::path(post, path = "/api/v1/ink/ask", tag = "ink", operation_id = "ink_ask", request_body = InkAsk,
     responses(
         (status = 200, description = "Ответ простым текстом", body = InkAnswer),
         (status = 400, description = "Нет картинки или слишком длинный вопрос", body = ApiErrorBody),

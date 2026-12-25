@@ -3,6 +3,7 @@ package online.qubiteapp.app.ink.screen
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -78,7 +79,13 @@ class EditorActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!::view.isInitialized) return
-        view.finish(); doc.flush()
+        view.finish()
+        val saved = doc.flush(); val id = doc.id
+        // Обложка — сразу и без сети: в списке должен быть виден сам рисунок.
+        (application as QubiteApp).scope.launch(Dispatchers.IO) {
+            saved.join()
+            try { InkSync.cover(store, id) } catch (error: IOException) { Log.w("Qubite", "обложка", error) }
+        }
         InkSync.poke(this, (application as QubiteApp).scope, wait = 1_000)
         // Приложение могут закрыть раньше, чем уйдёт запрос: дошлёт планировщик.
         InkSync.later(this)

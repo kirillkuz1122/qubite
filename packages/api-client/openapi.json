@@ -9530,7 +9530,7 @@
       "get": {
         "tags": ["ink"],
         "summary": "Мои тетради и черновики; с `q` — поиск по названию и рукописному тексту.",
-        "operationId": "list",
+        "operationId": "ink_list",
         "parameters": [
           {
             "name": "q",
@@ -9568,7 +9568,7 @@
       "post": {
         "tags": ["ink"],
         "summary": "Создать тетрадь. Повтор с тем же ID возвращает уже созданную.",
-        "operationId": "create",
+        "operationId": "ink_create",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9627,7 +9627,7 @@
       "post": {
         "tags": ["ink"],
         "summary": "Спросить агента про обведённое.",
-        "operationId": "ask",
+        "operationId": "ink_ask",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9686,7 +9686,7 @@
       "get": {
         "tags": ["ink"],
         "summary": "Тетрадь и её страницы.",
-        "operationId": "get",
+        "operationId": "ink_get",
         "parameters": [
           {
             "name": "id",
@@ -9725,7 +9725,7 @@
       "delete": {
         "tags": ["ink"],
         "summary": "Удалить тетрадь (мягко: данные остаются в базе). Повтор безвреден.",
-        "operationId": "remove",
+        "operationId": "ink_remove",
         "parameters": [
           {
             "name": "id",
@@ -9757,7 +9757,7 @@
       "patch": {
         "tags": ["ink"],
         "summary": "Переименовать тетрадь: побеждает последнее название.",
-        "operationId": "rename",
+        "operationId": "ink_rename",
         "parameters": [
           {
             "name": "id",
@@ -9814,11 +9814,60 @@
         }
       }
     },
+    "/api/v1/ink/{id}/cover": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Обложка: картинка первой страницы, у которой она есть. Её показывает рисунок в документе.",
+        "operationId": "ink_cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "WebP, PNG или JPEG",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Не изменилась"
+          },
+          "404": {
+            "description": "Картинок ещё нет или тетрадь чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ink/{id}/pages/{page}": {
       "get": {
         "tags": ["ink"],
         "summary": "Забрать страницу со штрихами.",
-        "operationId": "get_page",
+        "operationId": "ink_get_page",
         "parameters": [
           {
             "name": "id",
@@ -9867,7 +9916,7 @@
       "put": {
         "tags": ["ink"],
         "summary": "Сохранить страницу.",
-        "operationId": "put_page",
+        "operationId": "ink_put_page",
         "parameters": [
           {
             "name": "id",
@@ -9946,7 +9995,7 @@
       "delete": {
         "tags": ["ink"],
         "summary": "Удалить страницу. Повтор безвреден.",
-        "operationId": "remove_page",
+        "operationId": "ink_remove_page",
         "parameters": [
           {
             "name": "id",
@@ -9990,7 +10039,7 @@
       "get": {
         "tags": ["ink"],
         "summary": "Картинка страницы. `ETag` — версия страницы: сайт не качает её повторно.",
-        "operationId": "preview",
+        "operationId": "ink_preview",
         "parameters": [
           {
             "name": "id",
@@ -10049,7 +10098,7 @@
       "get": {
         "tags": ["ink"],
         "summary": "Скачать исходный PDF.",
-        "operationId": "get_pdf",
+        "operationId": "ink_get_pdf",
         "parameters": [
           {
             "name": "id",
@@ -10093,7 +10142,7 @@
       "put": {
         "tags": ["ink"],
         "summary": "Прислать исходный PDF тетради. Второй раз тот же файл не пишется.",
-        "operationId": "put_pdf",
+        "operationId": "ink_put_pdf",
         "parameters": [
           {
             "name": "id",

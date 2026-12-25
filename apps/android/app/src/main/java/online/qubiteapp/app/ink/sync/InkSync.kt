@@ -205,7 +205,8 @@ object InkSync {
         for (book in store.notebooks.value.values) if (book.created && !book.waiting && book.id !in there) store.forget(book.id)
     }
 
-    private fun cover(store: InkStore, id: String) {
+    /** Обложка для списка: первый лист тетради или весь черновик. */
+    fun cover(store: InkStore, id: String) {
         val book = store[id] ?: return
         val page = book.pages.firstOrNull() ?: return
         val strokes = store.strokes(id, page.id) ?: return

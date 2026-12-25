@@ -161,7 +161,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, value: T, onPick: (T) -> Unit,
         options.forEach { (option, text) ->
             val on = option == value
             Box(
-                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).background(if (on) c.panel2 else Color.Transparent)
+                Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).background(if (on) c.panel else Color.Transparent)
                     .clickable(role = Role.Tab) { onPick(option) }.semantics { selected = on }.padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }

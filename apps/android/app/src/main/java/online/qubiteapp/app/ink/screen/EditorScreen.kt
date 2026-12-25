@@ -133,7 +133,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top,
         ) {
             FloatingPanel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(DotIcons.Back, "К рисункам", { activity.finish() })
                     Row(
                         Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { window = Window.Rename }.height(44.dp).padding(end = 14.dp),
@@ -146,7 +146,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             }
             if (wide) Tools(settings, tuning, { tuning = it })
             FloatingPanel {
-                Row {
+                Row(Modifier.padding(4.dp)) {
                     IconButton(DotIcons.Undo, "Отменить", { view.finish(); view.select(null); doc.undo() }, enabled = doc.canUndo)
                     IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
                     IconButton(DotIcons.More, "Ещё", { window = Window.More })
@@ -156,12 +156,12 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         if (!wide) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, tuning, { tuning = it }) }
 
         AnimatedVisibility(
-            tuning, Modifier.align(if (wide) Alignment.TopCenter else Alignment.BottomCenter).safeDrawingPadding().padding(top = if (wide) 64.dp else 0.dp, bottom = if (wide) 0.dp else 64.dp),
+            tuning, Modifier.align(if (wide) Alignment.TopCenter else Alignment.BottomCenter).safeDrawingPadding().padding(top = if (wide) 72.dp else 0.dp, bottom = if (wide) 0.dp else 72.dp),
             enter = scaleIn(spring(.6f, 500f), .9f) + fadeIn(), exit = scaleOut(targetScale = .95f) + fadeOut(),
         ) { Tuning(settings) { tuning = false } }
 
         // --- низ: лист и масштаб ---
-        if (wide || ask == null) FloatingPanel(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 60.dp)) {
+        if (wide || ask == null) FloatingPanel(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 68.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!doc.canvas) {
                     doc.pagesVersion
@@ -196,7 +196,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         }
 
         ask?.let { state ->
-            Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).padding(top = if (wide) 60.dp else 0.dp)) {
+            Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).padding(top = if (wide) 68.dp else 0.dp)) {
                 AskPanel(state, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
             }
         }
@@ -263,7 +263,7 @@ private fun SyncDot(waiting: Boolean) {
 private fun Tools(settings: InkSettings, tuning: Boolean, tune: (Boolean) -> Unit) {
     val c = LocalColors.current
     FloatingPanel {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             val icons = mapOf(PenKind.Pen to DotIcons.Pen, PenKind.Fountain to DotIcons.Fountain, PenKind.Pencil to DotIcons.Pencil, PenKind.Highlighter to DotIcons.Highlighter)
             for (pen in PenKind.entries) {
                 val on = settings.tool == Tool.Write && settings.pen == pen

@@ -105,7 +105,7 @@ for (const width of [1440, 360]) {
         'Маятник',
         `Период зависит от длины нити.\n![Рисунок](qubite-ink://${items[0]!.id})\nДальше — задача.`,
       );
-      await page.goto('/');
+      await page.goto('/home');
       await goSection(page, 'Рисование');
       await expect(page).toHaveURL(/\/ink$/);
       const cards = page.getByRole('region', { name: 'Рисунки' }).getByRole('listitem');
@@ -138,12 +138,12 @@ test('переименовать и удалить рисунок', async ({ pag
   await mockDocs(page);
   const items = await mockInk(page);
   await page.goto(`/ink/${items[2]!.id}`);
-  await page.getByRole('button', { name: 'Ещё' }).last().click();
+  await page.getByRole('article').getByRole('button', { name: 'Ещё' }).click();
   await page.getByRole('menuitem', { name: 'Переименовать' }).click();
   await page.getByRole('textbox', { name: 'Название' }).fill('Матанализ');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByRole('heading', { name: 'Матанализ' })).toBeVisible();
-  await page.getByRole('button', { name: 'Ещё' }).last().click();
+  await page.getByRole('article').getByRole('button', { name: 'Ещё' }).click();
   await page.getByRole('menuitem', { name: 'Удалить' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить' }).click();
   await expect(page).toHaveURL(/\/ink$/);
@@ -192,7 +192,7 @@ test('в приложении раздел открывает экран со с
   const docs = await mockDocs(page);
   const items = await mockInk(page);
   const doc = docs.add('Маятник', `![Рисунок](qubite-ink://${items[0]!.id})`);
-  await page.goto('/');
+  await page.goto('/home');
   await goSection(page, 'Рисование');
   await expect(page).not.toHaveURL(/\/ink/);
   await page.goto(`/docs/${doc}`);

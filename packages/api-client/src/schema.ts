@@ -2843,10 +2843,10 @@ export interface paths {
       cookie?: never;
     };
     /** Мои тетради и черновики; с `q` — поиск по названию и рукописному тексту. */
-    get: operations['list'];
+    get: operations['ink_list'];
     put?: never;
     /** Создать тетрадь. Повтор с тем же ID возвращает уже созданную. */
-    post: operations['create'];
+    post: operations['ink_create'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2863,7 +2863,7 @@ export interface paths {
     get?: never;
     put?: never;
     /** Спросить агента про обведённое. */
-    post: operations['ask'];
+    post: operations['ink_ask'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2878,15 +2878,32 @@ export interface paths {
       cookie?: never;
     };
     /** Тетрадь и её страницы. */
-    get: operations['get'];
+    get: operations['ink_get'];
     put?: never;
     post?: never;
     /** Удалить тетрадь (мягко: данные остаются в базе). Повтор безвреден. */
-    delete: operations['remove'];
+    delete: operations['ink_remove'];
     options?: never;
     head?: never;
     /** Переименовать тетрадь: побеждает последнее название. */
-    patch: operations['rename'];
+    patch: operations['ink_rename'];
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/cover': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Обложка: картинка первой страницы, у которой она есть. Её показывает рисунок в документе. */
+    get: operations['ink_cover'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/v1/ink/{id}/pages/{page}': {
@@ -2897,12 +2914,12 @@ export interface paths {
       cookie?: never;
     };
     /** Забрать страницу со штрихами. */
-    get: operations['get_page'];
+    get: operations['ink_get_page'];
     /** Сохранить страницу. */
-    put: operations['put_page'];
+    put: operations['ink_put_page'];
     post?: never;
     /** Удалить страницу. Повтор безвреден. */
-    delete: operations['remove_page'];
+    delete: operations['ink_remove_page'];
     options?: never;
     head?: never;
     patch?: never;
@@ -2916,7 +2933,7 @@ export interface paths {
       cookie?: never;
     };
     /** Картинка страницы. `ETag` — версия страницы: сайт не качает её повторно. */
-    get: operations['preview'];
+    get: operations['ink_preview'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2933,9 +2950,9 @@ export interface paths {
       cookie?: never;
     };
     /** Скачать исходный PDF. */
-    get: operations['get_pdf'];
+    get: operations['ink_get_pdf'];
     /** Прислать исходный PDF тетради. Второй раз тот же файл не пишется. */
-    put: operations['put_pdf'];
+    put: operations['ink_put_pdf'];
     post?: never;
     delete?: never;
     options?: never;
@@ -14835,7 +14852,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  ink_list: {
     parameters: {
       query?: {
         /** @description Слова из названия или рукописного текста; пусто — все, свежие сверху. */
@@ -14867,7 +14884,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  ink_create: {
     parameters: {
       query?: never;
       header?: never;
@@ -14918,7 +14935,7 @@ export interface operations {
       };
     };
   };
-  ask: {
+  ink_ask: {
     parameters: {
       query?: never;
       header?: never;
@@ -14969,7 +14986,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  ink_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -15001,7 +15018,7 @@ export interface operations {
       };
     };
   };
-  remove: {
+  ink_remove: {
     parameters: {
       query?: never;
       header?: never;
@@ -15031,7 +15048,7 @@ export interface operations {
       };
     };
   };
-  rename: {
+  ink_rename: {
     parameters: {
       query?: never;
       header?: never;
@@ -15076,7 +15093,46 @@ export interface operations {
       };
     };
   };
-  get_page: {
+  ink_cover: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description WebP, PNG или JPEG */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/webp': number[];
+        };
+      };
+      /** @description Не изменилась */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Картинок ещё нет или тетрадь чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_get_page: {
     parameters: {
       query?: never;
       header?: never;
@@ -15110,7 +15166,7 @@ export interface operations {
       };
     };
   };
-  put_page: {
+  ink_put_page: {
     parameters: {
       query?: never;
       header?: never;
@@ -15166,7 +15222,7 @@ export interface operations {
       };
     };
   };
-  remove_page: {
+  ink_remove_page: {
     parameters: {
       query?: never;
       header?: never;
@@ -15198,7 +15254,7 @@ export interface operations {
       };
     };
   };
-  preview: {
+  ink_preview: {
     parameters: {
       query?: never;
       header?: never;
@@ -15239,7 +15295,7 @@ export interface operations {
       };
     };
   };
-  get_pdf: {
+  ink_get_pdf: {
     parameters: {
       query?: never;
       header?: never;
@@ -15271,7 +15327,7 @@ export interface operations {
       };
     };
   };
-  put_pdf: {
+  ink_put_pdf: {
     parameters: {
       query?: never;
       header?: never;

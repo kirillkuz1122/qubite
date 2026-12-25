@@ -52,7 +52,9 @@ size = list(map(int, re.findall(r"\d+", sh("wm size")))); w, h = max(size[:2]), 
 print("экран", w, h, flush=True)
 
 # 1. Весь Qubite
-sh(f"am start -W -n {PKG}/.shell.MainActivity"); time.sleep(14); shot("01-qubite"); alive("Qubite")
+sh(f"am start -W -n {PKG}/.shell.MainActivity"); time.sleep(20)
+if find("Повторить", 1): tap("Повторить"); time.sleep(15)
+shot("01-qubite"); alive("Qubite")
 
 # 2. Рисование: пустая библиотека и новая тетрадь
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(3); shot("02-pusto"); alive("библиотека")
@@ -80,6 +82,17 @@ if not any("Тетрадь," in (n.get("text") or "") for n in nodes()): failure
 # 6. Черновик без краёв
 tap("Новый рисунок"); tap("Черновик без краёв"); time.sleep(3)
 pen([(cx - 300, cy - 200), (cx, cy + 200), (cx + 300, cy - 200), (cx - 300, cy - 200)], hold=1); time.sleep(1); shot("16-chernovik"); alive("черновик")
+
+# 7. Тёмная тема и телефон
+sh("cmd uimode night yes"); sh(f"am force-stop {PKG}")
+sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(3); shot("17-temnaya")
+card = next((list(map(int, re.findall(r"\d+", n.get("bounds")))) for n in nodes() if (n.get("content-desc") or "").startswith("Тетрадь,")), None)
+if card: sh(f"input tap {(card[0] + card[2]) // 2} {(card[1] + card[3]) // 2}"); time.sleep(3); shot("18-temnaya-tetrad"); alive("тёмная тетрадь")
+else: failures.append("в тёмной теме нет тетради")
+sh("wm size 1080x2340; wm density 420"); sh(f"am force-stop {PKG}")
+sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(4); shot("19-telefon")
+tap("Новый рисунок"); tap("Черновик без краёв"); time.sleep(3); shot("20-telefon-chernovik"); alive("телефон")
+sh("wm size reset; wm density reset; cmd uimode night no")
 
 log = adb("logcat", "-d", "-v", "brief"); (SHOTS / "logcat.txt").write_text(log)
 crashes = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"Process: {PKG}" in l or ("Fatal signal" in l and "qubite" in l)]
