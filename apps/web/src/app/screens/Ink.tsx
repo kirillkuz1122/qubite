@@ -104,7 +104,7 @@ function Notebook({ id }: { id: string }) {
   const app = androidApp();
 
   return (
-    <article className="ink-notebook">
+    <article aria-label="Рисунок">
       <header className="ink-head">
         <IconButton icon="back" label="К рисункам" onClick={back} />
         <h2 className="ink-title">{data?.title ?? ''}</h2>
@@ -130,7 +130,7 @@ function Notebook({ id }: { id: string }) {
       {data && pages.length === 0 && (
         <Note>Листы ещё не приехали с планшета. Они появятся здесь сами.</Note>
       )}
-      <div className={data?.kind === 'canvas' ? 'ink-pages ink-pages-wide' : 'ink-pages'}>
+      <div className="ink-pages">
         {pages.map((page, index) => (
           <a
             key={page.id}

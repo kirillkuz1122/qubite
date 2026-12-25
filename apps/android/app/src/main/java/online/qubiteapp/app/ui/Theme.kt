@@ -1,12 +1,15 @@
 package online.qubiteapp.app.ui
 
 import android.content.Context
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -14,6 +17,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import online.qubiteapp.app.R
 
 /** Цвета Qubite: те же токены `--q-*`, что в `packages/ui/src/tokens.css` (DESIGN_SYSTEM §1.1). */
@@ -72,6 +76,14 @@ object ThemeChoice {
     /** null — сайт ещё не открывали: как в системе. */
     fun dark(context: Context): Boolean? = prefs(context).run { if (contains(KEY)) getBoolean(KEY, true) else null }
     fun save(context: Context, dark: Boolean) = prefs(context).edit().putBoolean(KEY, dark).apply()
+}
+
+/** Значки системных полос: светлые на тёмном и наоборот. Тему выбирает сайт, система о ней не знает. */
+@Composable
+fun SystemBars(dark: Boolean) {
+    val view = LocalView.current
+    val window = LocalActivity.current?.window ?: return
+    SideEffect { WindowCompat.getInsetsController(window, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
 }
 
 @Composable

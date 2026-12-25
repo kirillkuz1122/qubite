@@ -85,6 +85,7 @@ import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
+import online.qubiteapp.app.ui.SystemBars
 
 private enum class Window { More, Pages, Rename }
 
@@ -122,6 +123,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
     BackHandler(tuning || ask != null || window != null) { if (window != null) window = null else if (tuning) tuning = false else ask = null }
 
+    // У черновика под полосами — сама бумага, у тетради — стол цвета темы.
+    SystemBars(if (doc.canvas) settings.darkPaper else c.dark)
     BoxWithConstraints(Modifier.fillMaxSize().background(c.bg2)) {
         val wide = maxWidth >= 900.dp
         val screenWidth = maxWidth; val screenHeight = maxHeight

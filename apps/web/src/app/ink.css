@@ -2,6 +2,13 @@
 .ink-search {
   max-width: 460px;
 }
+.ink-search .q-field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .ink-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
@@ -29,7 +36,7 @@
   overflow: hidden;
   border: 1px solid var(--q-line);
   border-radius: 10px;
-  background: var(--q-panel);
+  background: var(--q-paper);
 }
 .ink-cover img {
   display: block;
@@ -81,7 +88,7 @@
   overflow: hidden;
   border: 1px solid var(--q-line);
   border-radius: 10px;
-  background: var(--q-panel);
+  background: var(--q-paper);
 }
 .ink-page img {
   display: block;
@@ -113,7 +120,7 @@
   padding: 0 14px;
   border: 0;
   background: none;
-  color: var(--q-mute);
+  color: var(--q-paper-ink);
   font: 500 12px/1 var(--q-text);
   cursor: pointer;
 }
@@ -127,8 +134,8 @@
   overflow: hidden;
   border: 1px solid var(--q-line);
   border-radius: 10px;
-  background: var(--q-panel);
-  color: var(--q-mute);
+  background: var(--q-paper);
+  color: var(--q-paper-ink);
   text-decoration: none;
 }
 .docs-ink img {

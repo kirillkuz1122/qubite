@@ -1,12 +1,14 @@
 # Приложение Qubite для Android: тесты, подписанный APK и проверка на эмуляторе планшета.
 #
 # - push в main с правками приложения — собрать, проверить и выложить релиз `android-v0.1.N`;
-# - ветка или вручную — то же без релиза, APK лежит в артефактах запуска 14 дней.
+# - PR или запуск вручную — то же без релиза, APK лежит в артефактах запуска 14 дней.
 name: android
 
 on:
   push:
-    branches: [main, android-ink]
+    branches: [main]
+    paths: ['apps/android/**', '.github/workflows/android.yml']
+  pull_request:
     paths: ['apps/android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
@@ -19,6 +21,8 @@ concurrency:
 
 jobs:
   build:
+    # PR из чужой копии ключа подписи не получает: собирать нечем.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

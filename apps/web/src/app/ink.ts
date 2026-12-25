@@ -5,7 +5,6 @@ import { api } from '../api';
 import { must, useMe } from '../auth/client';
 
 export type InkItem = components['schemas']['InkItem'];
-export type InkNotebook = components['schemas']['InkNotebook'];
 
 /** Пока вкладка открыта, картинка на экране не старше этого. */
 const FRESH = 5_000;

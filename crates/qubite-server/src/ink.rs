@@ -218,7 +218,13 @@ pub async fn list(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<InkList>, ApiError> {
     authorize::<Read>(&state, &session, MODULE).await?;
-    let q = query.q.unwrap_or_default().trim().to_owned();
+    // PostgreSQL не принимает нулевой символ в text.
+    let q = query
+        .q
+        .unwrap_or_default()
+        .replace('\0', "")
+        .trim()
+        .to_owned();
     if q.chars().count() > 200 {
         return Err(invalid("Поиск — до 200 знаков"));
     }

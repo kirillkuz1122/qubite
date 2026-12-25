@@ -87,6 +87,7 @@ import online.qubiteapp.app.ui.QubiteTheme
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
+import online.qubiteapp.app.ui.SystemBars
 
 /** «Рисование»: все тетради и черновики. Работает и без сети. */
 class LibraryActivity : ComponentActivity() {
@@ -145,6 +146,7 @@ class LibraryActivity : ComponentActivity() {
     @Composable
     private fun Library() {
         val c = LocalColors.current
+        SystemBars(c.dark)
         val books by store.notebooks.collectAsState()
         val sync by InkSync.state.collectAsState()
         var query by remember { mutableStateOf("") }
