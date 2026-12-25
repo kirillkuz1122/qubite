@@ -120,10 +120,10 @@ class MainActivity : ComponentActivity() {
         if (web.url == null) web.loadUrl(Api.SITE + "/home")
         lifecycleScope.launch { update = Updates.check(this@MainActivity) }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
     }
 
-    private val online = object : ConnectivityManager.NetworkCallback() {
+    private val connection = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) {
             if (now.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) runOnUiThread { if (offline && !isDestroyed) web.reload() }
         }
@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
-    override fun onDestroy() { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(online); frame.removeView(web); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connection); frame.removeView(web); web.destroy(); super.onDestroy() }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setUp(web: WebView) {

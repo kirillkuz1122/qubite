@@ -221,7 +221,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 Spacer(Modifier.height(8.dp))
                 SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
                 SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
-                QText("Двумя пальцами — отменить, тремя — вернуть. Кнопка стилуса — ластик.", QText.small, c.dim, Modifier.padding(top = 12.dp))
+                QText("Двумя пальцами — отменить, тремя — вернуть. Кнопка стилуса — ластик. Перо — из открытого проекта Folio (Allient, Apache 2.0).", QText.small, c.dim, Modifier.padding(top = 12.dp))
             }
             Window.Pages -> Sheet("Лист ${page + 1} из ${doc.pages.size}", { window = null }, wide) {
                 val last = doc.pages.lastIndex

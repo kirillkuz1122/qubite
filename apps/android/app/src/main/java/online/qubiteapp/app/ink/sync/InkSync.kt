@@ -86,7 +86,12 @@ object InkSync {
             current.value = State.Busy
             try {
                 var clean = true
-                for (book in store.notebooks.value.values.filter { it.waiting }) clean = push(store, api, book.id) && clean
+                for (book in store.notebooks.value.values.filter { it.waiting }) clean = try { push(store, api, book.id) } catch (error: ApiException) {
+                    // Одна тетрадь не должна держать остальные. 404 — её удалили на другом устройстве: правки остаются здесь.
+                    if (error.status == 401 || error.status == 403 || error.status == 429 || error.status >= 500) throw error
+                    Log.w(TAG, "тетрадь ${book.id}: ${error.status} ${error.code}")
+                    error.status == 404
+                } && clean
                 pull(store, api)
                 read(store, api)
                 current.value = if (clean) State.Idle else State.Error
