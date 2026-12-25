@@ -883,13 +883,13 @@ async fn module_state_preparing_disabled_maintenance() {
     // Доступ выдан, а модуль ещё не установлен — «Готовится» (D-037).
     lab.grant(
         user_id,
-        "ink",
+        "studio",
         json!({ "read": true, "write": true, "manage": false, "ai": false }),
     )
     .await;
     let catalog = user.get(address, "/api/modules").await.body;
-    assert_eq!(status_of(&catalog, "ink").as_deref(), Some("preparing"));
-    let reply = user.get(address, "/api/probe/ink/items").await;
+    assert_eq!(status_of(&catalog, "studio").as_deref(), Some("preparing"));
+    let reply = user.get(address, "/api/probe/studio/items").await;
     assert_eq!(reply.body["error"], "module_preparing");
 
     // Выключен — «Временно недоступен», в том числе для owner.

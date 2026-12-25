@@ -33,12 +33,14 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { LostEdits } from './LostEdits';
+import { Drawings, InkPicker } from './Drawings';
+import { $createInkNode } from './InkNode';
 import { Mentions } from './Mentions';
 import type { LinkSource } from './links';
 import type { Doc } from 'yjs';
 import { caretPoint } from '../../lab/caret';
-import { $isBlockNode, $orderedNumber, type BlockKind } from './BlockNode';
-import { BLOCKS, slashItems, slashQuery } from './blocks';
+import { $createBlockNode, $isBlockNode, $orderedNumber, type BlockKind } from './BlockNode';
+import { BLOCKS, slashItems, slashQuery, type SlashKind } from './blocks';
 import { DOC_NODES, DOC_SHORTCUTS, $exportMarkdown, $importMarkdown } from './markdown';
 import { attachMarkdownExport, DocsProvider } from './provider';
 
@@ -102,6 +104,37 @@ function apply(editor: LexicalEditor, kind: BlockKind, slash: boolean) {
   editor.focus();
 }
 
+/** Ключ блока под кареткой; из `/`-меню — заодно стереть команду. */
+function currentBlock(editor: LexicalEditor, slash: boolean): string | null {
+  let key: string | null = null;
+  editor.update(
+    () => {
+      const selection = $getSelection();
+      const block = $isRangeSelection(selection)
+        ? selection.anchor.getNode().getTopLevelElement()
+        : null;
+      const target = $isBlockNode(block) ? block : $getRoot().getLastChild();
+      if (slash && $isBlockNode(target) && slashQuery(target.getTextContent()) !== null)
+        target.clear().select();
+      key = target?.getKey() ?? null;
+    },
+    { discrete: true },
+  );
+  return key;
+}
+
+function insertDrawing(editor: LexicalEditor, after: string | null, id: string) {
+  editor.update(() => {
+    const block = after ? $getNodeByKey(after) : null;
+    const node = $createInkNode(id);
+    // Пустая строка остаётся под рисунком: сразу можно писать дальше.
+    if ($isBlockNode(block) && block.getTextContent() === '') block.insertBefore(node);
+    else if (block) block.insertAfter(node);
+    else $getRoot().append(node);
+    if (!node.getNextSibling()) node.insertAfter($createBlockNode());
+  });
+}
+
 export function DocEditor({ handle, linkSource }: { handle: DocHandle; linkSource?: LinkSource }) {
   const provider = useMemo(() => new DocsProvider(handle.doc), [handle]);
   // Чужих курсоров нет (присутствие локальное), а свой Lexical иначе рисует как чужой —
@@ -151,6 +184,7 @@ export function DocEditor({ handle, linkSource }: { handle: DocHandle; linkSourc
           syncCursorPositionsFn={() => {}}
         />
         <Controls handle={handle} provider={provider} />
+        <Drawings />
         <Mentions handle={handle} {...(linkSource ? { source: linkSource } : {})} />
       </LexicalCollaboration>
     </LexicalComposer>
@@ -171,12 +205,19 @@ function Controls({ handle, provider }: { handle: DocHandle; provider: DocsProvi
   const [formatY, setFormatY] = useState(0);
   const highlight = useSlide(44);
   const items = slash ? slashItems(slash.query) : [];
+  // Рисунок: окно выбора монтируется при первом открытии, блок — тот, где стояла каретка.
+  const [drawing, setDrawing] = useState<{ after: string | null; open: boolean } | null>(null);
+  const draw = useCallback(
+    (fromSlash: boolean) => setDrawing({ after: currentBlock(editor, fromSlash), open: true }),
+    [editor],
+  );
   const pick = useCallback(
-    (kind: BlockKind) => {
-      apply(editor, kind, true);
+    (kind: SlashKind) => {
+      if (kind === 'ink') draw(true);
+      else apply(editor, kind, true);
       setSlash(null);
     },
-    [editor],
+    [draw, editor],
   );
 
   useEffect(() => {
@@ -429,6 +470,9 @@ function Controls({ handle, provider }: { handle: DocHandle; provider: DocsProvi
           {block.label}
         </Button>
       ))}
+      <Button size="sm" variant="quiet" onClick={() => draw(false)}>
+        Рисунок
+      </Button>
       <Button size="sm" dot={false} aria-label="Уменьшить отступ" onClick={() => indent(-1)}>
         Отступ −
       </Button>
@@ -462,6 +506,16 @@ function Controls({ handle, provider }: { handle: DocHandle; provider: DocsProvi
   );
   return (
     <>
+      {drawing && (
+        <InkPicker
+          open={drawing.open}
+          onClose={() => setDrawing({ ...drawing, open: false })}
+          onPick={(id) => {
+            insertDrawing(editor, drawing.after, id);
+            setDrawing({ ...drawing, open: false });
+          }}
+        />
+      )}
       {todos.map((todo) =>
         createPortal(
           <Check

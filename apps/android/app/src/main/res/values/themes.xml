@@ -1,0 +1,10 @@
+<resources>
+    <color name="q_bg">#F3EEE5</color>
+    <bool name="light_bars">true</bool>
+    <style name="Theme.Qubite" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/q_bg</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+        <item name="android:colorAccent">#F7883E</item>
+    </style>
+</resources>

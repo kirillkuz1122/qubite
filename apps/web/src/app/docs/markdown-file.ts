@@ -1,3 +1,5 @@
+import { saveInApp } from '../android';
+
 const MAX_CHARACTERS = 200_000;
 
 export function fileNameFor(title: string): string {
@@ -14,7 +16,9 @@ export function fileNameFor(title: string): string {
 }
 
 export function downloadMarkdown(title: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const file = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+  if (saveInApp(file, fileNameFor(title))) return;
+  const url = URL.createObjectURL(file);
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = fileNameFor(title);

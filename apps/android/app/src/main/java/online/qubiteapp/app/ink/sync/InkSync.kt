@@ -1,0 +1,268 @@
+package online.qubiteapp.app.ink.sync
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.Base64
+import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.time.OffsetDateTime
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.model.InkCodec
+import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.Notebook
+import online.qubiteapp.app.ink.model.PageInfo
+import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.objects
+import online.qubiteapp.app.ink.view.PagePainter
+import online.qubiteapp.app.ink.view.PdfPages
+import org.json.JSONObject
+
+/**
+ * Обмен с сервером: сначала отдаём своё, потом забираем новое. Всё можно оборвать в любой момент и повторить —
+ * каждый шаг записан в тетради ([Notebook.waiting]), дублей не будет.
+ */
+object InkSync {
+    enum class State { Idle, Busy, Offline, SignedOut, Error }
+
+    private const val TAG = "QubiteSync"
+    private const val WORK = "ink-sync"
+    /** Сразу после паузы в письме, но не после каждой буквы. */
+    private const val CALM_MS = 4_000L
+    private const val PICTURE = 1_600
+    private const val COVER = 420
+
+    private val lock = Mutex()
+    private val current = MutableStateFlow(State.Idle)
+    val state: StateFlow<State> = current
+    private var soon: Job? = null
+
+    /** Что-то изменилось: отправить, когда рука отдохнёт. Не вышло сейчас — доделает [Worker], когда будет сеть. */
+    fun poke(context: Context, scope: CoroutineScope, wait: Long = CALM_MS) {
+        val app = context.applicationContext
+        soon?.cancel()
+        soon = scope.launch(Dispatchers.Default) {
+            delay(wait)
+            if (!run(app)) later(app)
+        }
+    }
+
+    fun later(context: Context) {
+        val request = OneTimeWorkRequestBuilder<Worker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, request)
+    }
+
+    class Worker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+        override suspend fun doWork(): Result = if (run(applicationContext) || runAttemptCount > 8) Result.success() else Result.retry()
+    }
+
+    /** true — всё обменяли (или пока незачем: не вошли). */
+    suspend fun run(context: Context): Boolean = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val store = InkStore.of(context); val api = Api(context)
+            if (!api.signedIn) { current.value = State.SignedOut; return@withContext true }
+            current.value = State.Busy
+            try {
+                var clean = true
+                for (book in store.notebooks.value.values.filter { it.waiting }) clean = try { push(store, api, book.id) } catch (error: ApiException) {
+                    // Одна тетрадь не должна держать остальные. 404 — её удалили на другом устройстве: правки остаются здесь.
+                    if (error.status == 401 || error.status == 403 || error.status == 429 || error.status >= 500) throw error
+                    Log.w(TAG, "тетрадь ${book.id}: ${error.status} ${error.code}")
+                    error.status == 404
+                } && clean
+                pull(store, api)
+                read(store, api)
+                current.value = if (clean) State.Idle else State.Error
+                clean
+            } catch (error: CancellationException) { current.value = State.Idle; throw error }
+            catch (error: ApiException) {
+                Log.w(TAG, "сервер: ${error.status} ${error.code}")
+                current.value = if (error.status == 401) State.SignedOut else State.Error
+                error.status == 401 || error.status == 403
+            } catch (error: IOException) {
+                Log.i(TAG, "нет связи: ${error.message}")
+                current.value = State.Offline
+                false
+            }
+        }
+    }
+
+    private fun push(store: InkStore, api: Api, id: String): Boolean {
+        val path = "/api/v1/ink/$id"
+        var book = store[id] ?: return true
+        if (book.deleted) {
+            if (book.created) api.delete(path)
+            store.forget(id)
+            return true
+        }
+        if (!book.created) {
+            try { api.send("POST", "/api/v1/ink", JSONObject().put("id", id).put("title", book.title).put("kind", if (book.canvas) "canvas" else "pages")) }
+            catch (error: ApiException) {
+                // Тетрадь удалили на другом устройстве, а здесь её правили: оставляем у себя под прежним видом.
+                if (error.code == "taken") { Log.w(TAG, "тетрадь $id на сервере удалена"); return true }
+                throw error
+            }
+            val sent = book.title
+            book = store.update(id, touch = false) { it.copy(created = true, titleWaiting = it.title != sent) } ?: return true
+        }
+        if (book.titleWaiting) {
+            val sent = book.title
+            api.send("PATCH", path, JSONObject().put("title", sent))
+            store.update(id, touch = false) { it.copy(titleWaiting = it.title != sent) }
+        }
+        if (book.pdf && !book.pdfSent) {
+            api.upload("$path/pdf", store.pdf(id), "application/pdf")
+            store.update(id, touch = false) { it.copy(pdfSent = true) }
+        }
+        for (page in book.gone) {
+            api.delete("$path/pages/$page")
+            store.update(id, touch = false) { it.copy(gone = it.gone - page) }
+        }
+        val waiting = store[id]?.pages.orEmpty().filter { it.waiting }
+        if (waiting.isEmpty()) return true
+        var clean = true
+        val painter = PagePainter()
+        val pdf = if (book.pdf && store.pdf(id).exists()) try { PdfPages(store.pdf(id)) } catch (error: IOException) { null } else null
+        pdf.use { source ->
+            for (page in waiting) clean = pushPage(store, api, id, page.id, painter, source) && clean
+        }
+        return clean
+    }
+
+    private fun pushPage(store: InkStore, api: Api, id: String, pageId: String, painter: PagePainter, pdf: PdfPages?): Boolean {
+        val path = "/api/v1/ink/$id/pages/$pageId"
+        repeat(3) {
+            val book = store[id] ?: return true
+            val info = book.pages.firstOrNull { it.id == pageId } ?: return true
+            val strokes = store.strokes(id, pageId) ?: return false
+            val background = info.pdfPage?.let { pdf?.picture(it, PICTURE) }
+            val picture = painter.picture(info, strokes, background, book.canvas, PICTURE)
+            if (info.id == book.pages.first().id) store.saveCover(id, shrink(picture))
+            val body = JSONObject().put("base_revision", info.revision).put("position", info.position)
+                .put("width", info.width.toDouble()).put("height", info.height.toDouble()).put("paper", info.paper.key)
+                .put("pdf_page", info.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(strokes))).put("preview", base64(webp(picture)))
+            try {
+                val revision = api.send("PUT", path, body, slow = true).getLong("revision")
+                store.sent(id, pageId, info.edits, revision, strokes)
+                return true
+            } catch (error: ApiException) {
+                if (error.status != 409) throw error
+                // Лист правили и на другом устройстве: забрать, слить, отправить снова.
+                val server = api.get(path)
+                store.receive(id, pageOf(server), InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT)))
+            }
+        }
+        return false
+    }
+
+    private fun pull(store: InkStore, api: Api) {
+        val items = api.get("/api/v1/ink").getJSONArray("items").objects()
+        val known = store.notebooks.value
+        for (item in items) {
+            val id = item.getString("id"); val mine = known[id]
+            if (mine?.deleted == true) continue
+            val updated = try { OffsetDateTime.parse(item.getString("updated_at")).toInstant().toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
+            val full = if (mine == null || item.getInt("pages") != mine.pages.size || updated > mine.updated + 1_000 || mine.pages.any { it.revision == 0L }) api.get("/api/v1/ink/$id") else continue
+            if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true))
+            else if (!mine.titleWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title")) }
+            if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
+            val pages = full.getJSONArray("pages").objects()
+            for (page in pages) {
+                val pageId = page.getString("id")
+                val here = store[id]?.pages?.firstOrNull { it.id == pageId }
+                if (here != null && here.revision >= page.getLong("revision")) continue
+                if (pageId in store[id]?.gone.orEmpty()) continue
+                val server = api.get("/api/v1/ink/$id/pages/$pageId")
+                store.receive(id, pageOf(server), InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT)))
+            }
+            // Удалённое на другом устройстве и не тронутое здесь — убрать.
+            val there = pages.mapTo(HashSet()) { it.getString("id") }
+            store.update(id, touch = false) { book ->
+                val left = book.pages.filter { it.id in there || it.revision == 0L || it.waiting }
+                if (left.isEmpty()) book else book.copy(pages = left, updated = maxOf(book.updated, updated))
+            }
+            cover(store, id)
+        }
+        // Тетради, удалённые на другом устройстве.
+        val there = items.mapTo(HashSet()) { it.getString("id") }
+        for (book in store.notebooks.value.values) if (book.created && !book.waiting && book.id !in there) store.forget(book.id)
+    }
+
+    /** Обложка для списка: первый лист тетради или весь черновик. */
+    fun cover(store: InkStore, id: String) {
+        val book = store[id] ?: return
+        val page = book.pages.firstOrNull() ?: return
+        val strokes = store.strokes(id, page.id) ?: return
+        val background = page.pdfPage?.let { index -> try { PdfPages(store.pdf(id)).use { it.picture(index, COVER) } } catch (_: IOException) { null } }
+        store.saveCover(id, PagePainter().picture(page, strokes, background, book.canvas, COVER))
+    }
+
+    /** Прочитать почерк на изменившихся листах и отдать текст поиску. Не вышло (нет моделей) — не беда, попробуем позже. */
+    private suspend fun read(store: InkStore, api: Api) {
+        val todo = store.notebooks.value.values.filter { it.created && !it.deleted }
+            .flatMap { book -> book.pages.filter { !it.waiting && it.read != it.edits }.map { book.id to it } }
+        if (todo.isEmpty()) return
+        try {
+            Handwriting.open().use { reader ->
+                for ((id, page) in todo) {
+                    val strokes = store.strokes(id, page.id) ?: continue
+                    val text = reader.read(strokes)
+                    val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
+                        .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
+                        .put("pdf_page", page.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(strokes))).put("text", text.take(200_000))
+                    val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
+                        catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
+                    store.sent(id, page.id, page.edits, revision, strokes)
+                    store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
+                }
+            }
+        } catch (error: CancellationException) { throw error }
+        catch (error: IOException) { throw error }
+        catch (error: Exception) { Log.w(TAG, "почерк не прочитан", error) }
+    }
+
+    private fun pageOf(o: JSONObject) = PageInfo(o.getString("id"), o.getDouble("position"), o.getDouble("width").toFloat(), o.getDouble("height").toFloat(),
+        Paper.of(o.getString("paper")), if (o.isNull("pdf_page")) null else o.getInt("pdf_page"), o.getLong("revision"))
+
+    private fun shrink(picture: Bitmap): Bitmap =
+        if (picture.width <= COVER) picture else Bitmap.createScaledBitmap(picture, COVER, (picture.height.toLong() * COVER / picture.width).toInt().coerceAtLeast(1), true)
+
+    private fun webp(picture: Bitmap) = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }.toByteArray()
+    fun png(picture: Bitmap): ByteArray = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    fun base64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+    /** Файл PDF становится тетрадью: страница PDF — лист. */
+    suspend fun importPdf(context: Context, store: InkStore, title: String, source: File): Notebook = withContext(Dispatchers.IO) {
+        PdfPages(source).use { pdf ->
+            val pages = List(pdf.count) { PageInfo.blank(it + 1.0, Paper.Blank, height = pdf.height(it, PageInfo.WIDTH)).copy(pdfPage = it) }
+            if (pages.isEmpty()) throw IOException("В PDF нет страниц")
+            val book = Notebook(java.util.UUID.randomUUID().toString(), title, false, System.currentTimeMillis(), pages, pdf = true)
+            store.adopt(book)
+            source.copyTo(store.pdf(book.id), overwrite = true)
+            pdf.picture(0, COVER)?.let { store.saveCover(book.id, it) }
+            book
+        }
+    }
+}

@@ -1,0 +1,103 @@
+package online.qubiteapp.app.ink.screen
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.model.InkSettings
+import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.PageInfo
+import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.view.InkDocument
+import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.PdfPages
+import online.qubiteapp.app.ui.QubiteTheme
+
+/** Открытая тетрадь или черновик. */
+class EditorActivity : ComponentActivity() {
+    private lateinit var store: InkStore
+    private lateinit var doc: InkDocument
+    lateinit var view: InkView
+        private set
+    private var pdf: PdfPages? = null
+    var broken by mutableStateOf(false)
+        private set
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        store = InkStore.of(this)
+        val id = intent.getStringExtra(ID)
+        val settings = InkSettings.of(this)
+        var book = id?.let { store[it] }
+        if (book == null || book.deleted) {
+            // Рисунок из документа, который сюда ещё не приехал с сервера.
+            if (id != null) fetch(id) else finish()
+            return
+        }
+        if (book.pages.isEmpty()) book = store.update(book.id) { it.copy(pages = listOf(PageInfo.blank(1.0, settings.paper))) } ?: return finish()
+        val app = application as QubiteApp
+        doc = InkDocument(store, book.id, app.scope) { InkSync.poke(app, app.scope) }
+        view = InkView(this, doc, settings, lifecycleScope)
+        setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings) } }
+        lifecycleScope.launch {
+            if (book.pdf && store.pdf(book.id).exists()) try {
+                pdf = withContext(Dispatchers.IO) { PdfPages(store.pdf(book.id)) }
+                view.pdf = pdf
+            } catch (error: IOException) { Toast.makeText(this@EditorActivity, "PDF этой тетради не открывается", Toast.LENGTH_LONG).show() }
+        }
+        lifecycleScope.launch { doc.load(0); broken = doc.pages.any { it.broken } }
+        lifecycleScope.launch { store.outsideChanges.collect { change ->
+            if (change.notebook == book.id) store[book.id]?.pages?.firstOrNull { it.id == change.page }?.let { doc.receive(it, change.before, change.strokes) }
+        } }
+    }
+
+    private fun fetch(id: String) {
+        val app = application as QubiteApp
+        Toast.makeText(this, "Загружаю рисунок…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            InkSync.run(app)
+            finish()
+            if (store[id]?.deleted == false) open(this@EditorActivity, id)
+            else Toast.makeText(app, "Рисунка здесь пока нет: нужна сеть", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!::view.isInitialized) return
+        view.finish()
+        val saved = doc.flush(); val id = doc.id
+        // Обложка — сразу и без сети: в списке должен быть виден сам рисунок.
+        (application as QubiteApp).scope.launch(Dispatchers.IO) {
+            saved.join()
+            try { InkSync.cover(store, id) } catch (error: IOException) { Log.w("Qubite", "обложка", error) }
+        }
+        InkSync.poke(this, (application as QubiteApp).scope, wait = 1_000)
+        // Приложение могут закрыть раньше, чем уйдёт запрос: дошлёт планировщик.
+        InkSync.later(this)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        pdf?.close()
+    }
+
+    companion object {
+        private const val ID = "id"
+        fun open(context: Context, id: String) = context.startActivity(Intent(context, EditorActivity::class.java).putExtra(ID, id))
+    }
+}

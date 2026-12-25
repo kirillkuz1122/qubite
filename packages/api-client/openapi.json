@@ -9526,6 +9526,677 @@
         }
       }
     },
+    "/api/v1/ink": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Мои тетради и черновики; с `q` — поиск по названию и рукописному тексту.",
+        "operationId": "ink_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Слова из названия или рукописного текста; пусто — все, свежие сверху.",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Свежие сверху, до 500",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права читать Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["ink"],
+        "summary": "Создать тетрадь. Повтор с тем же ID возвращает уже созданную.",
+        "operationId": "ink_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Тетрадь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkNotebook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверное название или вид",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права писать в Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID занят другим объектом или тетрадь удалена",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/ask": {
+      "post": {
+        "tags": ["ink"],
+        "summary": "Спросить агента про обведённое.",
+        "operationId": "ink_ask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InkAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ответ простым текстом",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Нет картинки или слишком длинный вопрос",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет доступа к Рисованию или AI",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Бюджет AI исчерпан, повтор или нет модели",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/{id}": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Тетрадь и её страницы.",
+        "operationId": "ink_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Тетрадь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkNotebook"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой тетради или чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["ink"],
+        "summary": "Удалить тетрадь (мягко: данные остаются в базе). Повтор безвреден.",
+        "operationId": "ink_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Удалена"
+          },
+          "403": {
+            "description": "Нет права писать в Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["ink"],
+        "summary": "Переименовать тетрадь: побеждает последнее название.",
+        "operationId": "ink_rename",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InkRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Тетрадь",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkNotebook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверное название",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой тетради или чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/{id}/cover": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Обложка: картинка первой страницы, у которой она есть. Её показывает рисунок в документе.",
+        "operationId": "ink_cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "WebP, PNG или JPEG",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Не изменилась"
+          },
+          "404": {
+            "description": "Картинок ещё нет или тетрадь чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/{id}/pages/{page}": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Забрать страницу со штрихами.",
+        "operationId": "ink_get_page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "description": "ID страницы",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой страницы или чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["ink"],
+        "summary": "Сохранить страницу.",
+        "operationId": "ink_put_page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "description": "ID страницы",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InkPageWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Сохранено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkPageSaved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверные размеры или данные",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой тетради или чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: страницу изменили на другом устройстве",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["ink"],
+        "summary": "Удалить страницу. Повтор безвреден.",
+        "operationId": "ink_remove_page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "description": "ID страницы",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Удалена"
+          },
+          "404": {
+            "description": "Нет такой тетради или чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/{id}/pages/{page}/preview": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Картинка страницы. `ETag` — версия страницы: сайт не качает её повторно.",
+        "operationId": "ink_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "description": "ID страницы",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "WebP, PNG или JPEG",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Не изменилась"
+          },
+          "404": {
+            "description": "Картинки ещё нет или страница чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/{id}/pdf": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Скачать исходный PDF.",
+        "operationId": "ink_get_pdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PDF нет или тетрадь чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["ink"],
+        "summary": "Прислать исходный PDF тетради. Второй раз тот же файл не пишется.",
+        "operationId": "ink_put_pdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID тетради",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Сохранён"
+          },
+          "400": {
+            "description": "Не PDF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой тетради или чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "tags": ["notifications"],
@@ -15164,6 +15835,324 @@
           }
         }
       },
+      "InkAnswer": {
+        "type": "object",
+        "required": ["answer", "cost_usd_micros"],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "cost_usd_micros": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Стоимость вызова, микродоллары."
+          }
+        }
+      },
+      "InkAsk": {
+        "type": "object",
+        "description": "Вопрос агенту про обведённый кусок страницы.",
+        "required": ["request_id", "image"],
+        "properties": {
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkAskTurn"
+            },
+            "description": "Прошлые вопросы и ответы про эту же картинку, до 8."
+          },
+          "image": {
+            "type": "string",
+            "description": "Картинка обведённого (PNG, JPEG или WebP), standard base64, до 4 МБ."
+          },
+          "question": {
+            "type": "string",
+            "description": "Вопрос; пусто — «разберись, что здесь, и помоги»."
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID действия: повтор с тем же ID не выполняется и не списывается второй раз."
+          }
+        },
+        "additionalProperties": false
+      },
+      "InkAskTurn": {
+        "type": "object",
+        "required": ["question", "answer"],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InkCover": {
+        "type": "object",
+        "required": ["page_id", "revision"],
+        "properties": {
+          "page_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InkCreate": {
+        "type": "object",
+        "description": "Новая тетрадь или черновик.",
+        "required": ["id", "title", "kind"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID, который дало устройство: повтор запроса не создаёт вторую тетрадь."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`pages` или `canvas`."
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InkItem": {
+        "type": "object",
+        "description": "Тетрадь в списке.",
+        "required": ["id", "title", "kind", "revision", "updated_at", "pages"],
+        "properties": {
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InkCover",
+                "description": "Страница для обложки (у поиска — первая найденная), если её картинка уже пришла."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`pages` — тетрадь, `canvas` — черновик без краёв."
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InkList": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkItem"
+            }
+          }
+        }
+      },
+      "InkNotebook": {
+        "type": "object",
+        "description": "Тетрадь со списком страниц (без штрихов).",
+        "required": ["id", "title", "kind", "revision", "updated_at", "pdf", "pages"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkPageInfo"
+            }
+          },
+          "pdf": {
+            "type": "boolean",
+            "description": "Есть исходный PDF."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InkPage": {
+        "type": "object",
+        "description": "Страница со штрихами — для другого устройства.",
+        "required": ["id", "position", "width", "height", "paper", "revision", "data"],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "Штрихи: сжатый блок QINK, standard base64."
+          },
+          "height": {
+            "type": "number",
+            "format": "float"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paper": {
+            "type": "string"
+          },
+          "pdf_page": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "position": {
+            "type": "number",
+            "format": "double"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "width": {
+            "type": "number",
+            "format": "float"
+          }
+        }
+      },
+      "InkPageInfo": {
+        "type": "object",
+        "required": ["id", "position", "width", "height", "paper", "revision", "has_preview"],
+        "properties": {
+          "has_preview": {
+            "type": "boolean",
+            "description": "Картинка страницы уже пришла с планшета."
+          },
+          "height": {
+            "type": "number",
+            "format": "float"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paper": {
+            "type": "string",
+            "description": "`blank`, `lines`, `grid` или `dots`."
+          },
+          "pdf_page": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "position": {
+            "type": "number",
+            "format": "double"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "width": {
+            "type": "number",
+            "format": "float"
+          }
+        }
+      },
+      "InkPageSaved": {
+        "type": "object",
+        "required": ["revision"],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InkPageWrite": {
+        "type": "object",
+        "description": "Страница целиком: устройство присылает её после каждой паузы в письме.",
+        "required": ["base_revision", "position", "width", "height", "paper", "data"],
+        "properties": {
+          "base_revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Версия страницы, от которой отталкивалось устройство; `0` — новая страница."
+          },
+          "data": {
+            "type": "string",
+            "description": "Штрихи: сжатый блок QINK, standard base64."
+          },
+          "height": {
+            "type": "number",
+            "format": "float"
+          },
+          "paper": {
+            "type": "string",
+            "description": "`blank`, `lines`, `grid` или `dots`."
+          },
+          "pdf_page": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "position": {
+            "type": "number",
+            "format": "double"
+          },
+          "preview": {
+            "type": ["string", "null"],
+            "description": "Картинка страницы (WebP, PNG или JPEG), standard base64; нет — прежняя остаётся."
+          },
+          "text": {
+            "type": ["string", "null"],
+            "description": "Распознанный рукописный текст; нет — прежний остаётся."
+          },
+          "width": {
+            "type": "number",
+            "format": "float"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InkRename": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "InvitationCreated": {
         "type": "object",
         "required": ["id", "code", "link", "expires_at", "emailed"],
@@ -18914,6 +19903,10 @@
     {
       "name": "sync",
       "description": "Синхронизация устройств: пакет операций, изменения после курсора, WebSocket «есть новое»"
+    },
+    {
+      "name": "ink",
+      "description": "Рисование: тетради с планшета, картинки страниц, поиск по рукописному тексту, вопрос агенту"
     },
     {
       "name": "inbox",

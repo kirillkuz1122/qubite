@@ -1,0 +1,304 @@
+package online.qubiteapp.app.shell
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.screen.EditorActivity
+import online.qubiteapp.app.ink.screen.LibraryActivity
+import online.qubiteapp.app.ink.sync.Api
+import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.FloatingPanel
+import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.QButton
+import online.qubiteapp.app.ui.QText
+import online.qubiteapp.app.ui.QubiteTheme
+import online.qubiteapp.app.ui.ThemeChoice
+
+/** Весь Qubite: сайт в окне приложения. «Рисование» сайт открывает нативным экраном через мост [Bridge]. */
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+    private lateinit var frame: FrameLayout
+    private var offline by mutableStateOf(false)
+    private var update by mutableStateOf<Updates.Update?>(null)
+    private var pickFiles: ValueCallback<Array<Uri>>? = null
+    private var askedByPage: PermissionRequest? = null
+    private var askedPlace: Pair<String, GeolocationPermissions.Callback>? = null
+
+    private val files = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        pickFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data) ?: result.data?.clipData?.let { clip -> Array(clip.itemCount) { clip.getItemAt(it).uri } })
+        pickFiles = null
+    }
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        askedByPage?.let { if (ok) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
+        askedByPage = null
+    }
+    private val place = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { ok ->
+        askedPlace?.let { (origin, answer) -> answer.invoke(origin, ok.values.any { it }, false) }
+        askedPlace = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        frame = FrameLayout(this)
+        web = WebView(this)
+        setUp(web)
+        val full = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        frame.addView(web, full)
+        frame.addView(ComposeView(this).apply { setContent { QubiteTheme { Over() } } }, FrameLayout.LayoutParams(full))
+        setContentView(frame)
+        paint(ThemeChoice.dark(this) ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES))
+        ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            (view.layoutParams as FrameLayout.LayoutParams).apply { setMargins(bars.left, bars.top, bars.right, bars.bottom) }
+            view.requestLayout()
+            WindowInsetsCompat.CONSUMED
+        }
+        onBackPressedDispatcher.addCallback(this) { if (web.canGoBack() && !offline) web.goBack() else moveTaskToBack(true) }
+        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+        if (web.url == null) web.loadUrl(Api.SITE + "/home")
+        lifecycleScope.launch { update = Updates.check(this@MainActivity) }
+        // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
+    }
+
+    private val connection = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) {
+            if (now.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) runOnUiThread { if (offline && !isDestroyed) web.reload() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+        // Вернулись с экрана рисования: документу пора обновить картинку.
+        if (ours(web.url?.toUri())) web.evaluateJavascript("window.dispatchEvent(new Event('qubite:drawing'))", null)
+        InkSync.poke(this, (application as QubiteApp).scope, wait = 1_500)
+    }
+    override fun onPause() {
+        // Иначе вход, сделанный минуту назад, пропадёт, если систему закроет приложение.
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
+    override fun onDestroy() { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(connection); frame.removeView(web); web.destroy(); super.onDestroy() }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setUp(web: WebView) {
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportZoom(false)
+            // Размер текста — как на сайте: раскладка рассчитана на него.
+            textZoom = 100
+        }
+        web.setBackgroundColor(Color.TRANSPARENT)
+        web.isVerticalScrollBarEnabled = false
+        CookieManager.getInstance().setAcceptCookie(true)
+        web.addJavascriptInterface(Bridge(), "QubiteAndroid")
+        web.webViewClient = Client()
+        web.webChromeClient = Chrome()
+        web.setDownloadListener { url, _, disposition, type, _ -> download(url, disposition, type) }
+    }
+
+    /** Фон и значки системных полос — в тон теме сайта. */
+    private fun paint(dark: Boolean) {
+        frame.setBackgroundColor(if (dark) 0xFF100F0D.toInt() else 0xFFF3EEE5.toInt())
+        WindowCompat.getInsetsController(window, frame).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
+
+    private fun ours(uri: Uri?) = uri?.scheme == "https" && uri.host == Api.SITE.toUri().host
+
+    private inner class Client : WebViewClient() {
+        private var failed = false
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            // Вход через другие сервисы — цепочка переходов со своего сайта: она остаётся внутри, чтобы cookie сошлись.
+            if (ours(request.url) || request.isRedirect || !ours(view.url?.toUri())) return request.url.scheme !in setOf("http", "https") && outside(request.url)
+            return outside(request.url)
+        }
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { failed = false }
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) { failed = true; offline = true }
+        }
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame && response.statusCode >= 502) { failed = true; offline = true }
+        }
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (!failed) offline = false
+            // Кто вошёл — нужно рисованию: у каждого аккаунта свои тетради.
+            if (ours(url?.toUri())) view.evaluateJavascript(WHO, null)
+        }
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { recreate(); return true }
+    }
+
+    private fun outside(uri: Uri): Boolean {
+        try { startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: ActivityNotFoundException) { toast("Нет приложения, чтобы открыть ссылку") }
+        return true
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onShowFileChooser(view: WebView, answer: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            pickFiles?.onReceiveValue(null); pickFiles = answer
+            val intent = params.createIntent().apply { if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }
+            return try { files.launch(intent); true } catch (_: ActivityNotFoundException) { pickFiles = null; false }
+        }
+        override fun onPermissionRequest(request: PermissionRequest) = runOnUiThread {
+            if (!ours(request.origin) || PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources) request.deny()
+            else if (granted(Manifest.permission.RECORD_AUDIO)) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            else { askedByPage = request; microphone.launch(Manifest.permission.RECORD_AUDIO) }
+        }
+        override fun onGeolocationPermissionsShowPrompt(origin: String, answer: GeolocationPermissions.Callback) {
+            if (!ours(origin.toUri())) answer.invoke(origin, false, false)
+            else if (granted(Manifest.permission.ACCESS_COARSE_LOCATION)) answer.invoke(origin, true, false)
+            else { askedPlace = origin to answer; place.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }
+        }
+    }
+
+    private fun granted(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Файлы сайт собирает сам (`blob:`): забираем их через мост и кладём в «Загрузки». */
+    private fun download(url: String, disposition: String?, type: String?) {
+        val name = URLUtil.guessFileName(url, disposition, type)
+        val source = if (url.startsWith("blob:")) url else if (ours(url.toUri())) url else { outside(url.toUri()); return }
+        web.evaluateJavascript("""(async () => { try {
+            const b = await (await fetch(${JSON(source)}, { credentials: 'include' })).blob();
+            const a = [...document.querySelectorAll('a[download]')].find((x) => x.href === ${JSON(url)});
+            const r = new FileReader();
+            r.onload = () => QubiteAndroid.save((a && a.download) || ${JSON(name)}, b.type, String(r.result).split(',')[1] || '');
+            r.readAsDataURL(b);
+        } catch (e) { QubiteAndroid.save('', '', ''); } })()""", null)
+    }
+    private fun JSON(text: String) = org.json.JSONObject.quote(text)
+
+    private fun saveFile(name: String, type: String, data: String) {
+        if (name.isEmpty()) { toast("Не удалось скачать файл"); return }
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name.replace(Regex("[\\\\/:*?\"<>|]"), " ").take(120))
+            if (type.isNotEmpty()) put(MediaStore.Downloads.MIME_TYPE, type.substringBefore(';'))
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        val ok = uri != null && try { contentResolver.openOutputStream(uri)!!.use { it.write(Base64.decode(data, Base64.DEFAULT)) }; true } catch (_: Exception) { false }
+        toast(if (ok) "Сохранено в «Загрузки»: $name" else "Не удалось скачать файл")
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    /** Мост для сайта: `window.QubiteAndroid`. Другие сайты в этом окне не открываются, а при входе через сервис — не ждут его. */
+    @Suppress("unused")
+    private inner class Bridge {
+        private fun ui(action: () -> Unit) = runOnUiThread { if (ours(web.url?.toUri())) action() }
+
+        @JavascriptInterface fun version(): String = online.qubiteapp.app.BuildConfig.VERSION_NAME
+        @JavascriptInterface fun openDrawing() = ui { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }
+        @JavascriptInterface fun openInk(id: String) = ui { EditorActivity.open(this@MainActivity, id) }
+        /** Новый рисунок для документа: ID даёт сайт, чтобы сразу поставить блок. */
+        @JavascriptInterface fun newInk(id: String, title: String, canvas: Boolean) = ui {
+            val uuid = try { java.util.UUID.fromString(id).toString() } catch (_: IllegalArgumentException) { return@ui }
+            InkStore.of(this@MainActivity).create(title.ifBlank { "Рисунок" }, canvas, online.qubiteapp.app.ink.model.InkSettings.of(this@MainActivity).paper, uuid)
+            EditorActivity.open(this@MainActivity, uuid)
+        }
+        @JavascriptInterface fun setTheme(dark: Boolean) = ui { ThemeChoice.save(this@MainActivity, dark); paint(dark) }
+        @JavascriptInterface fun signedIn(account: String) = ui {
+            try { if (InkStore.signedIn(this@MainActivity, account)) InkSync.poke(this@MainActivity, (application as QubiteApp).scope, wait = 0) } catch (_: IllegalArgumentException) {}
+        }
+        @JavascriptInterface fun save(name: String, type: String, data: String) = ui { saveFile(name, type, data) }
+    }
+
+    @Composable
+    private fun Over() {
+        val c = LocalColors.current
+        if (offline) Box(Modifier.fillMaxSize().background(c.bg).padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                QText("НЕТ СЕТИ", QText.dots, c.ink)
+                QText("Рисовать можно и так: всё сохранится на устройстве и отправится само.", QText.body.copy(textAlign = TextAlign.Center), c.mute, Modifier.widthIn(max = 420.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QButton("Рисование", { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }, kind = ButtonKind.Fill)
+                    QButton("Повторить", { web.reload() })
+                }
+            }
+        }
+        update?.let { news ->
+            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.TopCenter) {
+                FloatingPanel(Modifier.padding(top = 32.dp).widthIn(max = 460.dp)) {
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QText("Есть Qubite ${news.name}", QText.ui, c.ink, Modifier.weight(1f, fill = false))
+                        QButton("Позже", { update = null }, kind = ButtonKind.Quiet)
+                        QButton("Скачать", { outside(news.url.toUri()); update = null }, kind = ButtonKind.Fill)
+                    }
+                }
+            }
+        }
+    }
+
+    private companion object {
+        /** Сайт старой версии сам аккаунт не назовёт — спросим его же сессией. */
+        const val WHO = "fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.ok ? r.json() : null).then((m) => { const id = m && (m.id || m.account_id || (m.account && m.account.id)); if (id) QubiteAndroid.signedIn(id); }).catch(() => {});" +
+            "try { QubiteAndroid.setTheme(document.documentElement.dataset.theme !== 'light'); } catch (e) {}"
+    }
+}

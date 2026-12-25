@@ -67,6 +67,9 @@
   --q-round: 0.5;
   --q-text: 'Qubite Fira', ui-monospace, monospace;
   --q-pixel: 'Qubite Tiny5', monospace;
+  /* Бумага рисунков (INK-005): одна и та же в обеих темах, как лист на планшете. */
+  --q-paper: #fffcf6;
+  --q-paper-ink: #5d5650;
   --q-bg: #100f0d;
   --q-bg-2: #0a0908;
   --q-panel: #1b1916;

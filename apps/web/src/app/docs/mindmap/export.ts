@@ -2,6 +2,7 @@
  * Экспорт карты в SVG и PNG (D-1007): та же раскладка и размеры, что на экране, цвета —
  * токены текущей темы. Один список фигур рисуется в SVG-строку или на <canvas>.
  */
+import { saveInApp } from '../../android';
 import type { DocLink } from '@qubite/sync-client';
 import { layoutTree } from './layout';
 import { ADVANCE, descendants, MAX_TEXT, measureNode, styleOf, wrapText } from './measure';
@@ -280,6 +281,7 @@ export async function toPng(drawing: Drawing, wanted = 2): Promise<Blob> {
 }
 
 export function downloadBlob(blob: Blob, name: string): void {
+  if (saveInApp(blob, name)) return;
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

@@ -18,6 +18,8 @@ on:
       - 'crates/**'
       - 'content/english/**'
       - 'apps/**'
+      # у приложения Android своя сборка и свой релиз (android.yml)
+      - '!apps/android/**'
       - 'packages/**'
       - 'Cargo.toml'
       - 'Cargo.lock'

@@ -1,0 +1,29 @@
+package online.qubiteapp.app.ui
+
+/**
+ * Значки из точек на сетке 20×20 (DESIGN_SYSTEM §7): x, y, радиус подряд.
+ * Общие взяты из `packages/ui/src/icons.tsx`, инструменты рисования добавлены в том же стиле.
+ */
+object DotIcons {
+    val Back = floatArrayOf(4f, 10f, 1.7f, 8f, 6f, 1.5f, 8f, 14f, 1.5f, 12f, 10f, 1.4f, 16f, 10f, 1.4f)
+    val Close = floatArrayOf(4f, 4f, 1.5f, 7f, 7f, 1.5f, 10f, 10f, 1.5f, 13f, 13f, 1.5f, 16f, 16f, 1.5f, 16f, 4f, 1.5f, 13f, 7f, 1.5f, 7f, 13f, 1.5f, 4f, 16f, 1.5f)
+    val Plus = floatArrayOf(10f, 3f, 1.8f, 10f, 6.5f, 1.8f, 10f, 10f, 1.8f, 10f, 13.5f, 1.8f, 10f, 17f, 1.8f, 3f, 10f, 1.8f, 6.5f, 10f, 1.8f, 13.5f, 10f, 1.8f, 17f, 10f, 1.8f)
+    val More = floatArrayOf(4f, 10f, 1.9f, 10f, 10f, 1.9f, 16f, 10f, 1.9f)
+    val Undo = floatArrayOf(4f, 8f, 1.7f, 7.5f, 4.5f, 1.4f, 7.5f, 11.5f, 1.4f, 8.3f, 8f, 1.3f, 12.3f, 8f, 1.3f, 15.6f, 10f, 1.3f, 16.5f, 13.5f, 1.3f, 14f, 16.5f, 1.3f, 10f, 17f, 1.3f)
+    val Trash = floatArrayOf(8f, 3f, 1.4f, 12f, 3f, 1.4f, 4f, 6f, 1.4f, 10f, 6f, 1.4f, 16f, 6f, 1.4f, 6f, 10f, 1.4f, 14f, 10f, 1.4f, 6f, 14f, 1.4f, 14f, 14f, 1.4f, 7f, 18f, 1.4f, 13f, 18f, 1.4f)
+    val Ink = floatArrayOf(3f, 13.5f, 1.2f, 5.5f, 10.5f, 1.4f, 8f, 8f, 1.6f, 10.5f, 10.3f, 1.6f, 13f, 12.6f, 1.4f, 15.5f, 10f, 1.2f, 17.5f, 6.5f, 1.1f, 5f, 17.5f, 1f, 10f, 17.5f, 1f, 15f, 17.5f, 1f)
+    val Download = floatArrayOf(10f, 3.5f, 1.4f, 10f, 7.8f, 1.4f, 10f, 12.3f, 1.7f, 6.5f, 9f, 1.4f, 13.5f, 9f, 1.4f, 3f, 17f, 1.3f, 7.7f, 17f, 1.3f, 12.3f, 17f, 1.3f, 17f, 17f, 1.3f)
+    val Upload = floatArrayOf(10f, 12.5f, 1.4f, 10f, 8.2f, 1.4f, 10f, 3.7f, 1.7f, 6.5f, 7f, 1.4f, 13.5f, 7f, 1.4f, 3f, 17f, 1.3f, 7.7f, 17f, 1.3f, 12.3f, 17f, 1.3f, 17f, 17f, 1.3f)
+    val Send = floatArrayOf(4f, 10f, 1.7f, 8f, 10f, 1.7f, 12f, 10f, 1.7f, 16f, 10f, 1.7f, 12f, 6f, 1.7f, 12f, 14f, 1.7f, 8.5f, 3f, 1.4f, 8.5f, 17f, 1.4f)
+    val Pen = floatArrayOf(15.5f, 3.5f, 1.7f, 13f, 6f, 1.7f, 10.5f, 8.5f, 1.7f, 8f, 11f, 1.7f, 5.7f, 13.5f, 1.4f, 4f, 16.5f, 1f)
+    val Fountain = floatArrayOf(10f, 2.8f, 1.5f, 7.5f, 6f, 1.5f, 12.5f, 6f, 1.5f, 6.2f, 9.6f, 1.5f, 13.8f, 9.6f, 1.5f, 10f, 9.8f, 1.2f, 8f, 13f, 1.4f, 12f, 13f, 1.4f, 10f, 16.8f, 1.2f)
+    val Pencil = floatArrayOf(16f, 3f, 1.5f, 14f, 5f, 1.5f, 12f, 7f, 1.5f, 10f, 9f, 1.5f, 8f, 11f, 1.5f, 6f, 13f, 1.2f, 4.4f, 15f, 0.9f, 3f, 17f, 0.7f)
+    val Highlighter = floatArrayOf(14.5f, 3.5f, 2f, 11.7f, 6.3f, 2f, 8.9f, 9.1f, 2f, 3.5f, 16.5f, 1.6f, 7f, 16.5f, 1.6f, 10.5f, 16.5f, 1.6f, 14f, 16.5f, 1.6f)
+    val Eraser = floatArrayOf(12f, 4f, 1.6f, 15f, 7f, 1.6f, 9f, 7f, 1.6f, 12f, 10f, 1.6f, 6f, 10f, 1.6f, 9f, 13f, 1.6f, 4f, 17f, 1.1f, 8f, 17f, 1.1f, 12f, 17f, 1.1f, 16f, 17f, 1.1f)
+    val Lasso = floatArrayOf(10f, 3f, 1.3f, 14.6f, 4.3f, 1.3f, 17f, 8f, 1.3f, 14.6f, 11.7f, 1.3f, 10f, 13f, 1.3f, 5.4f, 11.7f, 1.3f, 3f, 8f, 1.3f, 5.4f, 4.3f, 1.3f, 6.5f, 15f, 1.2f, 8f, 17.6f, 1.2f)
+    val Redo = floatArrayOf(16f, 8f, 1.7f, 12.5f, 4.5f, 1.4f, 12.5f, 11.5f, 1.4f, 11.7f, 8f, 1.3f, 7.7f, 8f, 1.3f, 4.4f, 10f, 1.3f, 3.5f, 13.5f, 1.3f, 6f, 16.5f, 1.3f, 10f, 17f, 1.3f)
+    val Share = floatArrayOf(10f, 3f, 1.6f, 7.2f, 5.8f, 1.3f, 12.8f, 5.8f, 1.3f, 10f, 7f, 1.3f, 10f, 11f, 1.3f, 4f, 11f, 1.3f, 4f, 15f, 1.3f, 6f, 17.5f, 1.3f, 10f, 17.5f, 1.3f, 14f, 17.5f, 1.3f, 16f, 15f, 1.3f, 16f, 11f, 1.3f)
+    val Paper = floatArrayOf(5f, 3f, 1.3f, 10f, 3f, 1.3f, 15f, 3f, 1.3f, 5f, 7f, 1.3f, 15f, 7f, 1.3f, 5f, 11f, 1.3f, 15f, 11f, 1.3f, 5f, 17f, 1.3f, 10f, 17f, 1.3f, 15f, 17f, 1.3f, 10f, 8f, 1f, 10f, 12f, 1f)
+    val Canvas = floatArrayOf(3f, 6f, 1.3f, 3f, 3f, 1.3f, 6f, 3f, 1.3f, 14f, 3f, 1.3f, 17f, 3f, 1.3f, 17f, 6f, 1.3f, 17f, 14f, 1.3f, 17f, 17f, 1.3f, 14f, 17f, 1.3f, 6f, 17f, 1.3f, 3f, 17f, 1.3f, 3f, 14f, 1.3f, 10f, 10f, 2f)
+    val Copy = floatArrayOf(4f, 4f, 1.3f, 8f, 4f, 1.3f, 12f, 4f, 1.3f, 4f, 8f, 1.3f, 4f, 12f, 1.3f, 9f, 9f, 1.3f, 13f, 9f, 1.3f, 16.5f, 9f, 1.3f, 9f, 13f, 1.3f, 9f, 16.5f, 1.3f, 13f, 16.5f, 1.3f, 16.5f, 16.5f, 1.3f, 16.5f, 13f, 1.3f)
+}

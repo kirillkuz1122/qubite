@@ -220,6 +220,12 @@ export function blocksFromDoc(doc: Y.Doc): VersionBlock[] {
   const blocks: VersionBlock[] = [];
   for (const part of root.toDelta()) {
     const node: unknown = part.insert;
+    // Рисунок (INK-005): в версии виден ID, картинка живёт отдельно и версий не имеет.
+    if (node instanceof Y.XmlElement && node.getAttribute('__type') === 'qubite-ink') {
+      const target = String(node.getAttribute('__target') ?? '');
+      blocks.push({ kind: 'p', text: `![Рисунок](qubite-ink://${target})` });
+      continue;
+    }
     if (!(node instanceof Y.XmlText) || node.getAttribute('__type') !== 'qubite-block') continue;
     const kind: unknown = node.getAttribute('__kind') ?? node.getAttribute('kind');
     const checked: unknown = node.getAttribute('__checked') ?? node.getAttribute('checked');

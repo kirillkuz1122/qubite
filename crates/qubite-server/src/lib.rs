@@ -24,6 +24,7 @@ pub mod english_verbs;
 pub mod harness;
 pub mod home;
 pub mod inbox;
+pub mod ink;
 pub mod maintenance;
 pub mod mindmap;
 pub mod modules;
@@ -422,7 +423,20 @@ impl AppState {
         docs::get_version,
         docs::create_version,
         docs::rename_version,
-        docs::delete_version
+        docs::delete_version,
+        ink::list,
+        ink::create,
+        ink::get,
+        ink::rename,
+        ink::remove,
+        ink::put_page,
+        ink::get_page,
+        ink::remove_page,
+        ink::preview,
+        ink::cover,
+        ink::put_pdf,
+        ink::get_pdf,
+        ink::ask
     ),
     components(schemas(
         routes::RoutePoint,
@@ -734,7 +748,20 @@ impl AppState {
         docs::VersionName,
         docs::DocVersionItem,
         docs::DocVersion,
-        docs::DocVersions
+        docs::DocVersions,
+        ink::InkList,
+        ink::InkItem,
+        ink::InkCover,
+        ink::InkCreate,
+        ink::InkNotebook,
+        ink::InkPageInfo,
+        ink::InkRename,
+        ink::InkPageWrite,
+        ink::InkPageSaved,
+        ink::InkPage,
+        ink::InkAsk,
+        ink::InkAskTurn,
+        ink::InkAnswer
     )),
     tags(
         (name = "system", description = "Состояние сервера"),
@@ -742,6 +769,7 @@ impl AppState {
         (name = "modules", description = "Каталог модулей и права пользователя"),
         (name = "owner", description = "Owner Console. Для всех, кроме owner, этих адресов нет (404)"),
         (name = "sync", description = "Синхронизация устройств: пакет операций, изменения после курсора, WebSocket «есть новое»"),
+        (name = "ink", description = "Рисование: тетради с планшета, картинки страниц, поиск по рукописному тексту, вопрос агенту"),
         (name = "inbox", description = "Входящие: всё, что брошено в Qubite Command, боту или записано без сети"),
         (name = "agent", description = "Агент Qubite: лента «Что сделал агент», откат и исправление, папка записей, разговор, вопросы"),
         (name = "notifications", description = "Колокольчик и каналы напоминаний: push в браузере, Telegram, тишина"),
@@ -1269,6 +1297,30 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             "/api/v1/docs/{id}",
             get(projects::get_my_doc).put(projects::edit_my_doc),
         )
+        .route("/api/v1/ink", get(ink::list).post(ink::create))
+        .route(
+            "/api/v1/ink/ask",
+            post(ink::ask).layer(DefaultBodyLimit::max(ink::MAX_ASK_BODY)),
+        )
+        .route(
+            "/api/v1/ink/{id}",
+            get(ink::get).patch(ink::rename).delete(ink::remove),
+        )
+        .route(
+            "/api/v1/ink/{id}/pages/{page}",
+            get(ink::get_page)
+                .put(ink::put_page)
+                .delete(ink::remove_page)
+                .layer(DefaultBodyLimit::max(ink::MAX_PAGE_BODY)),
+        )
+        .route("/api/v1/ink/{id}/pages/{page}/preview", get(ink::preview))
+        .route("/api/v1/ink/{id}/cover", get(ink::cover))
+        .route(
+            "/api/v1/ink/{id}/pdf",
+            get(ink::get_pdf)
+                .put(ink::put_pdf)
+                .layer(DefaultBodyLimit::max(ink::MAX_PDF)),
+        )
         .merge(extra)
         // Слои выполняются снизу вверх: сначала сессия, потом техработы
         // (им нужно знать, owner ли пришёл).
@@ -1302,13 +1354,20 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// с телефона на 1 Мбит/с — больше трёх минут.
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
-/// Загрузка файла проекта: `POST /api/v1/projects/{id}/files`.
+/// Загрузка файла проекта (`POST /api/v1/projects/{id}/files`), исходного PDF тетради
+/// (`PUT /api/v1/ink/{id}/pdf`) или страницы со штрихами: по слабой сети это дольше 30 секунд.
 fn is_file_upload(method: &axum::http::Method, path: &str) -> bool {
-    method == axum::http::Method::POST
-        && path
-            .strip_prefix("/api/v1/projects/")
-            .and_then(|rest| rest.strip_suffix("/files"))
+    let one = |prefix: &str, suffix: &str| {
+        path.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(suffix))
             .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    };
+    (method == axum::http::Method::POST && one("/api/v1/projects/", "/files"))
+        || (method == axum::http::Method::PUT
+            && (one("/api/v1/ink/", "/pdf")
+                || path
+                    .strip_prefix("/api/v1/ink/")
+                    .is_some_and(|rest| rest.contains("/pages/"))))
 }
 
 /// Запас сверх предела одного AI-вызова: разбор ответа, запись результата в базу.
@@ -1340,7 +1399,7 @@ impl Limits {
 
 /// Запросы, обработчик которых прямо в себе ждёт ответа модели: реплика репетитора, урок,
 /// разбор мысли, разговор с агентом, проба модели в Console. Только `POST` — чтение быстрое.
-const AI_PATHS: [&str; 7] = [
+const AI_PATHS: [&str; 8] = [
     "/api/command/",
     "/api/v1/english/",
     "/api/v1/agent/",
@@ -1349,6 +1408,8 @@ const AI_PATHS: [&str; 7] = [
     "/api/ai/",
     // «Предложить подузлы» mind map (D-1008): ждёт модель, как остальные AI-вызовы.
     "/api/v1/docs/mindmap/suggest",
+    // Вопрос про обведённое в Рисовании.
+    "/api/v1/ink/ask",
 ];
 
 fn waits_for_ai(method: &axum::http::Method, path: &str) -> bool {
@@ -1540,6 +1601,7 @@ mod timeout_tests {
         assert!(waits_for_ai(&Method::POST, "/api/v1/inbox"));
         assert!(waits_for_ai(&Method::POST, "/api/v1/inbox/voice"));
         assert!(waits_for_ai(&Method::POST, "/api/v1/docs/mindmap/suggest"));
+        assert!(waits_for_ai(&Method::POST, "/api/v1/ink/ask"));
         assert!(!waits_for_ai(&Method::POST, "/api/v1/docs/abc/y"));
         assert!(!waits_for_ai(&Method::GET, "/api/v1/english/turn"));
         assert!(!waits_for_ai(&Method::POST, "/api/v1/sync/push"));
@@ -1626,6 +1688,9 @@ mod timeout_tests {
             &Method::POST,
             &format!("/api/v1/projects/{id}/files/a.txt")
         ));
+        assert!(is_file_upload(&Method::PUT, "/api/v1/ink/1/pdf"));
+        assert!(is_file_upload(&Method::PUT, "/api/v1/ink/1/pages/2"));
+        assert!(!is_file_upload(&Method::GET, "/api/v1/ink/1/pdf"));
         assert!(!is_file_upload(&Method::POST, "/api/v1/projects//files"));
         assert!(!is_file_upload(&Method::POST, "/api/v1/projects/a/b/files"));
         assert!(!is_file_upload(&Method::POST, "/api/v1/inbox/voice"));
