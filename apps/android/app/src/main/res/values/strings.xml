@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Qubite</string>
+    <string name="drawing">Рисование</string>
+    <string name="new_canvas">Новый черновик</string>
+</resources>

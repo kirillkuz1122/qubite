@@ -1,0 +1,268 @@
+package online.qubiteapp.app.ink.screen
+
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.lifecycleScope
+import java.io.File
+import java.io.IOException
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.model.InkSettings
+import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.Notebook
+import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.objects
+import online.qubiteapp.app.ink.sync.Api
+import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.DotIcon
+import online.qubiteapp.app.ui.DotIcons
+import online.qubiteapp.app.ui.IconButton
+import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.QButton
+import online.qubiteapp.app.ui.QField
+import online.qubiteapp.app.ui.QText
+import online.qubiteapp.app.ui.QubiteTheme
+import online.qubiteapp.app.ui.Segmented
+import online.qubiteapp.app.ui.Sheet
+import online.qubiteapp.app.ui.SheetRow
+
+/** «Рисование»: все тетради и черновики. Работает и без сети. */
+class LibraryActivity : ComponentActivity() {
+    private lateinit var store: InkStore
+    private lateinit var settings: InkSettings
+    private var problem by mutableStateOf<String?>(null)
+    private var importing by mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        store = InkStore.of(this); settings = InkSettings.of(this)
+        setContent { QubiteTheme { Library() } }
+        if (savedInstanceState == null) handle(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+
+    override fun onResume() {
+        super.onResume()
+        InkSync.poke(this, (application as QubiteApp).scope, wait = 200)
+    }
+
+    private fun handle(intent: Intent) {
+        when (intent.action) {
+            "online.qubiteapp.app.NEW_CANVAS" -> create(canvas = true, settings.paper)
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importPdf)
+            Intent.ACTION_VIEW -> intent.data?.let(::importPdf)
+        }
+    }
+
+    private fun create(canvas: Boolean, paper: Paper) {
+        settings.paper = paper
+        val day = LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")))
+        EditorActivity.open(this, store.create(if (canvas) "Черновик, $day" else "Тетрадь, $day", canvas, paper).id)
+    }
+
+    private fun importPdf(uri: Uri) {
+        importing = true
+        lifecycleScope.launch {
+            val temp = File(cacheDir, "import.pdf")
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } } ?: throw IOException("Файл не открывается")
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }
+                if (temp.length() > MAX_PDF) throw IOException("PDF больше 80 МБ: разделите его на части")
+                val book = InkSync.importPdf(this@LibraryActivity, store, name?.removeSuffix(".pdf")?.trim()?.take(200)?.ifEmpty { null } ?: "PDF", temp)
+                EditorActivity.open(this@LibraryActivity, book.id)
+            } catch (error: SecurityException) { problem = "Нет доступа к этому файлу. Откройте его через «+» → «Файл PDF»." }
+            catch (error: IOException) { problem = error.message ?: "PDF не открывается" }
+            finally { temp.delete(); importing = false }
+        }
+    }
+
+    @Composable
+    private fun Library() {
+        val c = LocalColors.current
+        val books by store.notebooks.collectAsState()
+        val sync by InkSync.state.collectAsState()
+        var query by remember { mutableStateOf("") }
+        var found by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var adding by remember { mutableStateOf(false) }
+        var chosen by remember { mutableStateOf<Notebook?>(null) }
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::importPdf) }
+
+        // Названия ищем здесь, рукописный текст — на сервере.
+        LaunchedEffect(query) {
+            found = emptySet()
+            val q = query.trim()
+            if (q.length < 2) return@LaunchedEffect
+            delay(300)
+            found = withContext(Dispatchers.IO) {
+                try { Api(this@LibraryActivity).get("/api/v1/ink?q=" + URLEncoder.encode(q, "UTF-8")).getJSONArray("items").objects().mapTo(HashSet()) { it.getString("id") } }
+                catch (_: IOException) { emptySet() }
+            }
+        }
+        val q = query.trim().lowercase()
+        val shown = books.values.filter { !it.deleted && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }.sortedByDescending { it.updated }
+
+        BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+            val wide = maxWidth >= 700.dp
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = if (wide) 40.dp else 16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(DotIcons.Back, "Назад в Qubite", { finish() })
+                    Spacer(Modifier.width(8.dp))
+                    QText("РИСОВАНИЕ", QText.dots, c.ink, Modifier.weight(1f), maxLines = 1)
+                    IconButton(DotIcons.Plus, "Новый рисунок", { adding = true }, fill = true)
+                }
+                QText(
+                    when {
+                        importing -> "открываю PDF…"
+                        sync == InkSync.State.SignedOut -> "войдите в Qubite, и рисунки будут видны на компьютере"
+                        sync == InkSync.State.Offline -> "нет сети: всё сохраняется здесь и отправится само"
+                        sync == InkSync.State.Busy -> "обмениваюсь с компьютером…"
+                        sync == InkSync.State.Error -> "часть рисунков ещё не отправлена, попробую снова"
+                        else -> "тетради и черновики · видны на компьютере"
+                    },
+                    QText.small, c.mute, Modifier.padding(start = 52.dp, bottom = 16.dp),
+                )
+                QField(query, { query = it }, "Поиск по названию и почерку", Modifier.widthIn(max = 460.dp).fillMaxWidth(), action = ImeAction.Search)
+                problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 12.dp)) }
+                if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        DotIcon(DotIcons.Ink, c.orange, 56.dp)
+                        QText(if (q.isEmpty()) "Здесь будут ваши конспекты" else "Ничего не нашлось", QText.body, c.mute)
+                        if (q.isEmpty()) QButton("Начать тетрадь", { create(false, settings.paper) }, kind = ButtonKind.Fill)
+                    }
+                } else LazyVerticalGrid(
+                    GridCells.Adaptive(if (wide) 190.dp else 148.dp), Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 24.dp, bottom = 40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) { items(shown, key = { it.id }) { Cover(it, { EditorActivity.open(this@LibraryActivity, it.id) }, { chosen = it }) } }
+            }
+
+            if (adding) Sheet("Новый рисунок", { adding = false }, wide) {
+                var paper by remember { mutableStateOf(settings.paper) }
+                Segmented(Paper.entries.map { it to it.title }, paper, { paper = it }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                SheetRow(DotIcons.Paper, "Тетрадь", "Листы A4 один за другим", { adding = false; create(false, paper) })
+                SheetRow(DotIcons.Canvas, "Черновик без краёв", "Место не кончается ни в одну сторону", { adding = false; create(true, paper) })
+                SheetRow(DotIcons.Upload, "Файл PDF", "Писать поверх задачника или учебника", { adding = false; pick.launch(arrayOf("application/pdf")) })
+            }
+            chosen?.let { book ->
+                var name by remember(book.id) { mutableStateOf(book.title) }
+                var sure by remember(book.id) { mutableStateOf(false) }
+                fun rename() {
+                    val title = name.trim().replace(Regex("\\s+"), " ").take(200)
+                    if (title.isNotEmpty() && title != book.title) { store.update(book.id) { it.copy(title = title, titleWaiting = true) }; InkSync.poke(this@LibraryActivity, (application as QubiteApp).scope, 300) }
+                    chosen = null
+                }
+                Sheet("Рисунок", { chosen = null }, wide) {
+                    QField(name, { name = it }, "Название", Modifier.fillMaxWidth(), onAction = ::rename)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QButton("Сохранить", ::rename, kind = ButtonKind.Fill)
+                        QButton(if (sure) "Точно удалить?" else "Удалить", {
+                            if (!sure) sure = true else {
+                                store.update(book.id) { it.copy(deleted = true) }
+                                InkSync.poke(this@LibraryActivity, (application as QubiteApp).scope, 300); chosen = null
+                            }
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun Cover(book: Notebook, open: () -> Unit, more: () -> Unit) {
+        val c = LocalColors.current
+        val shape = RoundedCornerShape(10.dp)
+        val picture by produceState<ImageBitmap?>(null, book.id, book.updated, book.pages.firstOrNull()?.revision) {
+            value = withContext(Dispatchers.IO) { store.cover(book.id).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
+        }
+        Column(Modifier.clip(shape).combinedClickable(onLongClick = more, onLongClickLabel = "Название и удаление", onClick = open).semantics { contentDescription = book.title }) {
+            Box(Modifier.fillMaxWidth().aspectRatio(.78f).clip(shape).background(Color(0xFFFFFCF6)).border(1.dp, c.line, shape), contentAlignment = Alignment.Center) {
+                val image = picture
+                if (image != null) Image(image, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = if (book.canvas) ContentScale.Fit else ContentScale.Crop)
+                else DotIcon(if (book.canvas) DotIcons.Canvas else DotIcons.Paper, Color(0xFF968D82), 32.dp)
+            }
+            Row(Modifier.padding(top = 8.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    QText(book.title, QText.ui, c.ink, maxLines = 1)
+                    QText(whenChanged(book) + if (book.canvas) " · черновик" else " · ${book.pages.size} л.", QText.micro, c.dim, maxLines = 1)
+                }
+                IconButton(DotIcons.More, "Название и удаление", more)
+            }
+        }
+    }
+
+    private fun whenChanged(book: Notebook): String {
+        val time = Instant.ofEpochMilli(book.updated).atZone(ZoneId.systemDefault())
+        return if (time.toLocalDate() == LocalDate.now()) time.format(DateTimeFormatter.ofPattern("HH:mm")) else time.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru")))
+    }
+
+    private companion object { const val MAX_PDF = 80L * 1024 * 1024 }
+}

@@ -1,0 +1,161 @@
+package online.qubiteapp.app.ink.model
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
+
+/** Лист изменился не из редактора (пришёл с другого устройства): [before] — общие штрихи до слияния. */
+class OutsideChange(val notebook: String, val page: String, val before: Set<UUID>, val strokes: List<InkStroke>)
+
+/**
+ * Рисунки на устройстве: папка на тетрадь, файл на лист. Правда — здесь, сервер получает копию.
+ *
+ * Каждая запись атомарна (временный файл → fsync → переименование), поэтому внезапное закрытие оставляет либо прежний
+ * лист, либо новый, но не половину. У каждого аккаунта своя папка: чужие рисунки не уйдут под другим именем.
+ */
+class InkStore private constructor(private val root: File) {
+    private val lock = Any()
+    private val books = MutableStateFlow<Map<String, Notebook>>(emptyMap())
+    private val outside = MutableSharedFlow<OutsideChange>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val notebooks: StateFlow<Map<String, Notebook>> = books
+    val outsideChanges: SharedFlow<OutsideChange> = outside
+
+    init {
+        root.mkdirs()
+        books.value = root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { dir ->
+            try { Notebook.fromJson(JSONObject(File(dir, META).readText())) }
+            catch (error: Exception) { Log.w(TAG, "тетрадь ${dir.name} не читается", error); null }
+        }.associateBy { it.id }
+    }
+
+    operator fun get(id: String): Notebook? = books.value[id]
+
+    fun create(title: String, canvas: Boolean, paper: Paper, id: String = UUID.randomUUID().toString()): Notebook = synchronized(lock) {
+        books.value[id] ?: save(Notebook(id, title, canvas, System.currentTimeMillis(), listOf(PageInfo.blank(1.0, paper))))
+    }
+
+    /** Тетрадь, о которой рассказал сервер: листы докачает [online.qubiteapp.app.ink.sync.InkSync]. */
+    fun adopt(notebook: Notebook) = synchronized(lock) { if (notebook.id !in books.value) save(notebook) }
+
+    fun update(id: String, touch: Boolean = true, change: (Notebook) -> Notebook): Notebook? = synchronized(lock) {
+        val now = books.value[id] ?: return@synchronized null
+        val next = change(now)
+        if (next == now) now else save(if (touch) next.copy(updated = System.currentTimeMillis()) else next)
+    }
+
+    /** Удалить совсем: после того как об этом узнал сервер. */
+    fun forget(id: String) = synchronized(lock) {
+        books.value -= id
+        dir(id).deleteRecursively()
+    }
+
+    /** null — файл листа есть, но не читается: такой лист нельзя показывать пустым и затирать. */
+    fun strokes(notebook: String, page: String): List<InkStroke>? {
+        val file = pageFile(notebook, page)
+        if (!file.exists()) return emptyList()
+        return try { InkCodec.decode(file.readBytes()) }
+        catch (error: IOException) { Log.e(TAG, "лист $page не читается", error); null }
+    }
+
+    fun saveStrokes(notebook: String, page: String, strokes: List<InkStroke>) {
+        val bytes = InkCodec.encode(strokes)
+        synchronized(lock) {
+            if (notebook !in books.value) return
+            write(pageFile(notebook, page), bytes)
+            update(notebook) { book -> book.copy(pages = book.pages.map { if (it.id == page) it.copy(edits = it.edits + 1) else it }) }
+        }
+    }
+
+    /** Штрихи, общие с сервером после прошлого обмена. */
+    fun shared(notebook: String, page: String): Set<UUID> = try {
+        File(dir(notebook), "$page.ids").readLines().filter { it.isNotEmpty() }.mapTo(HashSet(), UUID::fromString)
+    } catch (_: Exception) { emptySet() }
+
+    /** Лист правки [edits] принят сервером как [revision]. */
+    fun sent(notebook: String, page: String, edits: Long, revision: Long, strokes: List<InkStroke>) = synchronized(lock) {
+        if (notebook !in books.value) return@synchronized
+        write(File(dir(notebook), "$page.ids"), strokes.joinToString("\n") { it.id.toString() }.toByteArray())
+        update(notebook, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page) it.copy(sent = edits, revision = revision) else it }) }
+    }
+
+    /** Пришёл лист с сервера: сливаем с тем, что нарисовано здесь. */
+    fun receive(notebook: String, info: PageInfo, server: List<InkStroke>) = synchronized(lock) {
+        val book = books.value[notebook] ?: return@synchronized
+        val mine = book.pages.firstOrNull { it.id == info.id }
+        val before = shared(notebook, info.id)
+        val local = (if (mine == null) emptyList() else strokes(notebook, info.id)) ?: emptyList()
+        val merged = if (mine?.waiting == true) InkMerge.merge(before, local, server) else server
+        val same = merged.size == server.size && merged.indices.all { merged[it].id == server[it].id }
+        write(pageFile(notebook, info.id), InkCodec.encode(merged))
+        write(File(dir(notebook), "${info.id}.ids"), server.joinToString("\n") { it.id.toString() }.toByteArray())
+        val edits = (mine?.edits ?: 0) + 1
+        val page = info.copy(edits = edits, sent = if (same) edits else edits - 1, read = if (same) edits else mine?.read ?: 0)
+        update(notebook, touch = false) { b ->
+            b.copy(pages = (b.pages.filterNot { it.id == info.id } + page).sortedBy { it.position })
+        }
+        outside.tryEmit(OutsideChange(notebook, info.id, before, merged))
+    }
+
+    fun pdf(notebook: String) = File(dir(notebook), "source.pdf")
+    fun cover(notebook: String) = File(dir(notebook), "cover.webp")
+
+    fun saveCover(notebook: String, picture: Bitmap) {
+        if (notebook !in books.value) return
+        val file = cover(notebook); val temp = File(file.path + ".tmp")
+        FileOutputStream(temp).use { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it) }
+        temp.renameTo(file)
+    }
+
+    private fun save(notebook: Notebook): Notebook {
+        dir(notebook.id).mkdirs()
+        write(File(dir(notebook.id), META), notebook.toJson().toString().toByteArray())
+        books.value += notebook.id to notebook
+        return notebook
+    }
+
+    private fun dir(id: String) = File(root, UUID.fromString(id).toString())
+    private fun pageFile(notebook: String, page: String) = File(dir(notebook), "${UUID.fromString(page)}.qink")
+
+    private fun write(file: File, bytes: ByteArray) {
+        val temp = File(file.path + ".tmp")
+        FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
+        if (!temp.renameTo(file)) throw IOException("не удалось записать ${file.name}")
+    }
+
+    companion object {
+        private const val TAG = "QubiteInk"
+        private const val META = "meta.json"
+        /** До первого входа рисунки лежат здесь, потом достаются вошедшему. */
+        private const val NOBODY = "local"
+        private val stores = HashMap<String, InkStore>()
+
+        private fun prefs(context: Context) = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+        fun account(context: Context): String? = prefs(context).getString("id", null)
+
+        fun of(context: Context): InkStore = synchronized(stores) {
+            val name = account(context) ?: NOBODY
+            stores.getOrPut(name) { InkStore(File(File(context.filesDir, "ink"), name)) }
+        }
+
+        /** Кто вошёл на сайте. true — аккаунт сменился, открытые экраны рисования надо перечитать. */
+        fun signedIn(context: Context, account: String): Boolean = synchronized(stores) {
+            val id = UUID.fromString(account).toString()
+            val was = account(context)
+            if (was == id) return@synchronized false
+            val base = File(context.filesDir, "ink"); val target = File(base, id)
+            if (was == null && !target.exists()) { File(base, NOBODY).renameTo(target); stores.remove(NOBODY) }
+            prefs(context).edit().putString("id", id).commit()
+            true
+        }
+    }
+}

@@ -1,0 +1,117 @@
+# Приложение Qubite для Android: тесты, подписанный APK и проверка на эмуляторе планшета.
+#
+# - push в main с правками приложения — собрать, проверить и выложить релиз `android-v0.1.N`;
+# - ветка или вручную — то же без релиза, APK лежит в артефактах запуска 14 дней.
+name: android
+
+on:
+  push:
+    branches: [main, android-ink]
+    paths: ['apps/android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      QUBITE_KEYSTORE: release.jks
+      QUBITE_KEY_ALIAS: qubite
+      QUBITE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Java и кэш Gradle
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/**/*.gradle.kts', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+      - name: Ключ подписи
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE }}
+        run: printf '%s' "$KEY" | base64 -d > release.jks
+      - name: Тесты
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest
+      - name: APK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apk"
+          for abi in arm64-v8a x86_64; do
+            ./gradlew --no-daemon :app:assembleRelease -Pabi=$abi -PversionCode=${{ github.run_number }} -PversionName=0.1.${{ github.run_number }}
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/qubite-0.1.${{ github.run_number }}-$abi.apk"
+          done
+          ls -l "$RUNNER_TEMP/apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP"/apk/*arm64*.apk | grep SHA-256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apk
+          path: ${{ runner.temp }}/apk/*.apk
+          retention-days: 14
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-reports
+          path: apps/android/app/build/reports
+          retention-days: 5
+
+  tablet:
+    name: планшет в эмуляторе
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: apk }
+      - name: Ускорение эмулятора
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 apps/android/ci/tablet.py apk/*x86_64.apk
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tablet
+          path: shots
+          retention-days: 14
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, tablet]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: apk }
+      - name: Релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: android-v0.1.${{ github.run_number }}
+        run: |
+          gh release create "$TAG" apk/*arm64-v8a.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Qubite для Android 0.1.${{ github.run_number }}" \
+            --notes "Скачайте APK на планшет или телефон и откройте. Android спросит разрешение на установку из браузера: это нужно один раз."

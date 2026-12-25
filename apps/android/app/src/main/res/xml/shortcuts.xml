@@ -1,0 +1,22 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="drawing"
+        android:shortcutShortLabel="@string/drawing">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="online.qubiteapp.app.ink.screen.LibraryActivity"
+            android:targetPackage="online.qubiteapp.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="canvas"
+        android:shortcutShortLabel="@string/new_canvas">
+        <intent
+            android:action="online.qubiteapp.app.NEW_CANVAS"
+            android:targetClass="online.qubiteapp.app.ink.screen.LibraryActivity"
+            android:targetPackage="online.qubiteapp.app" />
+    </shortcut>
+</shortcuts>
