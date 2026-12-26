@@ -130,7 +130,8 @@ pub enum ProviderError {
     Unknown(String),
 }
 
-/// Адаптер провайдера (OpenRouter — [`crate::openrouter`], mock — здесь).
+/// Адаптер провайдера (ds-free — [`crate::ds_free`], OpenRouter —
+/// [`crate::openrouter`], mock — здесь).
 pub trait Provider: Send + Sync {
     fn complete<'a>(
         &'a self,
@@ -150,6 +151,12 @@ pub trait Provider: Send + Sync {
             let _ = delta.send(reply.text.clone());
             Ok(reply)
         })
+    }
+
+    /// Сколько ждать ответа, если дольше общего предела шлюза
+    /// ([`crate::AiConfig::timeout`]): рассуждающая модель думает минутами.
+    fn patience(&self) -> Option<std::time::Duration> {
+        None
     }
 }
 

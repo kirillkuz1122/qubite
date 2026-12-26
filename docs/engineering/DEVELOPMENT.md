@@ -105,7 +105,7 @@ cargo run --bin qubite -- maintenance off       # status — что сейчас
 cargo run --bin qubite -- maintenance pass      # одноразовая ссылка-пропуск owner на 10 минут
 cargo run --bin qubite -- serve --help   # все настройки (у каждой есть переменная окружения)
 
-# AI (AI-002). Без QUBITE_AI_OPENROUTER_API_KEY AI выключен; бюджет по умолчанию — ноль у всех
+# AI (AI-002, AI-008). Основной — ds-free (QUBITE_AI_DS_FREE_URL и _KEY), платный — OpenRouter; бюджет по умолчанию — ноль у всех
 cargo run --bin qubite -- ai limits                 # лимиты, резерв, расход
 cargo run --bin qubite -- ai models                 # модели, цены, блокировки
 cargo run --bin qubite -- ai catalog gemini         # каталог OpenRouter: что можно включить

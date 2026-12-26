@@ -152,7 +152,7 @@ impl OpenRouter {
             })?;
         let status = response.status().as_u16();
         if let (200..=299, Some(delta)) = (status, &delta) {
-            return read_stream(response, delta, call).await;
+            return read_stream(response, delta, call, &mut false).await;
         }
         let text = response.text().await.map_err(|error| {
             ProviderError::Unknown(format!("ответ не дочитан: {}", without_url(&error)))
@@ -215,7 +215,7 @@ impl Provider for OpenRouter {
 
 /// Сообщения запроса. С картинками последнее сообщение с данными — из частей:
 /// текст и `image_url` (data URL), как принимают модели «со зрением».
-fn messages(call: &ProviderCall) -> serde_json::Value {
+pub(crate) fn messages(call: &ProviderCall) -> serde_json::Value {
     if call.images.is_empty() {
         return serde_json::json!(call.messages);
     }
@@ -239,11 +239,12 @@ fn messages(call: &ProviderCall) -> serde_json::Value {
 /// Поток OpenRouter (SSE): куски `choices[0].delta.content` — в `delta`
 /// сразу; расход — из последнего куска (`usage`), конец — `[DONE]`. Итог
 /// собирается в обычный ответ и разбирается [`parse_reply`]: те же правила
-/// «расход не сообщён — худший».
-async fn read_stream(
+/// «расход не сообщён — худший». `shown` — ушёл ли человеку хоть один кусок.
+pub(crate) async fn read_stream(
     mut response: reqwest::Response,
     delta: &Delta,
     call: &ProviderCall,
+    shown: &mut bool,
 ) -> Result<ProviderReply, ProviderError> {
     let mut lines = Lines::default();
     let mut text = String::new();
@@ -273,6 +274,7 @@ async fn read_stream(
                 && !piece.is_empty()
             {
                 text.push_str(piece);
+                *shown = true;
                 let _ = delta.send(piece.to_owned());
             }
             if json["usage"].is_object() {
@@ -341,7 +343,7 @@ fn provider_preferences(
 }
 
 /// Текст ошибки reqwest без адреса (в адресе нет ключа, но и лишнего не пишем).
-fn without_url(error: &reqwest::Error) -> String {
+pub(crate) fn without_url(error: &reqwest::Error) -> String {
     let mut error = error.to_string();
     if let Some(at) = error.find(" for url (") {
         error.truncate(at);
@@ -359,7 +361,7 @@ struct ErrorDetail {
     message: Option<String>,
 }
 
-fn error_message(status: u16, body: &str) -> String {
+pub(crate) fn error_message(status: u16, body: &str) -> String {
     let message = serde_json::from_str::<ErrorBody>(body)
         .ok()
         .and_then(|b| b.error)
@@ -400,7 +402,7 @@ struct Usage {
 
 /// Ответ 2xx. Модель отработала, поэтому всё непонятное — «неизвестно»,
 /// а не «не отправлено»: повторять нельзя.
-fn parse_reply(body: &str, call: &ProviderCall) -> Result<ProviderReply, ProviderError> {
+pub(crate) fn parse_reply(body: &str, call: &ProviderCall) -> Result<ProviderReply, ProviderError> {
     let body: ChatBody = serde_json::from_str(body)
         .map_err(|error| ProviderError::Unknown(format!("ответ не прочитан: {error}")))?;
     if let Some(error) = body.error {

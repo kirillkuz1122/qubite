@@ -1,0 +1,307 @@
+//! Адаптер ds-free (AI-008) на поддельном сервере: ответы, картинки, поток,
+//! повторы, запасная модель и распознавание речи. В сеть не ходим.
+
+use std::{sync::Arc, time::Duration};
+
+use qubite_ai::{
+    AiConfig, AiError, AiRequest, Gateway, Image, ListenRequest, MICROS_PER_USD, MockProvider,
+    MockStep, Provider, ProviderCall, ProviderError, Untrusted,
+    admin::{self, LimitScope, Metric, Period},
+    catalog,
+    ds_free::{self, DsFree, DsFreeConfig},
+};
+use qubite_kernel::Secret;
+use qubite_policy::{Flags, ModuleId, ModulePatch, Subject, UseAi};
+use qubite_testkit::{
+    TestDb,
+    fake_http::{self, Action, FakeHttp},
+};
+use uuid::Uuid;
+
+const KEY: &str = "ds-free-test-key";
+const MODEL: &str = "ds_free:deepseek-v4.1-flash";
+
+fn adapter(base_url: String) -> Arc<DsFree> {
+    Arc::new(
+        DsFree::new(DsFreeConfig {
+            base_url,
+            api_key: Secret::new(KEY),
+            patience: Duration::from_secs(5),
+        })
+        .unwrap(),
+    )
+}
+
+fn call(images: Vec<Image>) -> ProviderCall {
+    ProviderCall {
+        external_id: ds_free::CHAT_MODEL.into(),
+        messages: vec![qubite_ai::ChatMessage {
+            role: qubite_ai::Role::User,
+            content: "Реши".into(),
+        }],
+        images,
+        max_output_tokens: 500,
+        input_tokens_estimate: 10,
+        routing: qubite_ai::Routing::default(),
+        account_id: Uuid::now_v7(),
+        api_key: None,
+    }
+}
+
+fn answer(text: &str) -> Action {
+    // Условная цена есть и у бесплатного сервиса — брать её нельзя.
+    Action::Respond(
+        200,
+        serde_json::json!({
+            "choices": [{ "message": { "content": text } }],
+            "usage": { "prompt_tokens": 40, "completion_tokens": 900, "cost": 0.0005 },
+        })
+        .to_string(),
+    )
+}
+
+fn stream(lines: &[&str]) -> Action {
+    let body = lines.iter().map(|l| format!("data: {l}\n\n")).collect();
+    Action::Reply(
+        200,
+        vec![("content-type", "text/event-stream".into())],
+        body,
+    )
+}
+
+#[tokio::test]
+async fn asks_with_full_reasoning_and_ignores_nominal_price() {
+    let fake = FakeHttp::start([], answer("12 м/с")).await;
+    let image = Image {
+        mime: "image/png".into(),
+        data: b"PNG".to_vec(),
+    };
+    let reply = adapter(fake.base_url())
+        .complete(&call(vec![image]))
+        .await
+        .unwrap();
+    assert_eq!((reply.text.as_str(), reply.cost_usd), ("12 м/с", None));
+    let sent = &fake.received()[0];
+    assert_eq!(sent.line, "POST /api/v1/chat/completions HTTP/1.1");
+    assert_eq!(
+        sent.header("authorization"),
+        Some(&*format!("Bearer {KEY}"))
+    );
+    let body: serde_json::Value = serde_json::from_str(&sent.body).unwrap();
+    assert_eq!(body["reasoning_effort"], "max");
+    assert_eq!(body["max_tokens"], 32_000, "рассуждение не съедает ответ");
+    assert_eq!(
+        body["messages"][0]["content"][1]["image_url"]["url"],
+        "data:image/png;base64,UE5H"
+    );
+}
+
+#[tokio::test]
+async fn failures_before_the_answer_can_be_repeated() {
+    let refused = |action| async move {
+        let fake = FakeHttp::start([], action).await;
+        adapter(fake.base_url())
+            .complete(&call(vec![]))
+            .await
+            .unwrap_err()
+    };
+    for action in [
+        Action::Respond(503, "{}".into()),
+        Action::Respond(500, "{}".into()),
+        Action::Close,
+        answer(" "),
+        Action::Respond(200, "не json".into()),
+    ] {
+        let error = refused(action.clone()).await;
+        assert!(
+            matches!(error, ProviderError::NotSent(_)),
+            "{action:?}: {error}"
+        );
+    }
+    let error = refused(Action::Respond(401, "{}".into())).await;
+    assert!(matches!(error, ProviderError::Refused(_)), "{error}");
+    let error = adapter(fake_http::closed_port_url().await)
+        .complete(&call(vec![]))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ProviderError::NotSent(_)), "{error}");
+}
+
+#[tokio::test]
+async fn stream_shows_text_and_hides_reasoning() {
+    let fake = FakeHttp::start(
+        [
+            stream(&[
+                r#"{"choices":[{"delta":{"reasoning_content":"думаю"}}]}"#,
+                r#"{"choices":[{"delta":{"content":"Две "}}]}"#,
+                r#"{"choices":[{"delta":{"content":"силы"}}]}"#,
+                r#"{"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":7,"cost":0.1}}"#,
+                "[DONE]",
+            ]),
+            // Оборвался, пока думал: человек ничего не увидел — можно повторить.
+            stream(&[r#"{"choices":[{"delta":{"reasoning_content":"думаю"}}]}"#]),
+            // Оборвался посреди ответа: повтор показал бы начало дважды.
+            stream(&[r#"{"choices":[{"delta":{"content":"Две "}}]}"#]),
+        ],
+        Action::Close,
+    )
+    .await;
+    let provider = adapter(fake.base_url());
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let reply = provider.stream(&call(vec![]), tx.clone()).await.unwrap();
+    assert_eq!((reply.text.as_str(), reply.tokens_out), ("Две силы", 7));
+    assert_eq!(reply.cost_usd, None);
+    assert_eq!(
+        rx.recv().await.unwrap() + &rx.recv().await.unwrap(),
+        "Две силы"
+    );
+    let error = provider.stream(&call(vec![]), tx.clone()).await;
+    assert!(matches!(error, Err(ProviderError::NotSent(_))), "{error:?}");
+    let error = provider.stream(&call(vec![]), tx).await;
+    assert!(matches!(error, Err(ProviderError::Unknown(_))), "{error:?}");
+}
+
+#[tokio::test]
+async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
+    let (test_db, db) = TestDb::migrated().await;
+    let pool = db.pool();
+    let owner = qubite_auth::owner::create(
+        pool,
+        &qubite_auth::Passwords::default(),
+        "owner@qubite.ru",
+        "",
+        "пароль владельца",
+    )
+    .await
+    .unwrap()
+    .id;
+    let console = qubite_policy::decide_owner(pool, &Subject::account(owner, None))
+        .await
+        .unwrap();
+    let docs = ModuleId::new("docs").unwrap();
+    let ready = ModulePatch {
+        installed: Some(true),
+        readiness: Some("stable".into()),
+        ..ModulePatch::default()
+    };
+    qubite_policy::catalog::update(pool, &console, &docs, ready)
+        .await
+        .unwrap();
+    let flags = Flags {
+        read: true,
+        ai: true,
+        ..Flags::NONE
+    };
+    qubite_policy::grants::set(pool, &console, owner, &docs, flags, None)
+        .await
+        .unwrap();
+    admin::set_limit(
+        pool,
+        &console,
+        &LimitScope::User(owner),
+        Period::Day,
+        Metric::Usd,
+        MICROS_PER_USD,
+    )
+    .await
+    .unwrap();
+    let auth = qubite_policy::decide::<UseAi>(pool, &Subject::account(owner, None), &docs)
+        .await
+        .unwrap();
+
+    catalog::ensure_provider(pool, ds_free::PROVIDER_ID, "local", "", true)
+        .await
+        .unwrap();
+    catalog::ensure_ds_free(pool).await.unwrap();
+    catalog::ensure_ds_free(pool).await.unwrap(); // второй запуск ничего не ломает
+    assert_eq!(
+        catalog::split_model_id(MODEL),
+        ("ds_free", "deepseek-v4.1-flash")
+    );
+    catalog::ensure_provider(pool, "mock", "mock", "", true)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ai_models (id, provider_id, external_id, price_in_per_mtok, price_out_per_mtok, enabled) \
+         VALUES ('mock-spare', 'mock', 'spare', 0, 0, true)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let busy = || Action::Respond(503, "{}".into());
+    let heard = Action::Respond(
+        200,
+        r#"{"text":" купить молоко ","language":"ru","duration":2.4}"#.into(),
+    );
+    let fake = FakeHttp::start([busy(), answer("Готово"), busy(), busy(), heard], busy()).await;
+    let provider = adapter(fake.base_url());
+    let spare = Arc::new(MockProvider::new(MockStep::Reply {
+        text: "Запасной ответ".into(),
+        tokens_in: 1,
+        tokens_out: 1,
+    }));
+    let config = AiConfig {
+        timeout: Duration::from_millis(500),
+        retry_delays: vec![Duration::from_millis(10)],
+        ..AiConfig::default()
+    };
+    let gateway = Gateway::new(pool.clone(), config)
+        .with_provider(ds_free::PROVIDER_ID, provider.clone())
+        .with_voice(ds_free::PROVIDER_ID, provider)
+        .with_provider("mock", spare.clone())
+        .with_spare("mock-spare");
+    assert_eq!(
+        gateway.call_timeout(),
+        Duration::from_secs(5),
+        "HTTP ждёт самую терпеливую модель"
+    );
+    let request = |id: &str| AiRequest {
+        request_id: id.into(),
+        model: MODEL.into(),
+        prompt: "Разбери мысль".into(),
+        untrusted: vec![Untrusted::new("inbox", format!("молоко {id}"))],
+        input_tokens: 0,
+        max_output_tokens: 100,
+        job_id: None,
+    };
+
+    // Занят → повтор → ответ. Условная цена не списана, и модель не заблокирована.
+    let reply = gateway.complete(&auth, request("one")).await.unwrap();
+    assert_eq!((reply.text.as_str(), reply.cost_usd), ("Готово", 0));
+    // Не ответил и на повтор — отвечает запасная.
+    let reply = gateway.complete(&auth, request("two")).await.unwrap();
+    assert_eq!((reply.text.as_str(), spare.calls()), ("Запасной ответ", 1));
+
+    let transcript = gateway
+        .transcribe(
+            &auth,
+            ListenRequest {
+                request_id: "voice".into(),
+                model: "ds_free:gigachat-asr".into(),
+                audio: b"OPUS".to_vec(),
+                mime: "audio/webm".into(),
+                language: Some("ru".into()),
+                duration_ms: 1_500,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (transcript.text.as_str(), transcript.seconds),
+        ("купить молоко", 3)
+    );
+    let sent = fake.received().pop().unwrap();
+    assert_eq!(sent.line, "POST /api/v1/audio/transcriptions HTTP/1.1");
+    assert!(sent.body.contains("gigachat-asr") && sent.body.contains("verbose_json"));
+
+    // Речь распознаёт только речевая модель: текстовую ей не подсунуть.
+    let mut wrong = request("three");
+    wrong.model = "ds_free:gigachat-asr".into();
+    assert!(matches!(
+        gateway.complete(&auth, wrong).await,
+        Err(AiError::ModelNotAllowed)
+    ));
+    db.close().await;
+    test_db.drop_db().await;
+}

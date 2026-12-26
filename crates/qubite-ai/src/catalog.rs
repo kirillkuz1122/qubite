@@ -6,7 +6,7 @@ use qubite_objects::{NewAuditEntry, audit};
 use serde::Serialize;
 use sqlx::PgPool;
 
-use crate::{Result, chatgpt, openrouter::CatalogEntry};
+use crate::{Result, chatgpt, ds_free, openrouter::CatalogEntry};
 
 /// Стартовый allowlist OpenRouter (D-201): дешёвые и быстрые модели без
 /// «размышлений» — для разбора мыслей и коротких ответов.
@@ -55,7 +55,9 @@ pub fn model_id_for(provider_id: &str, external_id: &str) -> String {
 /// Обратно: какой провайдер и какое имя у модели с этим ID.
 pub fn split_model_id(id: &str) -> (&str, &str) {
     match id.split_once(':') {
-        Some((provider, external)) if provider == crate::chatgpt::PROVIDER_ID => {
+        Some((provider, external))
+            if [chatgpt::PROVIDER_ID, ds_free::PROVIDER_ID].contains(&provider) =>
+        {
             (provider, external)
         }
         _ => ("openrouter", id),
@@ -347,6 +349,26 @@ pub async fn latest_sol(pool: &PgPool) -> Result<Option<String>> {
         })
         .max()
         .map(|(_, id)| id))
+}
+
+/// Модели ds-free: список известен заранее, платить не за что. Новые заводятся
+/// разрешёнными, у прежних выбор owner не меняется.
+pub async fn ensure_ds_free(pool: &PgPool) -> Result<()> {
+    for (external, capability, context) in ds_free::MODELS {
+        sqlx::query(
+            "INSERT INTO ai_models (id, provider_id, external_id, capabilities, \
+             price_in_per_mtok, price_out_per_mtok, context_tokens, enabled) \
+             VALUES ($1, $2, $3, ARRAY[$4], 0, 0, $5, true) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(model_id_for(ds_free::PROVIDER_ID, external))
+        .bind(ds_free::PROVIDER_ID)
+        .bind(external)
+        .bind(capability)
+        .bind(context)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
 }
 
 /// Есть ли у провайдера хоть одна модель в базе (первый запуск или нет).

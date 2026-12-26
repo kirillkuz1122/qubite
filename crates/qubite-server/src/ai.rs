@@ -2,8 +2,9 @@
 //! «зависших» вызовов, каталог цен OpenRouter, лимиты платформы), фоновое
 //! обслуживание и команды `qubite ai …` для owner.
 //!
-//! Без ключа OpenRouter AI просто выключен: провайдера нет, запросы получают
-//! отказ до любых трат.
+//! Основной провайдер — ds-free, бесплатный шлюз на этом же сервере (AI-008).
+//! Без него и без ключа OpenRouter AI просто выключен: запросы получают отказ
+//! до любых трат.
 
 use std::{sync::Arc, time::Duration};
 
@@ -19,6 +20,7 @@ use qubite_ai::{
     admin::{self, LimitScope, Metric, Period},
     catalog::{self, Allowlist, STARTER_MODELS, SyncReport},
     chatgpt::{self, ChatGpt, ChatGptConfig},
+    ds_free::{self, DsFree, DsFreeConfig},
     elevenlabs::{self, ElevenLabs, ElevenLabsConfig},
     openrouter::{self, OpenRouter, OpenRouterConfig},
     secret::SecretBox,
@@ -62,8 +64,31 @@ pub struct AiArgs {
           value_parser = clap::value_parser!(u8).range(1..=3))]
     pub max_attempts: u8,
 
+    /// Адрес ds-free (`http://127.0.0.1:4000/v1`) — бесплатные модели и распознавание
+    /// речи. Не задан — провайдера нет.
+    #[arg(long = "ai-ds-free-url", env = "QUBITE_AI_DS_FREE_URL")]
+    pub ds_free_url: Option<String>,
+
+    /// Ключ ds-free. Задавать только переменной окружения.
+    #[arg(
+        long = "ai-ds-free-key",
+        env = "QUBITE_AI_DS_FREE_KEY",
+        hide_env_values = true
+    )]
+    pub ds_free_key: Option<String>,
+
+    /// Сколько секунд ждать ds-free: модель рассуждает перед ответом.
+    #[arg(long = "ai-ds-free-timeout-secs", env = "QUBITE_AI_DS_FREE_TIMEOUT_SECS",
+          default_value_t = 180, value_parser = clap::value_parser!(u64).range(10..=600))]
+    pub ds_free_timeout_secs: u64,
+
+    /// Запасная модель: ей уходит запрос, если основная не ответила после всех
+    /// попыток (`chatgpt:gpt-6.2-sol`). Не задана — человек видит ошибку.
+    #[arg(long = "ai-spare-model", env = "QUBITE_AI_SPARE_MODEL")]
+    pub spare_model: Option<String>,
+
     /// Ключ OpenRouter. Задавать только переменной окружения (аргумент виден
-    /// в списке процессов). Без ключа AI выключен.
+    /// в списке процессов). Без ключа платные модели выключены.
     #[arg(
         long = "ai-openrouter-api-key",
         env = "QUBITE_AI_OPENROUTER_API_KEY",
@@ -246,7 +271,11 @@ impl AiArgs {
     /// Вызов «отправляется» дольше этого — точно осиротел (процесс упал):
     /// живой процесс сам пометил бы его `unknown` по таймауту.
     pub fn stale_after(&self) -> Duration {
-        Duration::from_secs(self.timeout_secs + 30)
+        let own = self
+            .ds_free_url
+            .as_ref()
+            .map_or(0, |_| self.ds_free_timeout_secs);
+        Duration::from_secs(self.timeout_secs.max(own) + 30)
     }
 
     pub fn chatgpt_config(&self) -> ChatGptConfig {
@@ -278,6 +307,29 @@ impl AiArgs {
             voice: self.elevenlabs_voice_id.clone(),
             ..qubite_english::Settings::default()
         }
+    }
+
+    fn ds_free(&self) -> anyhow::Result<Option<Arc<DsFree>>> {
+        let set = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        let Some(base_url) = set(&self.ds_free_url) else {
+            return Ok(None);
+        };
+        let key = set(&self.ds_free_key)
+            .context("задан QUBITE_AI_DS_FREE_URL, но нет QUBITE_AI_DS_FREE_KEY")?;
+        let config = DsFreeConfig {
+            base_url,
+            api_key: Secret::new(key),
+            patience: Duration::from_secs(self.ds_free_timeout_secs),
+        };
+        Ok(Some(Arc::new(
+            DsFree::new(config).map_err(anyhow::Error::msg)?,
+        )))
     }
 
     fn elevenlabs(&self) -> anyhow::Result<Option<Arc<ElevenLabs>>> {
@@ -443,6 +495,28 @@ pub async fn start(db: &Database, args: &AiArgs) -> anyhow::Result<AiRuntime> {
     let secrets = args.secret_box()?.map(Arc::new);
     if let Some(secrets) = &secrets {
         gateway = gateway.with_secrets(secrets.clone());
+    }
+    let free = args.ds_free()?;
+    if free.is_some() || provider_exists(pool, ds_free::PROVIDER_ID).await? {
+        catalog::ensure_provider(
+            pool,
+            ds_free::PROVIDER_ID,
+            "local",
+            args.ds_free_url.as_deref().unwrap_or_default(),
+            free.is_some(),
+        )
+        .await?;
+    }
+    if let Some(provider) = free {
+        catalog::ensure_ds_free(pool).await?;
+        gateway = gateway
+            .with_provider(ds_free::PROVIDER_ID, provider.clone())
+            .with_voice(ds_free::PROVIDER_ID, provider);
+    }
+    if let Some(spare) = args.spare_model.as_deref().map(str::trim)
+        && !spare.is_empty()
+    {
+        gateway = gateway.with_spare(spare);
     }
     // Ключ из Console главнее настроек сервера (D-442); без ключей адаптер всё
     // равно подключён — для своих ключей людей и ключа, добавленного позже.
@@ -990,7 +1064,12 @@ pub async fn run(db: &Database, args: &AiArgs, command: AiCommand) -> anyhow::Re
             let console = owner(pool).await?;
             let runtime = start(db, args).await?;
             let model = catalog::model_id(&model);
-            if catalog::split_model_id(&model).0 == chatgpt::PROVIDER_ID {
+            let provider = catalog::split_model_id(&model).0;
+            if provider == ds_free::PROVIDER_ID {
+                if args.ds_free_url.is_none() {
+                    bail!("ds-free не подключён: QUBITE_AI_DS_FREE_URL и QUBITE_AI_DS_FREE_KEY");
+                }
+            } else if provider == chatgpt::PROVIDER_ID {
                 if !args.chatgpt_enabled {
                     bail!("ChatGPT выключен: QUBITE_AI_CHATGPT_ENABLED=true (в .env)");
                 }
