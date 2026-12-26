@@ -4,7 +4,7 @@ import { useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { $getNearestNodeFromDOMNode } from 'lexical';
 import { androidApp, DRAWING_CLOSED } from '../android';
-import { coverPicture, pagePicture, useInkList } from '../ink';
+import { coverPicture, useInkList } from '../ink';
 import { $isInkNode } from './InkNode';
 import '../ink.css';
 
@@ -103,13 +103,7 @@ export function InkPicker({
           <li key={item.id}>
             <Button className="ink-card" variant="quiet" onClick={() => onPick(item.id)}>
               <span className="ink-cover">
-                {item.cover && (
-                  <img
-                    src={pagePicture(item.id, item.cover.page_id, item.cover.revision)}
-                    alt=""
-                    loading="lazy"
-                  />
-                )}
+                {item.cover && <img src={item.cover} alt="" loading="lazy" />}
               </span>
               <span className="ink-card-title">{item.title}</span>
             </Button>

@@ -22,6 +22,7 @@ android {
         targetSdk = 37
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = (findProperty("versionName") as String?) ?: "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Телефонам и планшетам нужен arm64; эмулятору на GitHub — x86_64 (-Pabi=x86_64).
         ndk { abiFilters += ((findProperty("abi") as String?) ?: "arm64-v8a").split(",") }
     }
@@ -69,6 +70,7 @@ dependencies {
     implementation(libs.ink.authoring)
     implementation(libs.ink.brush)
     implementation(libs.ink.strokes)
+    implementation(libs.ink.geometry)
     implementation(libs.ink.rendering)
     implementation(libs.coroutines)
     implementation(libs.okhttp)
@@ -76,4 +78,8 @@ dependencies {
     testImplementation(libs.junit)
     // В обычных тестах org.json из Android — пустышка.
     testImplementation(libs.json)
+    // Холст проверяется на эмуляторе: касания, щипки, плитки и скорость кадра.
+    androidTestImplementation(libs.test.core)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.junit)
 }

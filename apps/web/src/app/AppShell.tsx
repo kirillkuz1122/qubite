@@ -342,8 +342,9 @@ export function AppShell() {
   /* ---------- что оболочка даёт разделам ---------- */
   const go = useCallback(
     (to: ShellSectionId) => {
+      /* Приложение до 0.2 не даёт сайту свои тетради: там раздел — отдельный экран. */
       const app = to === 'ink' ? androidApp() : undefined;
-      if (app) app.openDrawing();
+      if (app && !app.inkList) app.openDrawing();
       else void navigate({ to: SECTIONS.find((s) => s.id === to)!.path });
     },
     [navigate],

@@ -173,7 +173,7 @@ test('вставить рисунок через «/» и убрать его и
   await expect(page.getByRole('link', { name: 'Открыть рисунок' })).toHaveCount(0);
 });
 
-test('в приложении раздел открывает экран со стилусом', async ({ page }) => {
+test('в старом приложении (до 0.2) раздел открывает свой экран', async ({ page }) => {
   await page.addInitScript(() => {
     const calls: string[] = [];
     Object.assign(window, {
@@ -200,4 +200,76 @@ test('в приложении раздел открывает экран со с
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { calls: string[] }).calls))
     .toEqual([items[0]!.id]);
+});
+
+test('в приложении раздел остаётся на месте: меню, тетради планшета и новый рисунок', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    const shelf = {
+      state: 'offline',
+      paper: 'lines',
+      items: [
+        {
+          id: '00000000-0000-4000-8000-0000000000aa',
+          title: 'Кинематика',
+          kind: 'pages',
+          pages: 2,
+          updated_at: '2026-12-26T10:00:00Z',
+          cover: null,
+        },
+      ],
+    };
+    Object.assign(window, {
+      calls,
+      QubiteAndroid: {
+        version: () => '0.2.0',
+        openDrawing: () => calls.push('drawing'),
+        openInk: (id: string) => calls.push(`open ${id}`),
+        newInk: () => {},
+        setTheme: () => {},
+        signedIn: () => {},
+        save: () => {},
+        inkList: () => JSON.stringify(shelf),
+        createInk: (kind: string, paper: string) => calls.push(`create ${kind} ${paper}`),
+        importInk: () => calls.push('pdf'),
+        renameInk: (_id: string, title: string) => {
+          shelf.items[0]!.title = title;
+        },
+        deleteInk: () => {
+          shelf.items = [];
+        },
+      },
+    });
+  });
+  await mockDocs(page);
+  await mockInk(page);
+  await page.goto('/home');
+  await goSection(page, 'Рисование');
+  await expect(page).toHaveURL(/\/ink$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Рисование' })).toBeAttached();
+  // Тетради — с планшета, а не с сервера.
+  await expect(page.getByText('Матанализ')).toHaveCount(0);
+  await expect(page.getByText('Нет сети: всё сохраняется на планшете')).toBeVisible();
+  await page.getByRole('button', { name: /^Кинематика/ }).click();
+  await page.getByRole('button', { name: 'Новый рисунок' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Новый рисунок' });
+  await sheet.getByRole('radio', { name: 'Точки' }).click();
+  await sheet.getByRole('button', { name: 'Черновик без краёв' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { calls: string[] }).calls))
+    .toEqual(['open 00000000-0000-4000-8000-0000000000aa', 'create canvas dots']);
+
+  await page.getByRole('button', { name: 'Ещё: Кинематика' }).click();
+  await page.getByRole('menuitem', { name: 'Переименовать' }).click();
+  await page.getByRole('textbox', { name: 'Название' }).fill('Динамика');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await page.getByRole('button', { name: 'Ещё: Динамика' }).click();
+  await page.getByRole('menuitem', { name: 'Удалить' }).click();
+  await page
+    .getByRole('dialog', { name: 'Удалить рисунок?' })
+    .getByRole('button', { name: 'Удалить' })
+    .click();
+  await expect(page.getByText('Здесь будут ваши конспекты.')).toBeVisible();
 });

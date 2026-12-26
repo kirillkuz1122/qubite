@@ -3,8 +3,47 @@ import type { components } from '@qubite/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { must, useMe } from '../auth/client';
+import { androidApp, type InkShelf } from './android';
 
-export type InkItem = components['schemas']['InkItem'];
+type ServerItem = components['schemas']['InkItem'];
+/** Рисунок в списке. `cover` — готовый адрес картинки: с сервера или из приложения. */
+export type InkItem = Omit<ServerItem, 'cover'> & { cover: string | null };
+export interface InkListing {
+  items: InkItem[];
+  /** Есть только в приложении. */
+  shelf?: Pick<InkShelf, 'state' | 'paper'>;
+}
+
+const fromServer = (item: ServerItem): InkItem => ({
+  ...item,
+  cover: item.cover ? pagePicture(item.id, item.cover.page_id, item.cover.revision) : null,
+});
+
+/**
+ * Список в приложении: свои тетради планшета, без ожидания сервера. Он нужен только поиску по
+ * почерку: [found] — что нашлось там.
+ */
+export function shelfListing(shelf: InkShelf, query: string, found: string[]): InkListing {
+  const q = query.trim().toLowerCase();
+  const items = shelf.items
+    .filter((item) => !q || item.title.toLowerCase().includes(q) || found.includes(item.id))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  return { items: items as InkItem[], shelf: { state: shelf.state, paper: shelf.paper } };
+}
+
+async function listInk(q: string): Promise<InkListing> {
+  const server = () => must(api.GET('/api/v1/ink', { params: { query: q ? { q } : {} } }));
+  const shelf = androidApp()?.inkList?.();
+  if (shelf === undefined) return { items: (await server()).items.map(fromServer) };
+  const found =
+    q.length < 2
+      ? []
+      : await server().then(
+          (all) => all.items.map((i) => i.id),
+          () => [],
+        );
+  return shelfListing(JSON.parse(shelf) as InkShelf, q, found);
+}
 
 /** Пока вкладка открыта, картинка на экране не старше этого. */
 const FRESH = 5_000;
@@ -21,7 +60,7 @@ export function useInkList(query: string) {
   return useQuery({
     queryKey: [...key, 'list', q],
     enabled: ready,
-    queryFn: () => must(api.GET('/api/v1/ink', { params: { query: q ? { q } : {} } })),
+    queryFn: () => listInk(q),
     placeholderData: (previous) => previous,
     refetchInterval: FRESH,
     retry: false,
