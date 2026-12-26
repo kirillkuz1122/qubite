@@ -11,7 +11,8 @@
 //!    смысла повторять (нет денег, неверный ключ) → возврат без повтора.
 //!
 //! Инструкции и недоверенные данные собирает [`guard`] (защита от prompt
-//! injection); настоящий провайдер — [`openrouter`], цены — [`catalog`].
+//! injection); основной провайдер — [`ds_free`], платный — [`openrouter`],
+//! цены — [`catalog`].
 //!
 //! Без личного денежного лимита AI запрещён: бюджет по умолчанию — ноль (D-173);
 //! исключение — осознанно включённый режим «owner без личного лимита» (D-200).
@@ -21,6 +22,7 @@ pub mod admin;
 pub mod budget;
 pub mod catalog;
 pub mod chatgpt;
+pub mod ds_free;
 pub mod elevenlabs;
 pub mod guard;
 pub mod openai_voice;
@@ -473,6 +475,8 @@ pub struct Gateway {
     fingerprint_key: ring::hmac::Key,
     /// Ключ шифрования (`QUBITE_AI_SECRET_KEY`): свои ключи людей в базе (D-493).
     secrets: Option<Arc<secret::SecretBox>>,
+    /// Запасная модель ([`Gateway::with_spare`]).
+    spare: Option<String>,
 }
 
 impl Gateway {
@@ -489,13 +493,25 @@ impl Gateway {
             realtimes: HashMap::new(),
             fingerprint_key,
             secrets: None,
+            spare: None,
         }
     }
 
     /// Сколько шлюз ждёт ответа провайдера на один вызов. HTTP-запрос, который ждёт AI,
     /// должен жить дольше этого предела (ревью 12.11, №10).
     pub fn call_timeout(&self) -> Duration {
-        self.config.timeout
+        self.providers
+            .values()
+            .filter_map(|provider| provider.patience())
+            .fold(self.config.timeout, Duration::max)
+    }
+
+    /// Запасная модель (D-1160): бесплатный основной провайдер не ответил после всех
+    /// попыток — тот же запрос один раз уходит ей. Её называет owner в настройках
+    /// сервера, поэтому это не тихая подмена (D-076): права и бюджет — как у всех.
+    pub fn with_spare(mut self, model: &str) -> Self {
+        self.spare = Some(model.into());
+        self
     }
 
     /// Ключ шифрования: без него свои ключи людей не прочитать.
@@ -898,27 +914,48 @@ impl Gateway {
             .input_tokens_upper_bound()
             .max(u64::from(request.input_tokens))
             + IMAGE_TOKENS * images.len() as u64;
-        let (call_id, done, actual) = self
+        let plan = |request_id, model, fingerprint| Plan {
+            request_id,
+            model,
+            fingerprint,
+            input_units: input_tokens,
+            max_output_units: u64::from(request.max_output_tokens),
+            job_id: request.job_id,
+            turn,
+            signals: guarded.signals.clone(),
+            work: Work::Chat {
+                guarded: &guarded,
+                max_output_tokens: request.max_output_tokens,
+                delta: delta.clone(),
+                images,
+            },
+        };
+        let first = self
             .run(
                 auth,
-                Plan {
-                    request_id: &request.request_id,
-                    model: &request.model,
-                    fingerprint,
-                    input_units: input_tokens,
-                    max_output_units: u64::from(request.max_output_tokens),
-                    job_id: request.job_id,
-                    turn,
-                    signals: guarded.signals.clone(),
-                    work: Work::Chat {
-                        guarded: &guarded,
-                        max_output_tokens: request.max_output_tokens,
-                        delta,
-                        images,
-                    },
-                },
+                plan(&request.request_id, &request.model, fingerprint.clone()),
             )
-            .await?;
+            .await;
+        let (call_id, done, actual) = match (first, &self.spare) {
+            (Err(error @ AiError::ProviderUnavailable { .. }), Some(spare))
+                if *spare != request.model =>
+            {
+                tracing::warn!(
+                    model = request.model,
+                    spare,
+                    "модель не ответила — запрос уходит запасной"
+                );
+                let again = format!("{}+spare", request.request_id);
+                match self
+                    .run(auth, plan(&again, spare, format!("{fingerprint}+spare")))
+                    .await
+                {
+                    Ok(done) => done,
+                    Err(_) => return Err(error),
+                }
+            }
+            (first, _) => first?,
+        };
         let Done::Chat(reply) = done else {
             unreachable!("на текстовый запрос — текстовый ответ")
         };
@@ -960,6 +997,9 @@ impl Gateway {
                 images,
             } => {
                 let provider = self.providers[&model.provider_id].clone();
+                let patience = provider
+                    .patience()
+                    .map_or(self.config.timeout, |own| own.max(self.config.timeout));
                 let call = ProviderCall {
                     external_id: model.external_id.clone(),
                     messages: guarded.messages.clone(),
@@ -977,15 +1017,9 @@ impl Gateway {
                 };
                 match delta {
                     Some(delta) => {
-                        tokio::time::timeout(
-                            self.config.timeout,
-                            provider.stream(&call, delta.clone()),
-                        )
-                        .await
+                        tokio::time::timeout(patience, provider.stream(&call, delta.clone())).await
                     }
-                    None => {
-                        tokio::time::timeout(self.config.timeout, provider.complete(&call)).await
-                    }
+                    None => tokio::time::timeout(patience, provider.complete(&call)).await,
                 }
                 .map(|reply| reply.map(Done::Chat))
             }
