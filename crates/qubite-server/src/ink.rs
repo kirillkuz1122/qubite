@@ -5,6 +5,16 @@
 //! последнюю версию каждой страницы и не даёт затереть чужую правку: у страницы своя
 //! `revision`, устаревшая запись получает 409 и забирает свежую (устройство сливает штрихи
 //! по их ID). Двоичный блок штрихов сервер не разбирает.
+//!
+//! Рядом: [`files`] — картинки, звук и шаблоны тетради; [`versions`] — прошлые состояния
+//! листов; [`think`] — чтение почерка, проверка решений и другие задачи для модели;
+//! [`people`] — ссылки, доступ другим и комментарии; [`live`] — рисование вдвоём.
+
+pub mod files;
+pub mod live;
+pub mod people;
+pub mod think;
+pub mod versions;
 
 use axum::{
     Json,
@@ -47,6 +57,9 @@ const MAX_TITLE: usize = 200;
 const MAX_PAGES: i64 = 2_000;
 const MAX_QUESTION: usize = 2_000;
 const MAX_HISTORY: usize = 8;
+const MAX_LINES: usize = 2_000;
+/// Сколько дней корзина ждёт.
+const TRASH_DAYS: i32 = 30;
 
 /// Инструкция — только из кода; картинка, вопрос и прошлые реплики идут данными.
 const ASK_PROMPT: &str = "Ты — помощник Qubite в тетради школьника. На картинке — фрагмент, который \
@@ -132,6 +145,87 @@ async fn owned_locked(
     find_locked(conn, account, id).await?.ok_or_else(not_found)
 }
 
+/// Что человеку можно в тетради. По возрастанию: каждый следующий умеет всё, что прежний.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InkAccess {
+    View,
+    Comment,
+    Edit,
+    Owner,
+}
+
+impl InkAccess {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::View => "view",
+            Self::Comment => "comment",
+            Self::Edit => "edit",
+            Self::Owner => "owner",
+        }
+    }
+
+    /// То, что лежит в базе; незнакомое — самое слабое.
+    fn of(value: &str) -> Self {
+        match value {
+            "owner" => Self::Owner,
+            "edit" => Self::Edit,
+            "comment" => Self::Comment,
+            _ => Self::View,
+        }
+    }
+}
+
+/// Своя тетрадь или та, куда пустили по ссылке. Мало прав — 403, незнакомая — 404.
+async fn reach(
+    conn: &mut PgConnection,
+    account: Uuid,
+    id: Uuid,
+    need: InkAccess,
+) -> Result<(Object, InkAccess), ApiError> {
+    let object = objects::get(&mut *conn, id)
+        .await
+        .map_err(object_error)?
+        .filter(|object| object.object_type == NOTEBOOK)
+        .ok_or_else(not_found)?;
+    let access = if object.owner_id == account {
+        InkAccess::Owner
+    } else {
+        let access: Option<String> = sqlx::query_scalar(
+            "SELECT access FROM ink_members WHERE notebook_id = $1 AND account_id = $2",
+        )
+        .bind(id)
+        .bind(account)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        InkAccess::of(&access.ok_or_else(not_found)?)
+    };
+    if access < need {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Эту тетрадь вам дали только смотреть",
+        ));
+    }
+    Ok((object, access))
+}
+
+/// То же с блокировкой: правки одной тетради идут по очереди.
+async fn reach_locked(
+    conn: &mut PgConnection,
+    account: Uuid,
+    id: Uuid,
+    need: InkAccess,
+) -> Result<Object, ApiError> {
+    sqlx::query("SELECT 1 FROM objects WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db_error)?;
+    Ok(reach(conn, account, id, need).await?.0)
+}
+
 fn title_of(value: &str) -> Result<String, ApiError> {
     let title = value.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() || title.chars().count() > MAX_TITLE {
@@ -165,12 +259,15 @@ fn image_mime(bytes: &[u8]) -> Option<&'static str> {
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct ListQuery {
-    /// Слова из названия или рукописного текста; пусто — все, свежие сверху.
+    /// Слова из названия или рукописного текста, формула или значок; пусто — все, свежие сверху.
     q: Option<String>,
+    /// Только корзина.
+    #[serde(default)]
+    trash: bool,
 }
 
 /// Тетрадь в списке.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
 pub struct InkItem {
     id: Uuid,
     title: String,
@@ -181,7 +278,26 @@ pub struct InkItem {
     updated_at: OffsetDateTime,
     pages: i64,
     /// Страница для обложки (у поиска — первая найденная), если её картинка уже пришла.
+    #[sqlx(skip)]
     cover: Option<InkCover>,
+    /// Папка; пусто — без папки.
+    folder: String,
+    subject: String,
+    /// Дело, проект или событие, к которому относится тетрадь.
+    target_id: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    trashed_at: Option<OffsetDateTime>,
+    /// `owner` — своя; иначе её открыли по ссылке: `view`, `comment` или `edit`.
+    access: String,
+    /// Сколько ещё людей открыли её у себя.
+    members: i64,
+    /// Где нашлось: лист и места строк на нём. Только у поиска.
+    #[sqlx(skip)]
+    hits: Vec<InkHit>,
+    #[serde(skip)]
+    cover_page: Option<Uuid>,
+    #[serde(skip)]
+    cover_revision: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -190,23 +306,71 @@ pub struct InkCover {
     revision: i64,
 }
 
+/// Найденное на листе.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InkHit {
+    page_id: Uuid,
+    /// Строка, где нашлось.
+    text: String,
+    /// Место в единицах листа: x, y, ширина, высота.
+    #[schema(value_type = Vec<f32>)]
+    at: [f32; 4],
+}
+
+/// Прочитанная строка рукописи.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InkLine {
+    t: String,
+    /// x, y, ширина, высота в единицах листа.
+    #[schema(value_type = Vec<f32>)]
+    b: [f32; 4],
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InkList {
     items: Vec<InkItem>,
 }
 
-type ItemRow = (
-    Uuid,
-    String,
-    String,
-    i64,
-    OffsetDateTime,
-    i64,
-    Option<Uuid>,
-    Option<i64>,
-);
+/// Текст для поиска формул: без пробелов и знака умножения, строчными, нижние и верхние
+/// цифры — обычными. `v = v₀ + a·t` и `v=v0+at` — одно и то же.
+fn squeeze(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '·' | '×' | '∙' | '⋅' | '*'))
+        .map(|c| match c {
+            '₀'..='₉' => char::from(b'0' + (c as u32 - '₀' as u32) as u8),
+            '⁰' => '0',
+            '¹' => '1',
+            '²' => '2',
+            '³' => '3',
+            '⁴'..='⁹' => char::from(b'4' + (c as u32 - '⁴' as u32) as u8),
+            '−' | '–' | '—' => '-',
+            '÷' | ':' => '/',
+            'ё' | 'Ё' => 'е',
+            other => other,
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
+}
 
-/// Мои тетради и черновики; с `q` — поиск по названию и рукописному тексту.
+/// Начала слов запроса: «импульса» находит и «импульс». Коротких слов не режем.
+fn stems(query: &str) -> Vec<String> {
+    query
+        .split_whitespace()
+        .map(squeeze)
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let n = word.chars().count();
+            if n <= 4 || !word.chars().all(char::is_alphabetic) {
+                word
+            } else {
+                word.chars().take((n - 2).max(4)).collect()
+            }
+        })
+        .collect()
+}
+
+/// Мои тетради и те, что мне открыли; с `q` — поиск по названию и рукописному тексту.
 #[utoipa::path(get, path = "/api/v1/ink", tag = "ink", operation_id = "ink_list", params(ListQuery),
     responses(
         (status = 200, description = "Свежие сверху, до 500", body = InkList),
@@ -228,45 +392,89 @@ pub async fn list(
     if q.chars().count() > 200 {
         return Err(invalid("Поиск — до 200 знаков"));
     }
-    let rows: Vec<ItemRow> = sqlx::query_as(
+    let squeezed = squeeze(&q);
+    let mut items: Vec<InkItem> = sqlx::query_as(
         "SELECT o.id, o.title, n.kind, o.revision, o.updated_at, \
-             (SELECT count(*) FROM ink_pages p WHERE p.notebook_id = o.id), c.page_id, c.revision \
+             (SELECT count(*) FROM ink_pages p WHERE p.notebook_id = o.id AND p.trashed_at IS NULL) AS pages, \
+             n.folder, n.subject, n.target_id, n.trashed_at, \
+             CASE WHEN o.owner_id = $1 THEN 'owner' ELSE m.access END AS access, \
+             (SELECT count(*) FROM ink_members x WHERE x.notebook_id = o.id) AS members, \
+             c.page_id AS cover_page, c.revision AS cover_revision \
          FROM objects o JOIN ink_notebooks n ON n.object_id = o.id \
+         LEFT JOIN ink_members m ON m.notebook_id = o.id AND m.account_id = $1 \
          LEFT JOIN LATERAL ( \
              SELECT p.page_id, p.revision FROM ink_pages p \
-             WHERE p.notebook_id = o.id AND p.preview IS NOT NULL \
-             ORDER BY ($2 <> '' AND p.search @@ websearch_to_tsquery('russian', $2)) DESC, \
-                 p.position, p.page_id \
+             WHERE p.notebook_id = o.id AND p.preview IS NOT NULL AND p.trashed_at IS NULL \
+             ORDER BY ($2 <> '' AND (p.search @@ websearch_to_tsquery('russian', $2) \
+                     OR position($3 IN p.squeezed) > 0)) DESC, p.position, p.page_id \
              LIMIT 1) c ON true \
-         WHERE o.owner_id = $1 AND o.type = 'ink.notebook' AND o.deleted_at IS NULL \
+         WHERE (o.owner_id = $1 OR m.account_id IS NOT NULL) AND o.type = 'ink.notebook' \
+             AND o.deleted_at IS NULL AND (n.trashed_at IS NOT NULL) = $4 \
+             AND ($4 = false OR o.owner_id = $1) \
              AND ($2 = '' OR position(lower($2) IN lower(o.title)) > 0 OR EXISTS ( \
-                 SELECT 1 FROM ink_pages p WHERE p.notebook_id = o.id \
-                     AND p.search @@ websearch_to_tsquery('russian', $2))) \
+                 SELECT 1 FROM ink_pages p WHERE p.notebook_id = o.id AND p.trashed_at IS NULL \
+                     AND (p.search @@ websearch_to_tsquery('russian', $2) \
+                         OR ($3 <> '' AND position($3 IN p.squeezed) > 0)))) \
          ORDER BY o.updated_at DESC, o.id DESC LIMIT 500",
     )
     .bind(session.0.account_id)
     .bind(&q)
+    .bind(&squeezed)
+    .bind(query.trash)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_error)?;
-    Ok(Json(InkList {
-        items: rows
-            .into_iter()
-            .map(
-                |(id, title, kind, revision, updated_at, pages, cover, cover_revision)| InkItem {
-                    id,
-                    title,
-                    kind,
-                    revision,
-                    updated_at,
-                    pages,
-                    cover: cover
-                        .zip(cover_revision)
-                        .map(|(page_id, revision)| InkCover { page_id, revision }),
-                },
-            )
-            .collect(),
-    }))
+    for item in &mut items {
+        item.cover = item
+            .cover_page
+            .zip(item.cover_revision)
+            .map(|(page_id, revision)| InkCover { page_id, revision });
+    }
+    if !q.is_empty() {
+        find_places(&state, &mut items, &q).await?;
+    }
+    Ok(Json(InkList { items }))
+}
+
+/// Где на листах стоит найденное: до 20 мест у первых 50 тетрадей.
+async fn find_places(state: &AppState, items: &mut [InkItem], q: &str) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = items.iter().take(50).map(|item| item.id).collect();
+    let rows: Vec<(Uuid, Uuid, sqlx::types::Json<Vec<InkLine>>)> = sqlx::query_as(
+        "SELECT notebook_id, page_id, lines FROM ink_pages \
+         WHERE notebook_id = ANY($1) AND trashed_at IS NULL AND lines <> '[]' \
+             AND (search @@ websearch_to_tsquery('russian', $2) OR position($3 IN squeezed) > 0) \
+         ORDER BY notebook_id, position, page_id LIMIT 400",
+    )
+    .bind(&ids)
+    .bind(q)
+    .bind(squeeze(q))
+    .fetch_all(state.db.pool())
+    .await
+    .map_err(db_error)?;
+    let whole = squeeze(q);
+    let words = stems(q);
+    for (notebook, page_id, lines) in rows {
+        let Some(item) = items.iter_mut().find(|item| item.id == notebook) else {
+            continue;
+        };
+        let found = |line: &InkLine, whole_only: bool| {
+            let text = squeeze(&line.t);
+            text.contains(&whole) || (!whole_only && words.iter().any(|word| text.contains(word)))
+        };
+        // Нашлось целиком — слова по отдельности уже не нужны.
+        let exact = lines.0.iter().any(|line| found(line, true));
+        for line in lines.0.iter().filter(|line| found(line, exact)) {
+            if item.hits.len() >= 20 {
+                break;
+            }
+            item.hits.push(InkHit {
+                page_id,
+                text: line.t.clone(),
+                at: line.b,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Новая тетрадь или черновик.
@@ -292,6 +500,16 @@ pub struct InkNotebook {
     /// Есть исходный PDF.
     pdf: bool,
     pages: Vec<InkPageInfo>,
+    /// Листы в корзине: их можно вернуть 30 дней.
+    trash: Vec<InkPageInfo>,
+    /// Имена файлов тетради: картинки, звук, шаблоны.
+    files: Vec<String>,
+    folder: String,
+    subject: String,
+    target_id: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    trashed_at: Option<OffsetDateTime>,
+    access: InkAccess,
 }
 
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
@@ -308,31 +526,63 @@ pub struct InkPageInfo {
     has_preview: bool,
 }
 
-async fn notebook(conn: &mut PgConnection, object: Object) -> Result<InkNotebook, ApiError> {
-    let kind: String = sqlx::query_scalar("SELECT kind FROM ink_notebooks WHERE object_id = $1")
-        .bind(object.id)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db_error)?;
-    let pages: Vec<InkPageInfo> = sqlx::query_as(
-        "SELECT page_id AS id, position, width, height, paper, pdf_page, revision, \
-             preview IS NOT NULL AS has_preview \
-         FROM ink_pages WHERE notebook_id = $1 ORDER BY position, page_id",
+type NotebookRow = (String, String, String, Option<Uuid>, Option<OffsetDateTime>);
+
+async fn notebook(
+    conn: &mut PgConnection,
+    object: Object,
+    access: InkAccess,
+) -> Result<InkNotebook, ApiError> {
+    let (kind, folder, subject, target_id, trashed_at): NotebookRow = sqlx::query_as(
+        "SELECT kind, folder, subject, target_id, trashed_at FROM ink_notebooks WHERE object_id = $1",
     )
     .bind(object.id)
-    .fetch_all(&mut *conn)
+    .fetch_one(&mut *conn)
     .await
     .map_err(db_error)?;
-    let pdf = pdf_of(conn, object.id).await?.is_some();
+    let pages = sheets(conn, object.id, false).await?;
+    let trash = sheets(conn, object.id, true).await?;
+    let attached = qubite_objects::files::attachments(conn, object.id)
+        .await
+        .map_err(object_error)?;
     Ok(InkNotebook {
         id: object.id,
         title: object.title,
         kind,
         revision: object.revision,
         updated_at: object.updated_at,
-        pdf,
+        pdf: attached.iter().any(|file| file.name == PDF_NAME),
         pages,
+        trash,
+        files: attached
+            .into_iter()
+            .map(|file| file.name)
+            .filter(|name| name != PDF_NAME)
+            .collect(),
+        folder,
+        subject,
+        target_id,
+        trashed_at,
+        access,
     })
+}
+
+async fn sheets(
+    conn: &mut PgConnection,
+    id: Uuid,
+    trashed: bool,
+) -> Result<Vec<InkPageInfo>, ApiError> {
+    sqlx::query_as(
+        "SELECT page_id AS id, position, width, height, paper, pdf_page, revision, \
+             preview IS NOT NULL AS has_preview \
+         FROM ink_pages WHERE notebook_id = $1 AND (trashed_at IS NOT NULL) = $2 \
+         ORDER BY position, page_id",
+    )
+    .bind(id)
+    .bind(trashed)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db_error)
 }
 
 async fn pdf_of(
@@ -399,7 +649,7 @@ pub async fn create(
             object
         }
     };
-    let reply = notebook(&mut tx, object).await?;
+    let reply = notebook(&mut tx, object, InkAccess::Owner).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(reply))
 }
@@ -418,43 +668,112 @@ pub async fn get(
 ) -> Result<Json<InkNotebook>, ApiError> {
     authorize::<Read>(&state, &session, MODULE).await?;
     let mut conn = connection(&state).await?;
-    let object = owned(&mut conn, session.0.account_id, id).await?;
-    Ok(Json(notebook(&mut conn, object).await?))
+    let (object, access) = reach(&mut conn, session.0.account_id, id, InkAccess::View).await?;
+    Ok(Json(notebook(&mut conn, object, access).await?))
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+/// Что поменять у тетради; чего нет — остаётся.
+#[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct InkRename {
-    title: String,
+pub struct InkChange {
+    title: Option<String>,
+    /// Папка; пусто — достать из папки.
+    folder: Option<String>,
+    subject: Option<String>,
+    /// Дело, проект или событие; `null` — отвязать.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    target_id: Option<Option<Uuid>>,
+    /// `true` — в корзину, `false` — вернуть.
+    trashed: Option<bool>,
 }
 
-/// Переименовать тетрадь: побеждает последнее название.
-#[utoipa::path(patch, path = "/api/v1/ink/{id}", tag = "ink", operation_id = "ink_rename", request_body = InkRename,
+/// Отличить `"target_id": null` (отвязать) от отсутствия поля (не трогать).
+fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(value).map(Some)
+}
+
+fn label(value: &str, max: usize, what: &str) -> Result<String, ApiError> {
+    let value = value
+        .replace('\0', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if value.chars().count() > max {
+        return Err(invalid(&format!("{what} — до {max} знаков")));
+    }
+    Ok(value)
+}
+
+/// Переименовать, переложить в папку, привязать, убрать в корзину или вернуть.
+/// Побеждает последнее изменение.
+#[utoipa::path(patch, path = "/api/v1/ink/{id}", tag = "ink", operation_id = "ink_change", request_body = InkChange,
     params(("id" = Uuid, Path, description = "ID тетради")),
     responses(
         (status = 200, description = "Тетрадь", body = InkNotebook),
-        (status = 400, description = "Неверное название", body = ApiErrorBody),
+        (status = 400, description = "Неверное название или папка", body = ApiErrorBody),
         (status = 404, description = "Нет такой тетради или чужая", body = ApiErrorBody),
     ))]
-pub async fn rename(
+pub async fn change(
     State(state): State<AppState>,
     session: Authenticated,
     Path(id): Path<Uuid>,
-    input: Result<Json<InkRename>, JsonRejection>,
+    input: Result<Json<InkChange>, JsonRejection>,
 ) -> Result<Json<InkNotebook>, ApiError> {
     authorize::<Write>(&state, &session, MODULE).await?;
-    let Json(input) = input.map_err(|_| invalid("Нужно title"))?;
-    let title = title_of(&input.title)?;
+    let Json(input) = input.map_err(|_| invalid("Нужно title, folder, subject или trashed"))?;
+    let title = input.title.as_deref().map(title_of).transpose()?;
+    let folder = input
+        .folder
+        .as_deref()
+        .map(|value| label(value, 200, "Папка"))
+        .transpose()?;
+    let subject = input
+        .subject
+        .as_deref()
+        .map(|value| label(value, 100, "Предмет"))
+        .transpose()?;
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
     let mut tx = conn.begin().await.map_err(db_error)?;
     let mut object = owned_locked(&mut tx, account, id).await?;
-    if object.title != title {
+    if let Some(Some(target)) = input.target_id {
+        // Привязать можно только к своему.
+        objects::get(&mut tx, target)
+            .await
+            .map_err(object_error)?
+            .filter(|target| target.owner_id == account)
+            .ok_or_else(|| invalid("Дело или проект не найдены"))?;
+    }
+    let changed = sqlx::query(
+        "UPDATE ink_notebooks SET folder = coalesce($2, folder), subject = coalesce($3, subject), \
+             target_id = CASE WHEN $4 THEN $5 ELSE target_id END, \
+             trashed_at = CASE WHEN $6 THEN coalesce(trashed_at, now()) \
+                 WHEN $6 = false THEN NULL ELSE trashed_at END \
+         WHERE object_id = $1 AND (folder <> coalesce($2, folder) OR subject <> coalesce($3, subject) \
+             OR ($4 AND target_id IS DISTINCT FROM $5) OR (trashed_at IS NOT NULL) <> $6)",
+    )
+    .bind(id)
+    .bind(&folder)
+    .bind(&subject)
+    .bind(input.target_id.is_some())
+    .bind(input.target_id.flatten())
+    .bind(input.trashed)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .rows_affected();
+    if let Some(title) = title.filter(|title| *title != object.title) {
         object = objects::rename(&mut tx, id, object.revision, &title, account)
             .await
             .map_err(object_error)?;
+    } else if changed > 0 {
+        objects::bump(&mut tx, id, object.revision, account, &["place"])
+            .await
+            .map_err(object_error)?;
+        object = owned(&mut tx, account, id).await?;
     }
-    let reply = notebook(&mut tx, object).await?;
+    let reply = notebook(&mut tx, object, InkAccess::Owner).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(reply))
 }
@@ -502,6 +821,9 @@ pub struct InkPageWrite {
     preview: Option<String>,
     /// Распознанный рукописный текст; нет — прежний остаётся.
     text: Option<String>,
+    /// Прочитанные строки с местами; нет — прежние остаются.
+    #[serde(default)]
+    lines: Option<Vec<InkLine>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -571,11 +893,28 @@ pub async fn put_page(
         .transpose()?;
     // PostgreSQL не хранит нулевой символ в text.
     let text = input.text.map(|text| text.replace('\0', ""));
+    let squeezed = text.as_deref().map(squeeze);
+    let lines = input
+        .lines
+        .map(|mut lines| {
+            if lines.len() > MAX_LINES
+                || lines.iter().any(|line| {
+                    line.t.chars().count() > 2_000 || line.b.iter().any(|v| !v.is_finite())
+                })
+            {
+                return Err(invalid("Строк — до 2000, в каждой до 2000 знаков"));
+            }
+            for line in &mut lines {
+                line.t = line.t.replace('\0', "");
+            }
+            Ok(sqlx::types::Json(lines))
+        })
+        .transpose()?;
 
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
     let mut tx = conn.begin().await.map_err(db_error)?;
-    let object = owned_locked(&mut tx, account, id).await?;
+    let object = reach_locked(&mut tx, account, id, InkAccess::Edit).await?;
     let current: Option<i64> = sqlx::query_scalar(
         "SELECT revision FROM ink_pages WHERE notebook_id = $1 AND page_id = $2",
     )
@@ -586,11 +925,14 @@ pub async fn put_page(
     .map_err(db_error)?;
     let revision = match current {
         Some(current) if current == input.base_revision => {
+            versions::keep(&mut tx, id, page, &data).await?;
+            // Лист из корзины, который правят на другом устройстве, возвращается.
             sqlx::query(
                 "UPDATE ink_pages SET position = $3, width = $4, height = $5, paper = $6, \
                      pdf_page = $7, data = $8, preview = coalesce($9, preview), \
                      preview_mime = coalesce($10, preview_mime), text = coalesce($11, text), \
-                     revision = revision + 1, updated_at = now() \
+                     squeezed = coalesce($12, squeezed), lines = coalesce($13, lines), \
+                     trashed_at = NULL, revision = revision + 1, updated_at = now() \
                  WHERE notebook_id = $1 AND page_id = $2",
             )
             .bind(id)
@@ -604,6 +946,8 @@ pub async fn put_page(
             .bind(&preview)
             .bind(mime)
             .bind(&text)
+            .bind(&squeezed)
+            .bind(&lines)
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;
@@ -624,8 +968,9 @@ pub async fn put_page(
             }
             sqlx::query(
                 "INSERT INTO ink_pages (notebook_id, page_id, position, width, height, paper, \
-                     pdf_page, data, preview, preview_mime, text) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, coalesce($11, ''))",
+                     pdf_page, data, preview, preview_mime, text, squeezed, lines) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, coalesce($11, ''), \
+                     coalesce($12, ''), coalesce($13, '[]'))",
             )
             .bind(id)
             .bind(page)
@@ -638,6 +983,8 @@ pub async fn put_page(
             .bind(&preview)
             .bind(mime)
             .bind(&text)
+            .bind(&squeezed)
+            .bind(&lines)
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;
@@ -667,7 +1014,7 @@ pub async fn get_page(
 ) -> Result<Json<InkPage>, ApiError> {
     authorize::<Read>(&state, &session, MODULE).await?;
     let mut conn = connection(&state).await?;
-    owned(&mut conn, session.0.account_id, id).await?;
+    reach(&mut conn, session.0.account_id, id, InkAccess::View).await?;
     let row: PageRow = sqlx::query_as(
         "SELECT position, width, height, paper, pdf_page, revision, data \
          FROM ink_pages WHERE notebook_id = $1 AND page_id = $2",
@@ -691,7 +1038,38 @@ pub async fn get_page(
     }))
 }
 
-/// Удалить страницу. Повтор безвреден.
+/// Место листа или корзина — без самих штрихов.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InkPageChange {
+    /// Порядок листов: меньше — раньше.
+    position: Option<f64>,
+    /// `true` — в корзину, `false` — вернуть.
+    trashed: Option<bool>,
+}
+
+/// Переставить лист, убрать в корзину или вернуть.
+#[utoipa::path(patch, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink", operation_id = "ink_change_page", request_body = InkPageChange,
+    params(("id" = Uuid, Path, description = "ID тетради"), ("page" = Uuid, Path, description = "ID страницы")),
+    responses(
+        (status = 204, description = "Готово"),
+        (status = 400, description = "Неверное место", body = ApiErrorBody),
+        (status = 404, description = "Нет такой страницы или чужая", body = ApiErrorBody),
+    ))]
+pub async fn change_page(
+    State(state): State<AppState>,
+    session: Authenticated,
+    Path((id, page)): Path<(Uuid, Uuid)>,
+    input: Result<Json<InkPageChange>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(input) = input.map_err(|_| invalid("Нужно position или trashed"))?;
+    if input.position.is_some_and(|value| !value.is_finite()) {
+        return Err(invalid("Неверное место листа"));
+    }
+    place_page(&state, &session, id, page, input, true).await
+}
+
+/// Удалить страницу: она уходит в корзину и ждёт там 30 дней. Повтор безвреден.
 #[utoipa::path(delete, path = "/api/v1/ink/{id}/pages/{page}", tag = "ink", operation_id = "ink_remove_page",
     params(("id" = Uuid, Path, description = "ID тетради"), ("page" = Uuid, Path, description = "ID страницы")),
     responses(
@@ -703,25 +1081,85 @@ pub async fn remove_page(
     session: Authenticated,
     Path((id, page)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    authorize::<Write>(&state, &session, MODULE).await?;
+    let input = InkPageChange {
+        position: None,
+        trashed: Some(true),
+    };
+    place_page(&state, &session, id, page, input, false).await
+}
+
+async fn place_page(
+    state: &AppState,
+    session: &Authenticated,
+    id: Uuid,
+    page: Uuid,
+    input: InkPageChange,
+    must_exist: bool,
+) -> Result<StatusCode, ApiError> {
+    authorize::<Write>(state, session, MODULE).await?;
     let account = session.0.account_id;
-    let mut conn = connection(&state).await?;
+    let mut conn = connection(state).await?;
     let mut tx = conn.begin().await.map_err(db_error)?;
-    let object = owned_locked(&mut tx, account, id).await?;
-    let removed = sqlx::query("DELETE FROM ink_pages WHERE notebook_id = $1 AND page_id = $2")
-        .bind(id)
-        .bind(page)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?
-        .rows_affected();
-    if removed > 0 {
+    let object = reach_locked(&mut tx, account, id, InkAccess::Edit).await?;
+    let changed = sqlx::query(
+        "UPDATE ink_pages SET position = coalesce($3, position), \
+             trashed_at = CASE WHEN $4 THEN coalesce(trashed_at, now()) \
+                 WHEN $4 = false THEN NULL ELSE trashed_at END \
+         WHERE notebook_id = $1 AND page_id = $2",
+    )
+    .bind(id)
+    .bind(page)
+    .bind(input.position)
+    .bind(input.trashed)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?
+    .rows_affected();
+    if changed == 0 && must_exist {
+        return Err(not_found());
+    }
+    if changed > 0 {
         objects::bump(&mut tx, id, object.revision, account, &["pages"])
             .await
             .map_err(object_error)?;
     }
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Раз в час: то, что лежит в корзине дольше 30 дней, удаляется.
+pub fn spawn_trash_cleanup(pool: sqlx::PgPool) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
+        loop {
+            every.tick().await;
+            match purge(&pool).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "корзина Рисования очищена"),
+                Err(error) => tracing::warn!(%error, "корзина Рисования не очищена"),
+            }
+        }
+    })
+}
+
+/// Тетради удаляются мягко, как любой объект, листы — насовсем.
+pub async fn purge(pool: &sqlx::PgPool) -> Result<u64, sqlx::Error> {
+    let pages =
+        sqlx::query("DELETE FROM ink_pages WHERE trashed_at < now() - make_interval(days => $1)")
+            .bind(TRASH_DAYS)
+            .execute(pool)
+            .await?
+            .rows_affected();
+    let books = sqlx::query(
+        "UPDATE objects o SET deleted_at = now(), revision = revision + 1, updated_at = now() \
+         FROM ink_notebooks n WHERE n.object_id = o.id AND o.deleted_at IS NULL \
+             AND n.trashed_at < now() - make_interval(days => $1)",
+    )
+    .bind(TRASH_DAYS)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(pages + books)
 }
 
 /// Картинка страницы. `ETag` — версия страницы: сайт не качает её повторно.
@@ -740,7 +1178,7 @@ pub async fn preview(
 ) -> Result<Response, ApiError> {
     authorize::<Read>(&state, &session, MODULE).await?;
     let mut conn = connection(&state).await?;
-    owned(&mut conn, session.0.account_id, id).await?;
+    reach(&mut conn, session.0.account_id, id, InkAccess::View).await?;
     picture(&mut conn, id, page, &headers).await
 }
 
@@ -760,10 +1198,10 @@ pub async fn cover(
 ) -> Result<Response, ApiError> {
     authorize::<Read>(&state, &session, MODULE).await?;
     let mut conn = connection(&state).await?;
-    owned(&mut conn, session.0.account_id, id).await?;
+    reach(&mut conn, session.0.account_id, id, InkAccess::View).await?;
     let page: Uuid = sqlx::query_scalar(
         "SELECT page_id FROM ink_pages WHERE notebook_id = $1 AND preview IS NOT NULL \
-         ORDER BY position, page_id LIMIT 1",
+             AND trashed_at IS NULL ORDER BY position, page_id LIMIT 1",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -867,7 +1305,7 @@ pub async fn get_pdf(
     authorize::<Read>(&state, &session, MODULE).await?;
     let file = {
         let mut conn = connection(&state).await?;
-        owned(&mut conn, session.0.account_id, id).await?;
+        reach(&mut conn, session.0.account_id, id, InkAccess::View).await?;
         pdf_of(&mut conn, id).await?.ok_or_else(not_found)?
     };
     let content = state.blobs.open(file.sha256).await.map_err(|error| {

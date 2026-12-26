@@ -427,16 +427,37 @@ impl AppState {
         ink::list,
         ink::create,
         ink::get,
-        ink::rename,
+        ink::change,
         ink::remove,
         ink::put_page,
         ink::get_page,
+        ink::change_page,
         ink::remove_page,
         ink::preview,
         ink::cover,
         ink::put_pdf,
         ink::get_pdf,
-        ink::ask
+        ink::ask,
+        ink::files::put,
+        ink::files::get,
+        ink::versions::list,
+        ink::versions::get,
+        ink::versions::preview,
+        ink::think::think,
+        ink::think::listen,
+        ink::people::people,
+        ink::people::create_link,
+        ink::people::remove_link,
+        ink::people::remove_member,
+        ink::people::join,
+        ink::people::comments,
+        ink::people::create_comment,
+        ink::people::change_comment,
+        ink::people::remove_comment,
+        ink::people::shared,
+        ink::people::shared_preview,
+        ink::people::shared_comment,
+        ink::live::socket
     ),
     components(schemas(
         routes::RoutePoint,
@@ -755,13 +776,38 @@ impl AppState {
         ink::InkCreate,
         ink::InkNotebook,
         ink::InkPageInfo,
-        ink::InkRename,
+        ink::InkChange,
+        ink::InkAccess,
+        ink::InkHit,
+        ink::InkLine,
+        ink::InkPageChange,
         ink::InkPageWrite,
         ink::InkPageSaved,
         ink::InkPage,
         ink::InkAsk,
         ink::InkAskTurn,
-        ink::InkAnswer
+        ink::InkAnswer,
+        ink::versions::InkVersion,
+        ink::versions::InkVersions,
+        ink::versions::InkVersionData,
+        ink::think::InkTask,
+        ink::think::InkThink,
+        ink::think::InkThought,
+        ink::think::InkListen,
+        ink::think::InkHeard,
+        ink::people::InkLinkNew,
+        ink::people::InkLinkMade,
+        ink::people::InkLinkView,
+        ink::people::InkMember,
+        ink::people::InkPeople,
+        ink::people::InkOpen,
+        ink::people::InkShared,
+        ink::people::InkJoin,
+        ink::people::InkJoined,
+        ink::people::InkComment,
+        ink::people::InkComments,
+        ink::people::InkCommentNew,
+        ink::people::InkCommentChange
     )),
     tags(
         (name = "system", description = "Состояние сервера"),
@@ -1304,14 +1350,70 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         )
         .route(
             "/api/v1/ink/{id}",
-            get(ink::get).patch(ink::rename).delete(ink::remove),
+            get(ink::get).patch(ink::change).delete(ink::remove),
         )
+        .route(
+            "/api/v1/ink/think",
+            post(ink::think::think).layer(DefaultBodyLimit::max(ink::think::MAX_BODY)),
+        )
+        .route(
+            "/api/v1/ink/listen",
+            post(ink::think::listen).layer(DefaultBodyLimit::max(ink::think::MAX_LISTEN_BODY)),
+        )
+        .route("/api/v1/ink/join", post(ink::people::join))
         .route(
             "/api/v1/ink/{id}/pages/{page}",
             get(ink::get_page)
                 .put(ink::put_page)
+                .patch(ink::change_page)
                 .delete(ink::remove_page)
                 .layer(DefaultBodyLimit::max(ink::MAX_PAGE_BODY)),
+        )
+        .route(
+            "/api/v1/ink/{id}/pages/{page}/versions",
+            get(ink::versions::list),
+        )
+        .route(
+            "/api/v1/ink/{id}/pages/{page}/versions/{revision}",
+            get(ink::versions::get),
+        )
+        .route(
+            "/api/v1/ink/{id}/pages/{page}/versions/{revision}/preview",
+            get(ink::versions::preview),
+        )
+        .route(
+            "/api/v1/ink/{id}/files/{name}",
+            get(ink::files::get)
+                .put(ink::files::put)
+                .layer(DefaultBodyLimit::max(ink::files::MAX_FILE)),
+        )
+        .route("/api/v1/ink/{id}/people", get(ink::people::people))
+        .route("/api/v1/ink/{id}/links", post(ink::people::create_link))
+        .route(
+            "/api/v1/ink/{id}/links/{link}",
+            delete(ink::people::remove_link),
+        )
+        .route(
+            "/api/v1/ink/{id}/members/{account}",
+            delete(ink::people::remove_member),
+        )
+        .route(
+            "/api/v1/ink/{id}/comments",
+            get(ink::people::comments).post(ink::people::create_comment),
+        )
+        .route(
+            "/api/v1/ink/{id}/comments/{comment}",
+            patch(ink::people::change_comment).delete(ink::people::remove_comment),
+        )
+        .route("/api/v1/ink/{id}/live", get(ink::live::socket))
+        .route("/api/ink-link/{token}", post(ink::people::shared))
+        .route(
+            "/api/ink-link/{token}/pages/{page}/preview",
+            get(ink::people::shared_preview),
+        )
+        .route(
+            "/api/ink-link/{token}/comments",
+            post(ink::people::shared_comment),
         )
         .route("/api/v1/ink/{id}/pages/{page}/preview", get(ink::preview))
         .route("/api/v1/ink/{id}/cover", get(ink::cover))
@@ -1367,7 +1469,7 @@ fn is_file_upload(method: &axum::http::Method, path: &str) -> bool {
             && (one("/api/v1/ink/", "/pdf")
                 || path
                     .strip_prefix("/api/v1/ink/")
-                    .is_some_and(|rest| rest.contains("/pages/"))))
+                    .is_some_and(|rest| rest.contains("/pages/") || rest.contains("/files/"))))
 }
 
 /// Запас сверх предела одного AI-вызова: разбор ответа, запись результата в базу.
@@ -1399,7 +1501,7 @@ impl Limits {
 
 /// Запросы, обработчик которых прямо в себе ждёт ответа модели: реплика репетитора, урок,
 /// разбор мысли, разговор с агентом, проба модели в Console. Только `POST` — чтение быстрое.
-const AI_PATHS: [&str; 8] = [
+const AI_PATHS: [&str; 10] = [
     "/api/command/",
     "/api/v1/english/",
     "/api/v1/agent/",
@@ -1408,8 +1510,10 @@ const AI_PATHS: [&str; 8] = [
     "/api/ai/",
     // «Предложить подузлы» mind map (D-1008): ждёт модель, как остальные AI-вызовы.
     "/api/v1/docs/mindmap/suggest",
-    // Вопрос про обведённое в Рисовании.
+    // Рисование: вопрос про обведённое, чтение почерка, расшифровка урока.
     "/api/v1/ink/ask",
+    "/api/v1/ink/think",
+    "/api/v1/ink/listen",
 ];
 
 fn waits_for_ai(method: &axum::http::Method, path: &str) -> bool {
