@@ -97,15 +97,16 @@ class FloodFill(private val width: Int, private val height: Int, private val wal
         return rings
     }
 
-    /** Срезать уголки: ступеньки точек становятся плавной линией. Последняя точка [ring] повторяет первую. */
+    /** Чуть срезать уголки: ступеньки точек становятся плавной линией, а углы фигур остаются углами. Последняя точка [ring] повторяет первую. */
     private fun round(ring: FloatArray): FloatArray {
         val n = ring.size / 2 - 1
         if (n < 3) return ring.copyOf(n * 2)
         val out = FloatArray(n * 4)
         for (i in 0 until n) {
             val ax = ring[i * 2]; val ay = ring[i * 2 + 1]; val bx = ring[i * 2 + 2]; val by = ring[i * 2 + 3]
-            out[i * 4] = ax * .75f + bx * .25f; out[i * 4 + 1] = ay * .75f + by * .25f
-            out[i * 4 + 2] = ax * .25f + bx * .75f; out[i * 4 + 3] = ay * .25f + by * .75f
+            val cut = minOf(.25f, 1f / hypot(bx - ax, by - ay).coerceAtLeast(1e-3f))
+            out[i * 4] = ax + (bx - ax) * cut; out[i * 4 + 1] = ay + (by - ay) * cut
+            out[i * 4 + 2] = bx - (bx - ax) * cut; out[i * 4 + 3] = by - (by - ay) * cut
         }
         return out
     }

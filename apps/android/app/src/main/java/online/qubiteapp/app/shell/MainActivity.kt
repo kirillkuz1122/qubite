@@ -68,6 +68,7 @@ import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.screen.LibraryActivity
 import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.sync.Shelf
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.LocalColors

@@ -58,7 +58,7 @@ class InkViewTest {
         fun <T> on(use: (EditorActivity) -> T): T { var out: T? = null; scenario.onActivity { out = use(it) }; @Suppress("UNCHECKED_CAST") return out as T }
         val items: List<InkItem> get() = on { it.doc.pages[0].items }
         val width = on { it.view.width }; val height = on { it.view.height }
-        fun wait(ms: Long) { clock += ms; tools.waitForIdleSync(); SystemClock.sleep(ms) }
+        fun pause(ms: Long) { clock += ms; tools.waitForIdleSync(); SystemClock.sleep(ms) }
         fun until(what: String, limit: Long = 8_000, ok: () -> Boolean) { val end = SystemClock.uptimeMillis() + limit; while (!ok()) { if (SystemClock.uptimeMillis() > end) throw AssertionError("не дождались: $what"); SystemClock.sleep(30) } }
 
         fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0) {
@@ -74,7 +74,7 @@ class InkViewTest {
         fun pen(points: List<Pair<Float, Float>>, hold: Long = 0) {
             touch(MotionEvent.ACTION_DOWN, listOf(points.first()), MotionEvent.TOOL_TYPE_STYLUS)
             for (p in points.drop(1)) touch(MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS)
-            if (hold > 0) wait(hold)
+            if (hold > 0) pause(hold)
             touch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
             tools.waitForIdleSync()
         }
@@ -90,7 +90,7 @@ class InkViewTest {
             tools.waitForIdleSync()
         }
         fun shot(name: String) {
-            wait(700)
+            pause(700)
             val picture = tools.uiAutomation.takeScreenshot() ?: return
             File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
@@ -101,7 +101,7 @@ class InkViewTest {
         val book = store.create("Проверка", canvas, Paper.Grid)
         store.save(book.id, book.pages[0].id, Content(items))
         ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, book.id)).use { scenario ->
-            Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; wait(600); use() }
+            Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; pause(600); use() }
         }
         store.forget(book.id)
     }
@@ -114,10 +114,10 @@ class InkViewTest {
         pen(List(120) { (200f + it * 6) to (y + 40 * sin(it / 9f)) })
         shot("t1-liniya")
         val ink = items.single() as InkStroke
-        assertEquals(ink.count * 2, ink.raw!!.size)
+        assertEquals(ink.count * 2, checkNotNull(ink.raw).size)
         assertTrue("слой и время записаны", ink.place.born > 0)
         // Линия доходит до места, где подняли перо.
-        val raw = ink.raw!!
+        val raw = checkNotNull(ink.raw)
         assertEquals(raw[raw.size - 2], ink.x(ink.count - 1), .2f); assertEquals(raw[raw.size - 1], ink.y(ink.count - 1), .2f)
         assertNotNull(on { it.view.lastStroke })
         on { it.doc.undo() }
@@ -179,7 +179,7 @@ class InkViewTest {
         val x = i % 60 * 90f; val y = i / 60 * 70f
         stroke(List(60) { (x + it * 1.1f + 8 * cos(it * .7f + i)) to (y + 14 * sin(it * .6f + i)) })
     }) {
-        wait(2_500); shot("t5-tyazhelyi")
+        pause(2_500); shot("t5-tyazhelyi")
         val work = ArrayList<Long>(); val total = ArrayList<Long>()
         val thread = HandlerThread("frames").apply { start() }
         val listener = Window.OnFrameMetricsAvailableListener { _, m, _ ->
@@ -213,7 +213,7 @@ class InkViewTest {
             Choreographer.getInstance().postFrameCallback(step)
         }
         assertTrue(done.await(60, TimeUnit.SECONDS))
-        wait(500); on { it.window.removeOnFrameMetricsAvailableListener(listener) }
+        pause(500); on { it.window.removeOnFrameMetricsAvailableListener(listener) }
         shot("t5-posle")
         val sorted = synchronized(work) { work.sorted() }; val all = synchronized(work) { total.sorted() }
         val report = "кадров ${sorted.size}; главный поток: середина ${sorted[sorted.size / 2]} мкс, 95% ${sorted[sorted.size * 95 / 100]} мкс, худший ${sorted.last()} мкс; весь кадр: середина ${all[all.size / 2]} мкс, 95% ${all[all.size * 95 / 100]} мкс"
@@ -225,7 +225,7 @@ class InkViewTest {
     /** Унёс на другой лист — предмет теперь там, и это один шаг отмены. */
     @Test fun dragMovesBetweenPages() = open(listOf(stroke(List(30) { (400f + it * 6) to 1300f })), canvas = false) {
         on { it.doc.addPage(paper = Paper.Grid) }
-        on { it.view.showPage(1) }; wait(300)
+        on { it.view.showPage(1) }; pause(300)
         val scale = on { minOf((it.view.width - 32 * it.view.resources.displayMetrics.density) / 1000f, 900 * it.view.resources.displayMetrics.density / 1000f) }
         // Низ первого листа чуть выше второго: подвинем вид пальцем вниз.
         fingers(1, width / 2f, height / 2f, 0f, 0f)
@@ -245,12 +245,12 @@ class InkViewTest {
     }
 
     private fun Desk.touchDrag(x: Float, y: Float, dx: Float, dy: Float) {
-        wait(800)
+        pause(800)
         touch(MotionEvent.ACTION_DOWN, listOf(x to y), MotionEvent.TOOL_TYPE_FINGER)
         for (i in 1..20) touch(MotionEvent.ACTION_MOVE, listOf(x + dx * i / 20 to y + dy * i / 20), MotionEvent.TOOL_TYPE_FINGER)
-        wait(300)
+        pause(300)
         touch(MotionEvent.ACTION_MOVE, listOf(x + dx to y + dy), MotionEvent.TOOL_TYPE_FINGER)
         touch(MotionEvent.ACTION_UP, listOf(x + dx to y + dy), MotionEvent.TOOL_TYPE_FINGER)
-        wait(300)
+        pause(300)
     }
 }
