@@ -21,10 +21,10 @@ data class Steady(
     companion object {
         val CALM = Steady(strength = .55f)
         val PRESETS = listOf(
-            "Естественно" to Steady(strength = .25f, slow = .8f, fast = .4f, corners = .7f, pressure = .2f),
+            "Слабо" to Steady(strength = .25f, slow = .8f, fast = .4f, corners = .7f, pressure = .2f),
             "Адаптивно" to CALM,
             "Сильно" to Steady(strength = .72f, slow = 1f, fast = .75f, corners = .5f, pressure = .6f),
-            "Каллиграфия" to Steady(strength = .9f, slow = 1f, fast = 1f, corners = .25f, pressure = .8f, taper = .4f),
+            "Плавно" to Steady(strength = .9f, slow = 1f, fast = 1f, corners = .25f, pressure = .8f, taper = .4f),
         )
     }
 }

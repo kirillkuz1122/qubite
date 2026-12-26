@@ -247,8 +247,10 @@ class TileScene(private val ready: () -> Unit) {
             if (job.scenery.edges && !Box(0f, 0f, page.shot.info.width, page.shot.info.height).touches(area)) continue
             painter.page(canvas, page.shot, scale, (page.left - left) * scale, (page.top - top) * scale, area, job.scenery.edges, job.scenery.skip)
         }
-        picture.prepareToDraw()
-        return picture
+        // В видеопамять — тоже здесь, а не в кадре. Не вышло — кадр загрузит сам.
+        val ready = picture.copy(Bitmap.Config.HARDWARE, false) ?: return picture
+        picture.recycle()
+        return ready
     }
 
     fun close() = synchronized(lock) {

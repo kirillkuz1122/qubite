@@ -792,20 +792,26 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         val color = settings.color(); val opacity = settings.opacity()
         val old = content.items.lastOrNull { it is Area && content.free(it) && InkGeometry.hit(it, px, py, px, py, 0f) } as Area?
         if (old != null) { if (old.color != color) { doc.edit(page, content.items.map { if (it === old) old.painted(color) else it }); buzz() }; return }
-        // Черновик без края: смотрим видимое и ещё столько же вокруг. Лист — целиком, его край тоже граница.
-        val area = if (doc.canvas) Box(ux(page, -width.toFloat()), uy(page, -height.toFloat()), ux(page, width * 2f), uy(page, height * 2f)) else Box(0f, 0f, page.info.width, page.info.height)
-        val k = minOf(scale, FILL_PIXELS / maxOf(area.width, area.height))
-        val gap = (dp(settings.fillGap) / 2 / scale * k).roundToInt().coerceIn(0, 24)
+        // Лист — целиком, его край тоже граница. Черновик без края: сначала видимое, а если область шире — ещё столько же вокруг.
+        fun around(screens: Float) = Box(ux(page, -width * screens), uy(page, -height * screens), ux(page, width * (1 + screens)), uy(page, height * (1 + screens)))
+        val areas = if (doc.canvas) listOf(around(.05f), around(1f)) else listOf(Box(0f, 0f, page.info.width, page.info.height))
+        val finest = scale; val gapUnits = dp(settings.fillGap) / 2 / scale
         scope.launch {
-            val result = withContext(Dispatchers.Default) {
-                val lines = PagePainter().walls(content, area, k)
-                FloodFill(lines.width, lines.height, lines.mask).fill(((px - area.left) * k).toInt(), ((py - area.top) * k).toInt(), gap, open = doc.canvas)
+            var miss: FloodFill.Miss? = null
+            for (area in areas) {
+                val k = minOf(finest, FILL_PIXELS / maxOf(area.width, area.height))
+                val result = withContext(Dispatchers.Default) {
+                    val lines = PagePainter().walls(content, area, k)
+                    FloodFill(lines.width, lines.height, lines.mask).fill(((px - area.left) * k).toInt(), ((py - area.top) * k).toInt(), (gapUnits * k).roundToInt().coerceIn(0, 24), open = doc.canvas)
+                }
+                miss = result.miss
+                val rings = result.rings ?: continue
+                val now = page.content ?: return@launch
+                doc.edit(page, now.items + Area(color, opacity, rings.map { r -> FloatArray(r.size) { if (it % 2 == 0) r[it] / k + area.left else r[it] / k + area.top } }, place = place(page)))
+                buzz()
+                return@launch
             }
-            val rings = result.rings
-            if (rings == null) { onNote(if (result.miss == FloodFill.Miss.Open) "Область не замкнута: соедините линии или увеличьте «Щели» в настройке заливки" else "Здесь линия: нажмите внутри области"); return@launch }
-            val now = page.content ?: return@launch
-            val poured = Area(color, opacity, rings.map { r -> FloatArray(r.size) { if (it % 2 == 0) r[it] / k + area.left else r[it] / k + area.top } }, place = place(page))
-            doc.edit(page, now.items + poured); buzz()
+            onNote(if (miss == FloodFill.Miss.Open) "Область не замкнута: соедините линии или увеличьте «Щели» в настройке заливки" else "Здесь линия: нажмите внутри области")
         }
     }
 

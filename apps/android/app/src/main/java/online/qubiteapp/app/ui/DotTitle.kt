@@ -27,13 +27,13 @@ import online.qubiteapp.app.R
 fun DotTitle(text: String, color: Color, pitch: Dp, modifier: Modifier = Modifier) {
     val resources = LocalContext.current.resources
     val cells = remember(text) {
-        // Пиксель шрифта — 4×4 точки холста: смотрим в середину каждого.
-        val paint = Paint().apply { typeface = resources.getFont(R.font.tiny5); textSize = 8f * CELL }
+        // Пиксель шрифта — клетка CELL×CELL: смотрим в середину каждой. Подгонка под экран (hinting) сдвинула бы строки.
+        val paint = Paint().apply { typeface = resources.getFont(R.font.tiny5); textSize = 8f * CELL; hinting = Paint.HINTING_OFF; isSubpixelText = true; isLinearText = true }
         val columns = (paint.measureText(text) / CELL).toInt() + 2
         val picture = Bitmap.createBitmap(columns * CELL, 12 * CELL, Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(picture).drawText(text, 0f, 9f * CELL, paint)
         val found = ArrayList<Pair<Int, Int>>()
-        for (y in 0 until 12) for (x in 0 until columns) if (picture.getPixel(x * CELL + 2, y * CELL + 2) ushr 24 > 140) found += x to y
+        for (y in 0 until 12) for (x in 0 until columns) if (picture.getPixel(x * CELL + CELL / 2, y * CELL + CELL / 2) ushr 24 > 140) found += x to y
         val top = found.minOfOrNull { it.second } ?: 0
         found.map { it.first to it.second - top }
     }
@@ -44,6 +44,6 @@ fun DotTitle(text: String, color: Color, pitch: Dp, modifier: Modifier = Modifie
     }
 }
 
-private const val CELL = 4
+private const val CELL = 10
 val WidePitch = 5.6.dp
 val NarrowPitch = 4.4.dp

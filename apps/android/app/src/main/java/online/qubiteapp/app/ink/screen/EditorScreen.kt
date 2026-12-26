@@ -194,7 +194,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             if (ask == null && pop != Pop.Layers) {
                 val bar = minOf(BAR, screenWidth - 16.dp)
                 val x = with(density) { ((box.left + box.right) / 2).toDp() - bar / 2 }.coerceIn(8.dp, (screenWidth - bar - 8.dp).coerceAtLeast(8.dp))
-                val above = with(density) { box.top.toDp() } - 66.dp
+                // Выше ручки поворота: она на 26 dp над рамкой.
+                val above = with(density) { box.top.toDp() } - 98.dp
                 val y = if (above > 120.dp) above else (with(density) { box.bottom.toDp() } + 16.dp).coerceAtMost(screenHeight - 130.dp)
                 Box(Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.width(bar), contentAlignment = Alignment.Center) {
                     FloatingPanel {
@@ -321,7 +322,9 @@ private fun Thickness(settings: InkSettings, on: Boolean, open: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         val part = ((settings.size() - sizes.first() * .4f) / (sizes.last() * 1.6f)).coerceIn(0f, 1f)
-        Canvas(Modifier.size(26.dp)) { drawCircle(Color(Brushes.visible(settings.color(), settings.darkPaper)).copy(alpha = settings.opacity().coerceAtLeast(.15f)), (2f + 10f * part).dp.toPx()) }
+        // «Чернила» — цветом текста панели: чёрная точка на тёмной панели не видна.
+        val color = if (settings.color() == 0) c.ink else Color(settings.color())
+        Canvas(Modifier.size(26.dp)) { drawCircle(color.copy(alpha = settings.opacity().coerceAtLeast(.15f)), (2f + 10f * part).dp.toPx()) }
     }
 }
 

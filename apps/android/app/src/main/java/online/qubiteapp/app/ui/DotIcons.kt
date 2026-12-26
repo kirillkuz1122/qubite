@@ -32,7 +32,8 @@ object DotIcons {
     val Up = floatArrayOf(4f, 13f, 1.6f, 7f, 10f, 1.6f, 10f, 7f, 1.6f, 13f, 10f, 1.6f, 16f, 13f, 1.6f)
     val Down = floatArrayOf(4f, 7f, 1.6f, 7f, 10f, 1.6f, 10f, 13f, 1.6f, 13f, 10f, 1.6f, 16f, 7f, 1.6f)
     val Edit = floatArrayOf(15.5f, 4.5f, 1.7f, 12.7f, 7.3f, 1.4f, 9.9f, 10.1f, 1.4f, 7.1f, 12.9f, 1.4f, 4.3f, 15.7f, 1.2f, 9f, 17f, 1f, 13f, 17f, 1f, 17f, 17f, 1f)
-    val Layers = floatArrayOf(10f, 3f, 1.4f, 5.5f, 5.6f, 1.4f, 14.5f, 5.6f, 1.4f, 10f, 8.2f, 1.4f, 3.5f, 9.8f, 1.2f, 16.5f, 9.8f, 1.2f, 10f, 12.8f, 1.2f, 6.7f, 11.4f, 1.2f, 13.3f, 11.4f, 1.2f, 3.5f, 14f, 1f, 16.5f, 14f, 1f, 6.7f, 15.7f, 1f, 13.3f, 15.7f, 1f, 10f, 17.2f, 1f)
+    /** Три листа стопкой, со сдвигом. */
+    val Layers = floatArrayOf(7.6f, 4f, 1.6f, 11f, 4f, 1.6f, 14.4f, 4f, 1.6f, 17.6f, 4f, 1.6f, 5.2f, 10f, 1.6f, 8.6f, 10f, 1.6f, 12f, 10f, 1.6f, 15.2f, 10f, 1.6f, 2.6f, 16f, 1.6f, 6f, 16f, 1.6f, 9.4f, 16f, 1.6f, 12.8f, 16f, 1.6f)
     val Fill = floatArrayOf(9f, 3f, 1.2f, 6.2f, 6f, 1.5f, 12f, 6f, 1.5f, 3.8f, 9.3f, 1.6f, 9f, 9f, 1.9f, 14.4f, 9.3f, 1.6f, 6.2f, 12.6f, 1.5f, 11.9f, 12.6f, 1.5f, 9f, 15.4f, 1.3f, 16.8f, 13.4f, 1.1f, 16.8f, 16.6f, 1.6f)
     /** Дрожащая линия сверху, ровная снизу. */
     val Steady = floatArrayOf(2.5f, 6.5f, 1f, 5f, 4f, 1f, 7.5f, 7.4f, 1f, 10f, 3.8f, 1f, 12.5f, 7f, 1f, 15f, 4.4f, 1f, 17.5f, 6.4f, 1f, 2.5f, 14.8f, 1.4f, 6f, 13f, 1.4f, 10f, 12.4f, 1.4f, 14f, 13f, 1.4f, 17.5f, 14.8f, 1.4f)

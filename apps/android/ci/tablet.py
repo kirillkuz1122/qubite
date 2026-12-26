@@ -68,7 +68,7 @@ pen(wave); pen([(cx - 450, cy - 60), (cx + 420, cy - 52)], hold=1); shot("05-sht
 tap("Маркер"); pen([(cx - 500, cy - 200), (cx - 100, cy - 200), (cx + 300, cy - 200)]); time.sleep(1); shot("06-marker")
 tap("Перо"); pen([(cx - 400 + i * 30, cy + 80 + (i % 2) * 70) for i in range(20)]); tap("Карандаш"); pen([(cx - 400 + i * 30, cy + 240 + (i % 2) * 60) for i in range(20)]); shot("07-kisti")
 tap("Карандаш"); shot("08-nastroika"); tap("Закрыть")
-tap("Стабилизация"); shot("08-stabilizaciya"); tap("Каллиграфия"); shot("08-kalligrafiya"); tap("Адаптивно"); tap("Закрыть")
+tap("Стабилизация"); shot("08-stabilizaciya"); tap("Плавно"); shot("08-plavno"); tap("Адаптивно"); tap("Закрыть")
 tap("Слои"); tap("Новый слой"); shot("08-sloi"); tap("Закрыть"); alive("слои")
 pen([(cx - 120 + i * 12, cy - 30 + (i % 3) * 20) for i in range(20)]); tap("Слои"); tap("Скрыть слой"); shot("08-sloi-skryt"); tap("Показать слой"); tap("Закрыть")
 
