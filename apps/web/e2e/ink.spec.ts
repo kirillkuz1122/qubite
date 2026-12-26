@@ -255,7 +255,7 @@ test('в приложении раздел остаётся на месте: м�
   await page.getByRole('button', { name: /^Кинематика/ }).click();
   await page.getByRole('button', { name: 'Новый рисунок' }).click();
   const sheet = page.getByRole('dialog', { name: 'Новый рисунок' });
-  await sheet.getByRole('button', { name: 'Точки' }).click();
+  await sheet.getByRole('radio', { name: 'Точки' }).click();
   await sheet.getByRole('button', { name: 'Черновик без краёв' }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { calls: string[] }).calls))

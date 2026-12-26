@@ -166,6 +166,7 @@ function CardMenu({ item, onChange }: { item: InkItem; onChange: () => void }) {
     <>
       <Menu
         className="ink-card-menu"
+        variant="quiet"
         label={`Ещё: ${item.title}`}
         align="end"
         items={[

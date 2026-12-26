@@ -33,11 +33,14 @@
   position: relative;
   min-width: 0;
 }
-/* Кнопка «Ещё» — на обложке: лист под ней всегда светлый. */
+/* «Ещё» — справа от названия: на светлой обложке её точки не видны. */
 .ink-card-menu {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  right: -8px;
+  bottom: 0;
+}
+.ink-grid li:has(.ink-card-menu) :is(.ink-card-title, .ink-card-when) {
+  padding-right: 32px;
 }
 .ink-card.q-btn {
   display: grid;
