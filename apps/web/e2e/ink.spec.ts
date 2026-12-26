@@ -248,7 +248,7 @@ test('в приложении раздел остаётся на месте: м�
   await page.goto('/home');
   await goSection(page, 'Рисование');
   await expect(page).toHaveURL(/\/ink$/);
-  await expect(page.getByRole('img', { name: 'РИСОВАНИЕ' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Рисование' })).toBeAttached();
   // Тетради — с планшета, а не с сервера.
   await expect(page.getByText('Матанализ')).toHaveCount(0);
   await expect(page.getByText('Нет сети: всё сохраняется на планшете')).toBeVisible();
