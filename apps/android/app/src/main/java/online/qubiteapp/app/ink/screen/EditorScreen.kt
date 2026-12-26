@@ -60,7 +60,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.engine.Brushes
@@ -73,6 +75,7 @@ import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.IconButton
@@ -100,14 +103,14 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     var page by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var window by remember { mutableStateOf<Window?>(null) }
-    var tuning by remember { mutableStateOf(false) }
+    var pop by remember { mutableStateOf<Pop?>(null) }
     var ask by remember { mutableStateOf<AskState?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(view) {
         view.onSelection = { selection = it }
         view.onViewport = { p, z -> page = p; zoom = z }
-        view.onPenSeen = { note = "Стилус найден: теперь пальцы только двигают лист" }
+        view.onNote = { note = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
     }
     LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb() }
@@ -121,7 +124,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         }
     }
 
-    BackHandler(tuning || ask != null || window != null) { if (window != null) window = null else if (tuning) tuning = false else ask = null }
+    BackHandler(pop != null || ask != null || window != null || selection != null) { if (window != null) window = null else if (pop != null) pop = null else if (ask != null) ask = null else view.select(null) }
 
     // У черновика под полосами — сама бумага, у тетради — стол цвета темы.
     SystemBars(if (doc.canvas) settings.darkPaper else c.dark)
@@ -147,21 +150,29 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                     }
                 }
             }
-            if (wide) Tools(settings, tuning, { tuning = it })
+            if (wide) Tools(settings, pop, { pop = it }, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp))
             FloatingPanel {
                 Row(Modifier.padding(4.dp)) {
+                    IconButton(DotIcons.Layers, "Слои", { pop = if (pop == Pop.Layers) null else Pop.Layers }, chosen = pop == Pop.Layers)
                     IconButton(DotIcons.Undo, "Отменить", { view.finish(); view.select(null); doc.undo() }, enabled = doc.canUndo)
                     IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
                     IconButton(DotIcons.More, "Ещё", { window = Window.More })
                 }
             }
         }
-        if (!wide) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, tuning, { tuning = it }) }
+        if (!wide) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, pop, { pop = it }) }
 
-        AnimatedVisibility(
-            tuning, Modifier.align(if (wide) Alignment.TopCenter else Alignment.BottomCenter).safeDrawingPadding().padding(top = if (wide) 72.dp else 0.dp, bottom = if (wide) 0.dp else 72.dp),
+        for (kind in Pop.entries) AnimatedVisibility(
+            pop == kind, Modifier.align(if (!wide) Alignment.BottomCenter else if (kind == Pop.Layers) Alignment.TopEnd else Alignment.TopCenter)
+                .safeDrawingPadding().padding(top = if (wide) 72.dp else 0.dp, bottom = if (wide) 0.dp else 72.dp),
             enter = scaleIn(spring(.6f, 500f), .9f) + fadeIn(), exit = scaleOut(targetScale = .95f) + fadeOut(),
-        ) { Tuning(settings) { tuning = false } }
+        ) {
+            when (kind) {
+                Pop.Tool -> Tuning(settings) { pop = null }
+                Pop.Steady -> SteadyPanel(settings, view.lastStroke, if (selection != null && view.steadyable) ({ view.steady(settings.steady) }) else null) { pop = null }
+                Pop.Layers -> doc.pages.getOrNull(page)?.let { LayersPanel(doc, view, it, selection != null) { pop = null } }
+            }
+        }
 
         // --- низ: лист и масштаб ---
         if (wide || ask == null) FloatingPanel(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 68.dp)) {
@@ -180,17 +191,23 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         // --- что сделать с обведённым ---
         selection?.let { box ->
-            if (ask == null) {
-                val x = with(density) { ((box.left + box.right) / 2).toDp() - BAR / 2 }.coerceIn(8.dp, (screenWidth - BAR - 8.dp).coerceAtLeast(8.dp))
+            if (ask == null && pop != Pop.Layers) {
+                val bar = minOf(BAR, screenWidth - 16.dp)
+                val x = with(density) { ((box.left + box.right) / 2).toDp() - bar / 2 }.coerceIn(8.dp, (screenWidth - bar - 8.dp).coerceAtLeast(8.dp))
                 val above = with(density) { box.top.toDp() } - 66.dp
                 val y = if (above > 120.dp) above else (with(density) { box.bottom.toDp() } + 16.dp).coerceAtMost(screenHeight - 130.dp)
-                Box(Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.width(BAR), contentAlignment = Alignment.Center) {
+                Box(Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.width(bar), contentAlignment = Alignment.Center) {
                     FloatingPanel {
-                        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             QButton("Спросить", { view.selectionPicture()?.let { ask = AskState(it) } }, kind = ButtonKind.Fill)
                             Spacer(Modifier.width(4.dp))
                             for (color in InkSettings.PALETTE.take(5)) Swatch(color, false, settings.darkPaper, 30) { view.paintSelection(color) }
+                            if (view.outline != null) QButton("Оставить фигурой", { view.keepOutline() })
                             IconButton(DotIcons.Copy, "Копия", { view.copySelection() })
+                            val grouped = view.selection?.grouped == true
+                            if ((view.selection?.items?.size ?: 0) > 1) IconButton(DotIcons.Group, if (grouped) "Разгруппировать" else "Сгруппировать", { view.group() }, chosen = grouped)
+                            if (view.steadyable) IconButton(DotIcons.Steady, "Сгладить", { pop = Pop.Steady })
+                            IconButton(DotIcons.Lock, "Закрепить", { view.lock() })
                             IconButton(DotIcons.Trash, "Удалить", { view.deleteSelection() }, tint = c.redInk)
                         }
                     }
@@ -220,11 +237,14 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 QSwitch("Тёмная бумага", "Только на этом устройстве, чернила посветлеют", settings.darkPaper) { settings.darkPaper = it; view.repaper() }
                 QSwitch("Рисовать пальцем", "Выключено — пальцы двигают лист", settings.fingerDraws) { settings.fingerDraws = it; settings.penSeen = true }
                 QSwitch("Ровные фигуры", "Замрите в конце линии, и она выровняется", settings.holdShapes) { settings.holdShapes = it }
+                QSwitch("Обвёл и задержал — выделилось", "Без лассо: обведите написанное и замрите", settings.loopSelects) { settings.loopSelects = it }
                 QSwitch("Зачеркнул — стёрлось", null, settings.scribbleErases) { settings.scribbleErases = it }
                 Spacer(Modifier.height(8.dp))
+                SheetRow(DotIcons.Paste, "Вставить скопированное", "Или разведите три пальца на листе", { window = null; view.paste() })
+                doc.pages.getOrNull(page)?.let { at -> if (at.items.any { it.place.locked }) SheetRow(DotIcons.Lock, "Открепить всё на листе", null, { window = null; view.unlockAll(at) }) }
                 SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
                 SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
-                QText("Двумя пальцами — отменить, тремя — вернуть. Кнопка стилуса — ластик. Перо — из открытого проекта Folio (Allient, Apache 2.0).", QText.small, c.dim, Modifier.padding(top = 12.dp))
+                QText("Коснуться двумя пальцами — отменить, тремя — вернуть. Сжать три пальца — скопировать выделенное, развести — вставить. Кнопка стилуса — ластик. Перо — из открытого проекта Folio (Allient, Apache 2.0).", QText.small, c.dim, Modifier.padding(top = 12.dp))
             }
             Window.Pages -> Sheet("Лист ${page + 1} из ${doc.pages.size}", { window = null }, wide) {
                 val last = doc.pages.lastIndex
@@ -250,7 +270,9 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     }
 }
 
-private val BAR = 400.dp
+private val BAR = 560.dp
+/** Окошко под панелью инструментов. */
+enum class Pop { Tool, Steady, Layers }
 
 /** Точка обмена: оранжевая — ещё не на сервере, зелёная — всё видно на компьютере. */
 @Composable
@@ -263,26 +285,56 @@ private fun SyncDot(waiting: Boolean) {
 }
 
 @Composable
-private fun Tools(settings: InkSettings, tuning: Boolean, tune: (Boolean) -> Unit) {
+private fun Tools(settings: InkSettings, pop: Pop?, open: (Pop?) -> Unit, modifier: Modifier = Modifier) {
     val c = LocalColors.current
-    FloatingPanel {
+    FloatingPanel(modifier) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            fun tune() = open(if (pop == Pop.Tool) null else Pop.Tool)
             val icons = mapOf(PenKind.Pen to DotIcons.Pen, PenKind.Fountain to DotIcons.Fountain, PenKind.Pencil to DotIcons.Pencil, PenKind.Highlighter to DotIcons.Highlighter)
             for (pen in PenKind.entries) {
                 val on = settings.tool == Tool.Write && settings.pen == pen
-                IconButton(icons.getValue(pen), pen.title, { if (on) tune(!tuning) else { settings.pen = pen; settings.tool = Tool.Write } }, chosen = on)
+                IconButton(icons.getValue(pen), pen.title, { if (on) tune() else { settings.pen = pen; settings.tool = Tool.Write } }, chosen = on)
             }
-            val erasing = settings.tool == Tool.Erase
-            IconButton(DotIcons.Eraser, "Ластик", { if (erasing) tune(!tuning) else settings.tool = Tool.Erase }, chosen = erasing)
-            IconButton(DotIcons.Lasso, "Лассо", { settings.tool = Tool.Lasso; tune(false) }, chosen = settings.tool == Tool.Lasso)
-            if (settings.tool == Tool.Write) {
-                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(c.line))
+            fun choose(tool: Tool) { if (settings.tool == tool) tune() else settings.tool = tool }
+            IconButton(DotIcons.Eraser, "Ластик", { choose(Tool.Erase) }, chosen = settings.tool == Tool.Erase)
+            IconButton(DotIcons.Fill, "Заливка", { choose(Tool.Fill) }, chosen = settings.tool == Tool.Fill)
+            IconButton(DotIcons.Lasso, "Лассо", { settings.tool = Tool.Lasso; if (pop == Pop.Tool) open(null) }, chosen = settings.tool == Tool.Lasso)
+            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(c.line))
+            if (settings.tool == Tool.Write || settings.tool == Tool.Fill) {
                 for (color in InkSettings.PALETTE) Swatch(color, settings.color() == color, settings.darkPaper, 38) { settings.paint(color) }
                 Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(c.line))
-                InkSettings.SIZES.getValue(settings.pen).forEachIndexed { i, size -> SizeDot(i, settings.size() == size, c.ink, c.panel2) { settings.resize(size) } }
             }
+            if (settings.tool == Tool.Write) Thickness(settings, pop == Pop.Tool, ::tune)
+            SteadyButton(settings.steady.strength, settings.steady.rope, pop == Pop.Steady) { open(if (pop == Pop.Steady) null else Pop.Steady) }
         }
     }
+}
+
+/** Толщина пера точкой: нажать — ползунки. */
+@Composable
+private fun Thickness(settings: InkSettings, on: Boolean, open: () -> Unit) {
+    val c = LocalColors.current
+    val sizes = InkSettings.SIZES.getValue(settings.pen)
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open)
+            .semantics { contentDescription = "Толщина и прозрачность" },
+        contentAlignment = Alignment.Center,
+    ) {
+        val part = ((settings.size() - sizes.first() * .4f) / (sizes.last() * 1.6f)).coerceIn(0f, 1f)
+        Canvas(Modifier.size(26.dp)) { drawCircle(Color(Brushes.visible(settings.color(), settings.darkPaper)).copy(alpha = settings.opacity().coerceAtLeast(.15f)), (2f + 10f * part).dp.toPx()) }
+    }
+}
+
+/** «Стабилизация» с её силой: самая нужная настройка всегда на виду. */
+@Composable
+private fun SteadyButton(strength: Float, rope: Boolean, on: Boolean, open: () -> Unit) {
+    val c = LocalColors.current
+    val shown = if (rope) "верёвка" else "${(strength * 100).roundToInt()}%"
+    Row(
+        Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open)
+            .semantics { contentDescription = "Стабилизация" }.padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) { DotIcon(DotIcons.Steady, if (on) c.ink else c.mute); QText(shown, QText.small, c.ink, maxLines = 1) }
 }
 
 @Composable
@@ -299,18 +351,6 @@ private fun Swatch(color: Int, on: Boolean, dark: Boolean, zone: Int, pick: () -
     }
 }
 
-@Composable
-private fun SizeDot(index: Int, on: Boolean, ink: Color, back: Color, pick: () -> Unit) = Box(
-    Modifier.size(34.dp, 44.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.RadioButton, onClick = pick)
-        .semantics { contentDescription = "Толщина ${index + 1}"; selected = on },
-    contentAlignment = Alignment.Center,
-) {
-    if (on) Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(back))
-    Canvas(Modifier.size(20.dp)) { drawCircle(ink, (2 + index * 2.4f).dp.toPx() / 1.2f) }
-}
-
-private val PRESETS = listOf(.15f to "Естественно", .45f to "Адаптивно", .8f to "Каллиграфия")
-
 /** Настройка выбранного инструмента: второе нажатие на него. */
 @Composable
 private fun Tuning(settings: InkSettings, close: () -> Unit) {
@@ -318,21 +358,34 @@ private fun Tuning(settings: InkSettings, close: () -> Unit) {
     FloatingPanel(Modifier.padding(8.dp).widthIn(max = 380.dp)) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                QText(if (settings.tool == Tool.Erase) "Ластик" else settings.pen.title, QText.window, c.ink, Modifier.weight(1f))
+                QText(when (settings.tool) { Tool.Erase -> "Ластик"; Tool.Fill -> "Заливка"; else -> settings.pen.title }, QText.window, c.ink, Modifier.weight(1f))
                 IconButton(DotIcons.Close, "Закрыть", close)
             }
-            if (settings.tool == Tool.Erase) {
-                Segmented(listOf(true to "Штрих целиком", false to "Только под собой"), settings.eraseWhole, { settings.eraseWhole = it }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                QSlider("Размер", (settings.eraserSize - 8f) / 72f, { settings.eraserSize = 8f + it * 72f }, "${settings.eraserSize.roundToInt()}")
-            } else {
-                val near = PRESETS.minBy { kotlin.math.abs(it.first - settings.stabilization) }.first
-                Segmented(PRESETS, if (kotlin.math.abs(near - settings.stabilization) < .02f) near else -1f, { settings.stabilization = it }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-                QSlider("Стабилизация", settings.stabilization, { settings.stabilization = it }, "${(settings.stabilization * 100).roundToInt()}%")
-                QText("Медленная линия ровнее, быстрая не отстаёт, углы остаются углами.", QText.small, c.mute)
-                Spacer(Modifier.height(12.dp))
-                QSlider("Отклик на нажим", settings.sensitivity, { settings.sensitivity = it }, "${(settings.sensitivity * 100).roundToInt()}%")
+            val fade = @Composable { QSlider("Прозрачность", settings.opacity(), { settings.fade((it * 20).roundToInt().coerceAtLeast(1) / 20f) }, "${(settings.opacity() * 100).roundToInt()}%") }
+            when (settings.tool) {
+                Tool.Erase -> {
+                    Segmented(listOf(true to "Штрих целиком", false to "Только под собой"), settings.eraseWhole, { settings.eraseWhole = it }, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                    QSlider("Размер", (settings.eraserSize - 8f) / 72f, { settings.eraserSize = 8f + it * 72f }, "${settings.eraserSize.roundToInt()}")
+                    QText("Заливка стирается только целиком.", QText.small, c.mute)
+                }
+                Tool.Fill -> {
+                    QSlider("Щели", settings.fillGap / 24f, { settings.fillGap = it * 24f }, if (settings.fillGap < .5f) "не закрывать" else "до ${settings.fillGap.roundToInt()}")
+                    QText("Линии сошлись не до конца — такая щель считается закрытой.", QText.small, c.mute, Modifier.padding(bottom = 12.dp))
+                    fade()
+                    QText("Нажмите внутри фигуры. Нажмите на залитое другим цветом — перекрасится.", QText.small, c.mute)
+                }
+                else -> {
+                    val sizes = InkSettings.SIZES.getValue(settings.pen)
+                    val low = sizes.first() * .4f; val high = sizes.last() * 2f
+                    // По кривой: у тонких линий важна каждая десятая.
+                    QSlider("Толщина", sqrt(((settings.size() - low) / (high - low)).coerceIn(0f, 1f)), { settings.resize(low + it * it * (high - low)) }, String.format(Locale.ROOT, "%.1f мм", settings.size() / 4.76f).replace('.', ','))
+                    Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Тонко", "Обычно", "Толсто", "Очень").forEachIndexed { i, name -> QButton(name, { settings.resize(sizes[i]) }, Modifier.weight(1f), if (settings.size() == sizes[i]) ButtonKind.Fill else ButtonKind.Quiet) }
+                    }
+                    fade()
+                    QSlider("Отклик на нажим", settings.sensitivity, { settings.sensitivity = it }, "${(settings.sensitivity * 100).roundToInt()}%")
+                }
             }
         }
     }

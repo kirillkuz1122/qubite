@@ -1,7 +1,17 @@
-import { Button, EmptyState, Field, IconButton, Menu, Note, Sheet, Swap } from '@qubite/ui';
+import {
+  Button,
+  EmptyState,
+  Field,
+  IconButton,
+  Menu,
+  Note,
+  Segmented,
+  Sheet,
+  Swap,
+} from '@qubite/ui';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useState } from 'react';
-import { androidApp } from '../android';
+import { useEffect, useState } from 'react';
+import { androidApp, DRAWING_CLOSED, type InkShelf } from '../android';
 import { plural } from '../data';
 import {
   changedAt,
@@ -27,30 +37,57 @@ export function InkScreen() {
 
 function Drawings() {
   const [query, setQuery] = useState('');
+  const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
   const list = useInkList(query);
   const items = list.data?.items ?? [];
+  const shelf = list.data?.shelf;
+  const app = androidApp();
+  const { refetch } = list;
+  useEffect(() => {
+    // Вернулись с листа: тетрадь уже изменилась на самом планшете.
+    const back = () => void refetch();
+    window.addEventListener(DRAWING_CLOSED, back);
+    return () => window.removeEventListener(DRAWING_CLOSED, back);
+  }, [refetch]);
+
   return (
     <section aria-label="Рисунки">
-      <Field
-        className="ink-search"
-        label="Поиск по названию и рукописному тексту"
-        placeholder="Поиск по названию и почерку"
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
+      <div className="ink-top">
+        <Field
+          className="ink-search"
+          label="Поиск по названию и рукописному тексту"
+          placeholder="Поиск по названию и почерку"
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {shelf && (
+          <Button variant="fill" onClick={() => setAdding(true)}>
+            Новый рисунок
+          </Button>
+        )}
+      </div>
+      {shelf && SHELF[shelf.state] && <p className="ink-state">{SHELF[shelf.state]}</p>}
       {list.isError && (
         <Note tone="bad">Не удалось загрузить рисунки. Проверьте связь и обновите страницу.</Note>
       )}
       {list.isSuccess && items.length === 0 && (
         <EmptyState
           kind="neit"
-          title={query.trim() ? 'Ничего не нашлось.' : 'Здесь будут рисунки с планшета.'}
+          title={
+            query.trim()
+              ? 'Ничего не нашлось.'
+              : shelf
+                ? 'Здесь будут ваши конспекты.'
+                : 'Здесь будут рисунки с планшета.'
+          }
           hint={
             query.trim()
               ? 'Почерк читается после того, как рисунок дошёл с планшета.'
-              : 'Пишите стилусом в приложении Qubite, а смотрите на любом компьютере.'
+              : shelf
+                ? 'Нажмите «Новый рисунок» и пишите стилусом.'
+                : 'Пишите стилусом в приложении Qubite, а смотрите на любом компьютере.'
           }
         />
       )}
@@ -59,12 +96,101 @@ function Drawings() {
           <li key={item.id}>
             <Card
               item={item}
-              onOpen={() => void navigate({ to: '/ink/$id', params: { id: item.id } })}
+              onOpen={() =>
+                shelf && app
+                  ? app.openInk(item.id)
+                  : void navigate({ to: '/ink/$id', params: { id: item.id } })
+              }
             />
+            {shelf && <CardMenu item={item} onChange={() => void refetch()} />}
           </li>
         ))}
       </ul>
+      {shelf && <NewInk open={adding} paper={shelf.paper} onClose={() => setAdding(false)} />}
     </section>
+  );
+}
+
+/** Что с обменом: в приложении рисунки сначала лежат на планшете. */
+const SHELF: Record<InkShelf['state'], string> = {
+  idle: '',
+  busy: 'Отправляю на компьютер…',
+  offline: 'Нет сети: всё сохраняется на планшете и отправится само.',
+  signed_out: 'Войдите в Qubite, и рисунки будут видны на компьютере.',
+  error: 'Часть рисунков ещё не отправлена, попробую снова.',
+};
+
+const PAPERS = [
+  { value: 'grid', label: 'Клетка' },
+  { value: 'lines', label: 'Линия' },
+  { value: 'dots', label: 'Точки' },
+  { value: 'blank', label: 'Чистый' },
+];
+
+/** Новый рисунок в приложении: бумага и что именно. */
+function NewInk({ open, paper, onClose }: { open: boolean; paper: string; onClose: () => void }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const on = chosen ?? paper;
+  const app = androidApp();
+  const create = (kind: string) => {
+    onClose();
+    app?.createInk?.(kind, on);
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Новый рисунок">
+      <div className="ink-form">
+        <Segmented label="Бумага" value={on} options={PAPERS} onChange={setChosen} />
+        <Button variant="fill" onClick={() => create('pages')}>
+          Тетрадь с листами
+        </Button>
+        <Button onClick={() => create('canvas')}>Черновик без краёв</Button>
+        <Button
+          onClick={() => {
+            onClose();
+            app?.importInk?.();
+          }}
+        >
+          Из файла PDF
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Название и удаление прямо на планшете: работает и без сети. */
+function CardMenu({ item, onChange }: { item: InkItem; onChange: () => void }) {
+  const [title, setTitle] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
+  const app = androidApp();
+  return (
+    <>
+      <Menu
+        className="ink-card-menu"
+        label={`Ещё: ${item.title}`}
+        align="end"
+        items={[
+          { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(item.title) },
+          { label: 'Удалить', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
+        ]}
+      />
+      <TitleSheet
+        title={title}
+        onTitle={setTitle}
+        onSave={(next) => {
+          app?.renameInk?.(item.id, next);
+          onChange();
+        }}
+      />
+      <DeleteSheet
+        open={sure}
+        onClose={() => setSure(false)}
+        onDelete={() => {
+          app?.deleteInk?.(item.id);
+          setSure(false);
+          onChange();
+        }}
+      />
+    </>
   );
 }
 
@@ -72,13 +198,7 @@ function Card({ item, onOpen }: { item: InkItem; onOpen: () => void }) {
   return (
     <Button className="ink-card" variant="quiet" onClick={onOpen}>
       <span className={`ink-cover${item.kind === 'canvas' ? ' ink-cover-fit' : ''}`}>
-        {item.cover && (
-          <img
-            src={pagePicture(item.id, item.cover.page_id, item.cover.revision)}
-            alt=""
-            loading="lazy"
-          />
-        )}
+        {item.cover && <img src={item.cover} alt="" loading="lazy" />}
       </span>
       <span className="ink-card-title">{item.title}</span>
       <span className="ink-card-when">
@@ -88,6 +208,61 @@ function Card({ item, onOpen }: { item: InkItem; onOpen: () => void }) {
           : `${item.pages} ${plural(item.pages, 'лист', 'листа', 'листов')}`}
       </span>
     </Button>
+  );
+}
+
+/** Окно названия; `title === null` — закрыто. */
+function TitleSheet({
+  title,
+  onTitle,
+  onSave,
+}: {
+  title: string | null;
+  onTitle: (title: string | null) => void;
+  onSave: (title: string) => void;
+}) {
+  return (
+    <Sheet open={title !== null} onClose={() => onTitle(null)} title="Название рисунка">
+      <form
+        className="ink-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (title?.trim()) onSave(title.trim());
+          onTitle(null);
+        }}
+      >
+        <Field
+          label="Название"
+          value={title ?? ''}
+          maxLength={200}
+          onChange={(event) => onTitle(event.target.value)}
+        />
+        <Button type="submit" variant="fill" disabled={!title?.trim()}>
+          Сохранить
+        </Button>
+      </form>
+    </Sheet>
+  );
+}
+
+function DeleteSheet({
+  open,
+  onClose,
+  onDelete,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose} title="Удалить рисунок?">
+      <div className="ink-form">
+        <p>Он исчезнет и на планшете, и на сайте.</p>
+        <Button variant="fill" onClick={onDelete}>
+          Удалить
+        </Button>
+      </div>
+    </Sheet>
   );
 }
 
@@ -157,39 +332,14 @@ function Notebook({ id }: { id: string }) {
         ))}
       </div>
 
-      <Sheet open={title !== null} onClose={() => setTitle(null)} title="Название рисунка">
-        <form
-          className="ink-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (title?.trim()) rename.mutate(title.trim());
-            setTitle(null);
-          }}
-        >
-          <Field
-            label="Название"
-            value={title ?? ''}
-            maxLength={200}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-          <Button type="submit" variant="fill" disabled={!title?.trim()}>
-            Сохранить
-          </Button>
-        </form>
-      </Sheet>
-      <Sheet open={sure} onClose={() => setSure(false)} title="Удалить рисунок?">
-        <div className="ink-form">
-          <p>Он исчезнет и на планшете, и здесь.</p>
-          <Button
-            variant="fill"
-            onClick={() =>
-              remove.mutate(undefined, { onSuccess: back, onSettled: () => setSure(false) })
-            }
-          >
-            Удалить
-          </Button>
-        </div>
-      </Sheet>
+      <TitleSheet title={title} onTitle={setTitle} onSave={(next) => rename.mutate(next)} />
+      <DeleteSheet
+        open={sure}
+        onClose={() => setSure(false)}
+        onDelete={() =>
+          remove.mutate(undefined, { onSuccess: back, onSettled: () => setSure(false) })
+        }
+      />
     </article>
   );
 }

@@ -2,8 +2,15 @@ package online.qubiteapp.app.ink.model
 
 import kotlin.math.hypot
 
-/** Попадания ластика и лассо. */
+/** Попадания ластика, лассо и касания. */
 object InkGeometry {
+    /** Касается ли отрезок ластика (a→b, радиус [r]) предмета. */
+    fun hit(item: InkItem, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean = when (item) {
+        is InkStroke -> hit(item, ax, ay, bx, by, r)
+        is Area -> item.bounds.contains(bx, by) && within(item.rings, bx, by)
+        is Foreign -> false
+    }
+
     /** Касается ли отрезок ластика (a→b, радиус [r]) штриха. */
     fun hit(stroke: InkStroke, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
         val reach = r + stroke.size / 2
@@ -22,7 +29,7 @@ object InkGeometry {
         val pieces = ArrayList<InkStroke>()
         var piece = ArrayList<Float>()
         fun close() {
-            if (piece.size >= InkStroke.STRIDE * 2) pieces += InkStroke(stroke.pen, stroke.color, stroke.size, piece.toFloatArray(), stroke.shape)
+            if (piece.size >= InkStroke.STRIDE * 2) pieces += stroke.drawn(piece.toFloatArray(), raw = null)
             piece = ArrayList()
         }
         for (i in 0 until dense.size / InkStroke.STRIDE) {
@@ -54,21 +61,26 @@ object InkGeometry {
         return out.toFloatArray()
     }
 
-    /** Штрихи, хотя бы наполовину попавшие внутрь петли [loop] (x, y, x, y…). */
-    fun inside(strokes: List<InkStroke>, loop: FloatArray): List<InkStroke> {
-        if (loop.size < 6) return emptyList()
-        var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
-        for (i in loop.indices step 2) { l = minOf(l, loop[i]); r = maxOf(r, loop[i]); t = minOf(t, loop[i + 1]); b = maxOf(b, loop[i + 1]) }
-        val area = Box(l, t, r, b)
-        return strokes.filter { s ->
-            if (!s.bounds.touches(area)) return@filter false
-            val dense = if (s.count < 8) densify(s, 10f) else s.points
-            val n = dense.size / InkStroke.STRIDE
-            var hits = 0
-            for (i in 0 until n) if (contains(loop, dense[i * InkStroke.STRIDE], dense[i * InkStroke.STRIDE + 1])) hits++
-            hits * 2 >= n
+    /** Предметы, хотя бы наполовину попавшие внутрь петли [loop] (x, y, x, y…). */
+    fun <T : InkItem> inside(items: List<T>, loop: FloatArray): List<T> {
+        val area = Box.of(loop).takeIf { loop.size >= 6 } ?: return emptyList()
+        return items.filter { item ->
+            if (!item.bounds.touches(area)) return@filter false
+            when (item) {
+                is InkStroke -> (if (item.count < 8) densify(item, 10f) else item.points).let { most(it, InkStroke.STRIDE, loop) }
+                is Area -> item.rings.isNotEmpty() && most(item.rings.maxBy { it.size }, 2, loop)
+                else -> false
+            }
         }
     }
+    private fun most(points: FloatArray, step: Int, loop: FloatArray): Boolean {
+        var hits = 0
+        for (i in points.indices step step) if (contains(loop, points[i], points[i + 1])) hits++
+        return hits * 2 * step >= points.size
+    }
+
+    /** Внутри контуров с дырками. */
+    fun within(rings: List<FloatArray>, x: Float, y: Float) = rings.count { it.size >= 6 && contains(it, x, y) } % 2 == 1
 
     fun contains(loop: FloatArray, x: Float, y: Float): Boolean {
         var inside = false

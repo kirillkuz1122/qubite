@@ -1,6 +1,18 @@
 /* INK-005: рисунки с планшета. Листы — светлая бумага в обеих темах, как на планшете. */
+.ink-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
 .ink-search {
+  flex: 1 1 240px;
   max-width: 460px;
+}
+.ink-state {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--q-mute);
 }
 .ink-search .q-field-label {
   position: absolute;
@@ -18,7 +30,14 @@
   list-style: none;
 }
 .ink-grid li {
+  position: relative;
   min-width: 0;
+}
+/* Кнопка «Ещё» — на обложке: лист под ней всегда светлый. */
+.ink-card-menu {
+  position: absolute;
+  top: 4px;
+  right: 4px;
 }
 .ink-card.q-btn {
   display: grid;

@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
-/** Лист изменился не из редактора (пришёл с другого устройства): [before] — общие штрихи до слияния. */
-class OutsideChange(val notebook: String, val page: String, val before: Set<UUID>, val strokes: List<InkStroke>)
+/** Лист изменился не из редактора (пришёл с другого устройства): [before] — общие предметы до слияния. */
+class OutsideChange(val notebook: String, val page: String, val before: Set<UUID>, val content: Content)
 
 /**
  * Рисунки на устройстве: папка на тетрадь, файл на лист. Правда — здесь, сервер получает копию.
@@ -63,15 +63,15 @@ class InkStore private constructor(private val root: File) {
     }
 
     /** null — файл листа есть, но не читается: такой лист нельзя показывать пустым и затирать. */
-    fun strokes(notebook: String, page: String): List<InkStroke>? {
+    fun content(notebook: String, page: String): Content? {
         val file = pageFile(notebook, page)
-        if (!file.exists()) return emptyList()
+        if (!file.exists()) return Content()
         return try { InkCodec.decode(file.readBytes()) }
         catch (error: IOException) { Log.e(TAG, "лист $page не читается", error); null }
     }
 
-    fun saveStrokes(notebook: String, page: String, strokes: List<InkStroke>) {
-        val bytes = InkCodec.encode(strokes)
+    fun save(notebook: String, page: String, content: Content) {
+        val bytes = InkCodec.encode(content)
         synchronized(lock) {
             if (notebook !in books.value) return
             write(pageFile(notebook, page), bytes)
@@ -79,28 +79,28 @@ class InkStore private constructor(private val root: File) {
         }
     }
 
-    /** Штрихи, общие с сервером после прошлого обмена. */
+    /** Предметы, общие с сервером после прошлого обмена. */
     fun shared(notebook: String, page: String): Set<UUID> = try {
         File(dir(notebook), "$page.ids").readLines().filter { it.isNotEmpty() }.mapTo(HashSet(), UUID::fromString)
     } catch (_: Exception) { emptySet() }
 
     /** Лист правки [edits] принят сервером как [revision]. */
-    fun sent(notebook: String, page: String, edits: Long, revision: Long, strokes: List<InkStroke>) = synchronized(lock) {
+    fun sent(notebook: String, page: String, edits: Long, revision: Long, content: Content) = synchronized(lock) {
         if (notebook !in books.value) return@synchronized
-        write(File(dir(notebook), "$page.ids"), strokes.joinToString("\n") { it.id.toString() }.toByteArray())
+        write(File(dir(notebook), "$page.ids"), ids(content))
         update(notebook, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page) it.copy(sent = edits, revision = revision) else it }) }
     }
 
     /** Пришёл лист с сервера: сливаем с тем, что нарисовано здесь. */
-    fun receive(notebook: String, info: PageInfo, server: List<InkStroke>) = synchronized(lock) {
+    fun receive(notebook: String, info: PageInfo, server: Content) = synchronized(lock) {
         val book = books.value[notebook] ?: return@synchronized
         val mine = book.pages.firstOrNull { it.id == info.id }
         val before = shared(notebook, info.id)
-        val local = (if (mine == null) emptyList() else strokes(notebook, info.id)) ?: emptyList()
+        val local = (if (mine == null) null else content(notebook, info.id)) ?: Content()
         val merged = if (mine?.waiting == true) InkMerge.merge(before, local, server) else server
-        val same = merged.size == server.size && merged.indices.all { merged[it].id == server[it].id }
+        val same = merged.layers == server.layers && merged.items.size == server.items.size && merged.items.indices.all { merged.items[it].id == server.items[it].id }
         write(pageFile(notebook, info.id), InkCodec.encode(merged))
-        write(File(dir(notebook), "${info.id}.ids"), server.joinToString("\n") { it.id.toString() }.toByteArray())
+        write(File(dir(notebook), "${info.id}.ids"), ids(server))
         val edits = (mine?.edits ?: 0) + 1
         val page = info.copy(edits = edits, sent = if (same) edits else edits - 1, read = if (same) edits else mine?.read ?: 0)
         update(notebook, touch = false) { b ->
@@ -108,6 +108,8 @@ class InkStore private constructor(private val root: File) {
         }
         outside.tryEmit(OutsideChange(notebook, info.id, before, merged))
     }
+
+    private fun ids(content: Content) = content.items.joinToString("\n") { it.id.toString() }.toByteArray()
 
     fun pdf(notebook: String) = File(dir(notebook), "source.pdf")
     fun cover(notebook: String) = File(dir(notebook), "cover.webp")
