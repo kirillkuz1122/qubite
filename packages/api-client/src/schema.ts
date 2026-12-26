@@ -607,6 +607,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/ink-link/{token}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Открыть тетрадь по ссылке. Вход в Qubite не нужен. */
+    post: operations['ink_shared'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/ink-link/{token}/comments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Комментарий гостя по ссылке. */
+    post: operations['ink_shared_comment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/ink-link/{token}/pages/{page}/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Картинка листа по ссылке. */
+    get: operations['ink_shared_preview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/maintenance/pass': {
     parameters: {
       query?: never;
@@ -2842,7 +2893,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Мои тетради и черновики; с `q` — поиск по названию и рукописному тексту. */
+    /** Мои тетради и те, что мне открыли; с `q` — поиск по названию и рукописному тексту. */
     get: operations['ink_list'];
     put?: never;
     /** Создать тетрадь. Повтор с тем же ID возвращает уже созданную. */
@@ -2870,6 +2921,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/ink/join': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Открыть тетрадь по ссылке у себя: она появится в «Рисовании» рядом со своими. */
+    post: operations['ink_join'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/listen': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Расшифровать кусок записи. */
+    post: operations['ink_listen'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/think': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Задача модели про лист: чтение почерка, проверка, подсказка, разбор. */
+    post: operations['ink_think'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/ink/{id}': {
     parameters: {
       query?: never;
@@ -2885,8 +2987,47 @@ export interface paths {
     delete: operations['ink_remove'];
     options?: never;
     head?: never;
-    /** Переименовать тетрадь: побеждает последнее название. */
-    patch: operations['ink_rename'];
+    /**
+     * Переименовать, переложить в папку, привязать, убрать в корзину или вернуть.
+     *     Побеждает последнее изменение.
+     */
+    patch: operations['ink_change'];
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/comments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Комментарии тетради, старые сверху. */
+    get: operations['ink_comments'];
+    put?: never;
+    /** Оставить комментарий у места на листе или ответить. */
+    post: operations['ink_comment_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/comments/{comment}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Удалить комментарий вместе с ответами: свой или, хозяину, любой. */
+    delete: operations['ink_comment_remove'];
+    options?: never;
+    head?: never;
+    /** Поправить свой комментарий или отметить решённым. */
+    patch: operations['ink_comment_change'];
     trace?: never;
   };
   '/api/v1/ink/{id}/cover': {
@@ -2906,6 +3047,95 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/ink/{id}/files/{name}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Скачать файл тетради. */
+    get: operations['ink_get_file'];
+    /** Прислать файл тетради. Второй раз тот же файл не пишется. */
+    put: operations['ink_put_file'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Сделать ссылку. */
+    post: operations['ink_link_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/links/{link}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Закрыть ссылку. Те, кто пришёл по ней, тетрадь больше не видят. */
+    delete: operations['ink_link_remove'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/live': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Живая тетрадь. Сервер шлёт `{"type":"people","count":2}`, когда кто-то вошёл или вышел,
+     *     и пересылает остальным JSON каждого, кому можно рисовать; сам его не читает.
+     */
+    get: operations['ink_live'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/members/{account}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Убрать человека (хозяин) или выйти самому. */
+    delete: operations['ink_member_remove'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/ink/{id}/pages/{page}': {
     parameters: {
       query?: never;
@@ -2918,11 +3148,12 @@ export interface paths {
     /** Сохранить страницу. */
     put: operations['ink_put_page'];
     post?: never;
-    /** Удалить страницу. Повтор безвреден. */
+    /** Удалить страницу: она уходит в корзину и ждёт там 30 дней. Повтор безвреден. */
     delete: operations['ink_remove_page'];
     options?: never;
     head?: never;
-    patch?: never;
+    /** Переставить лист, убрать в корзину или вернуть. */
+    patch: operations['ink_change_page'];
     trace?: never;
   };
   '/api/v1/ink/{id}/pages/{page}/preview': {
@@ -2942,6 +3173,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/ink/{id}/pages/{page}/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Прошлые состояния листа, свежие сверху. */
+    get: operations['ink_versions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/pages/{page}/versions/{revision}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Забрать прошлое состояние. */
+    get: operations['ink_version'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/pages/{page}/versions/{revision}/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Картинка прошлого состояния. Она никогда не меняется. */
+    get: operations['ink_version_preview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/ink/{id}/pdf': {
     parameters: {
       query?: never;
@@ -2953,6 +3235,23 @@ export interface paths {
     get: operations['ink_get_pdf'];
     /** Прислать исходный PDF тетради. Второй раз тот же файл не пишется. */
     put: operations['ink_put_pdf'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/{id}/people': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Кому открыта тетрадь: действующие ссылки и люди. */
+    get: operations['ink_people'];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -5228,6 +5527,11 @@ export interface components {
       /** @description `pending`, `suggested`, `confirmed`, `skipped`. */
       status: string;
     };
+    /**
+     * @description Что человеку можно в тетради. По возрастанию: каждый следующий умеет всё, что прежний.
+     * @enum {string}
+     */
+    InkAccess: 'view' | 'comment' | 'edit' | 'owner';
     InkAnswer: {
       answer: string;
       /**
@@ -5254,6 +5558,73 @@ export interface components {
       answer: string;
       question: string;
     };
+    /** @description Что поменять у тетради; чего нет — остаётся. */
+    InkChange: {
+      /** @description Папка; пусто — достать из папки. */
+      folder?: string | null;
+      subject?: string | null;
+      /**
+       * Format: uuid
+       * @description Дело, проект или событие; `null` — отвязать.
+       */
+      target_id?: string | null;
+      title?: string | null;
+      /** @description `true` — в корзину, `false` — вернуть. */
+      trashed?: boolean | null;
+    };
+    InkComment: {
+      author: string;
+      body: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      /** @description Мой: можно поправить и удалить. */
+      mine: boolean;
+      /** Format: uuid */
+      page_id: string;
+      /**
+       * Format: uuid
+       * @description Ответ на этот комментарий.
+       */
+      parent_id?: string | null;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      /**
+       * Format: float
+       * @description Место в единицах листа.
+       */
+      x: number;
+      /** Format: float */
+      y: number;
+    };
+    InkCommentChange: {
+      /** @description Поправить свой текст. */
+      body?: string | null;
+      /** @description `true` — решено, `false` — снова открыть. */
+      resolved?: boolean | null;
+    };
+    InkCommentNew: {
+      body: string;
+      /**
+       * Format: uuid
+       * @description ID даёт устройство: повтор не создаёт второй комментарий.
+       */
+      id: string;
+      /** @description Как подписать гостя по ссылке; у вошедшего — имя аккаунта. */
+      name?: string | null;
+      /** Format: uuid */
+      page_id: string;
+      /** Format: uuid */
+      parent_id?: string | null;
+      /** Format: float */
+      x: number;
+      /** Format: float */
+      y: number;
+    };
+    InkComments: {
+      items: components['schemas']['InkComment'][];
+    };
     InkCover: {
       /** Format: uuid */
       page_id: string;
@@ -5271,26 +5642,130 @@ export interface components {
       kind: string;
       title: string;
     };
+    InkHeard: {
+      /** Format: int64 */
+      cost_usd_micros: number;
+      text: string;
+    };
+    /** @description Найденное на листе. */
+    InkHit: {
+      /** @description Место в единицах листа: x, y, ширина, высота. */
+      at: number[];
+      /** Format: uuid */
+      page_id: string;
+      /** @description Строка, где нашлось. */
+      text: string;
+    };
     /** @description Тетрадь в списке. */
     InkItem: {
+      /** @description `owner` — своя; иначе её открыли по ссылке: `view`, `comment` или `edit`. */
+      access: string;
       cover?: components['schemas']['InkCover'] | null;
+      /** @description Папка; пусто — без папки. */
+      folder: string;
+      /** @description Где нашлось: лист и места строк на нём. Только у поиска. */
+      hits: components['schemas']['InkHit'][];
       /** Format: uuid */
       id: string;
       /** @description `pages` — тетрадь, `canvas` — черновик без краёв. */
       kind: string;
+      /**
+       * Format: int64
+       * @description Сколько ещё людей открыли её у себя.
+       */
+      members: number;
       /** Format: int64 */
       pages: number;
       /** Format: int64 */
       revision: number;
+      subject: string;
+      /**
+       * Format: uuid
+       * @description Дело, проект или событие, к которому относится тетрадь.
+       */
+      target_id?: string | null;
       title: string;
       /** Format: date-time */
+      trashed_at?: string | null;
+      /** Format: date-time */
       updated_at: string;
+    };
+    InkJoin: {
+      password?: string | null;
+      token: string;
+    };
+    InkJoined: {
+      access: string;
+      /** Format: uuid */
+      id: string;
+    };
+    /** @description Прочитанная строка рукописи. */
+    InkLine: {
+      /** @description x, y, ширина, высота в единицах листа. */
+      b: number[];
+      t: string;
+    };
+    /** @description Новая ссылка. `token` больше нигде не показывается. */
+    InkLinkMade: {
+      /** Format: uuid */
+      id: string;
+      /** @description Адрес на сайте — `/r/{token}`. */
+      token: string;
+    };
+    InkLinkNew: {
+      /** @description `view`, `comment` или `edit`. */
+      access: components['schemas']['InkAccess'];
+      /**
+       * Format: int32
+       * @description Сколько дней работает, 1–365; нет — пока не закроют.
+       */
+      days?: number | null;
+      /** @description От 4 знаков; нет — без пароля. */
+      password?: string | null;
+    };
+    InkLinkView: {
+      access: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      expires_at?: string | null;
+      has_password: boolean;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int64
+       * @description Сколько раз открывали.
+       */
+      opened: number;
     };
     InkList: {
       items: components['schemas']['InkItem'][];
     };
+    /** @description Кусок записи урока. */
+    InkListen: {
+      /** @description Звук, standard base64: до двух минут, до 1,2 МБ. */
+      audio: string;
+      /** Format: int64 */
+      duration_ms: number;
+      /** @description `audio/mp4`, `audio/webm`, `audio/ogg`, `audio/wav`… */
+      mime: string;
+      /** Format: uuid */
+      request_id: string;
+    };
+    InkMember: {
+      access: string;
+      /** Format: uuid */
+      account_id: string;
+      /** Format: date-time */
+      joined_at: string;
+      name: string;
+    };
     /** @description Тетрадь со списком страниц (без штрихов). */
     InkNotebook: {
+      access: components['schemas']['InkAccess'];
+      /** @description Имена файлов тетради: картинки, звук, шаблоны. */
+      files: string[];
+      folder: string;
       /** Format: uuid */
       id: string;
       kind: string;
@@ -5299,9 +5774,21 @@ export interface components {
       pdf: boolean;
       /** Format: int64 */
       revision: number;
+      subject: string;
+      /** Format: uuid */
+      target_id?: string | null;
       title: string;
+      /** @description Листы в корзине: их можно вернуть 30 дней. */
+      trash: components['schemas']['InkPageInfo'][];
+      /** Format: date-time */
+      trashed_at?: string | null;
       /** Format: date-time */
       updated_at: string;
+    };
+    InkOpen: {
+      /** @description Пропуск из прошлого ответа: пароль второй раз не нужен. */
+      pass?: string | null;
+      password?: string | null;
     };
     /** @description Страница со штрихами — для другого устройства. */
     InkPage: {
@@ -5320,6 +5807,16 @@ export interface components {
       revision: number;
       /** Format: float */
       width: number;
+    };
+    /** @description Место листа или корзина — без самих штрихов. */
+    InkPageChange: {
+      /**
+       * Format: double
+       * @description Порядок листов: меньше — раньше.
+       */
+      position?: number | null;
+      /** @description `true` — в корзину, `false` — вернуть. */
+      trashed?: boolean | null;
     };
     InkPageInfo: {
       /** @description Картинка страницы уже пришла с планшета. */
@@ -5354,6 +5851,8 @@ export interface components {
       data: string;
       /** Format: float */
       height: number;
+      /** @description Прочитанные строки с местами; нет — прежние остаются. */
+      lines?: components['schemas']['InkLine'][] | null;
       /** @description `blank`, `lines`, `grid` или `dots`. */
       paper: string;
       /** Format: int32 */
@@ -5367,8 +5866,81 @@ export interface components {
       /** Format: float */
       width: number;
     };
-    InkRename: {
+    InkPeople: {
+      links: components['schemas']['InkLinkView'][];
+      members: components['schemas']['InkMember'][];
+    };
+    /** @description Тетрадь, открытая по ссылке. */
+    InkShared: {
+      access: string;
+      comments: components['schemas']['InkComment'][];
+      /** @description `pages` или `canvas`. */
+      kind: string;
+      pages: components['schemas']['InkPageInfo'][];
+      /** @description Приложить к адресам картинок и комментариям (`?pass=`); пусто — ссылка без пароля. */
+      pass: string;
       title: string;
+    };
+    /**
+     * @description Что сделать. Имя — часть протокола с устройством.
+     * @enum {string}
+     */
+    InkTask:
+      | 'read'
+      | 'lines'
+      | 'markdown'
+      | 'formula'
+      | 'calc'
+      | 'check'
+      | 'hint'
+      | 'compare'
+      | 'diagram'
+      | 'sheet'
+      | 'workbook'
+      | 'summary'
+      | 'notes';
+    InkThink: {
+      /** @description Последняя картинка — образцы почерка (прописи). */
+      hand?: boolean;
+      /** @description PNG, JPEG или WebP, standard base64, до четырёх по 4 МБ. */
+      images?: string[];
+      /**
+       * Format: uuid
+       * @description ID действия: повтор с тем же ID не выполняется второй раз.
+       */
+      request_id: string;
+      task: components['schemas']['InkTask'];
+      /** @description Черновые варианты чтения, вопрос, расшифровка — что нужно задаче. */
+      text?: string;
+    };
+    InkThought: {
+      /** Format: int64 */
+      cost_usd_micros: number;
+      /** @description Разобранный JSON; `null` — задача текстовая или ответ не разобран. */
+      data?: Record<string, never> | null;
+      /** @description Ответ словами; у задач с JSON — как пришло. */
+      text: string;
+    };
+    /** @description Прошлое состояние листа. */
+    InkVersion: {
+      has_preview: boolean;
+      /** Format: int64 */
+      revision: number;
+      /**
+       * Format: date-time
+       * @description Когда лист был таким.
+       */
+      saved_at: string;
+    };
+    /** @description Содержимое прошлого состояния. */
+    InkVersionData: {
+      /** @description Штрихи: сжатый блок QINK, standard base64. */
+      data: string;
+      /** Format: int64 */
+      revision: number;
+    };
+    InkVersions: {
+      items: components['schemas']['InkVersion'][];
     };
     InvitationCreated: {
       /** @description Код приглашения. Показывается **один раз**. */
@@ -8511,6 +9083,168 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Health'];
+        };
+      };
+    };
+  };
+  ink_shared: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkOpen'];
+      };
+    };
+    responses: {
+      /** @description Тетрадь */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkShared'];
+        };
+      };
+      /** @description password_needed: нужен пароль или он не подошёл */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли или вышел срок */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Слишком много попыток */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_shared_comment: {
+    parameters: {
+      query?: {
+        /** @description Пропуск ссылки с паролем. */
+        pass?: string | null;
+      };
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkCommentNew'];
+      };
+    };
+    responses: {
+      /** @description Сохранён */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет имени или текста */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description По этой ссылке комментировать нельзя */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_shared_preview: {
+    parameters: {
+      query?: {
+        /** @description Пропуск ссылки с паролем. */
+        pass?: string | null;
+      };
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+        /** @description ID страницы */
+        page: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description WebP, PNG или JPEG */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/webp': number[];
+        };
+      };
+      /** @description Не изменилась */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нужен пропуск */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли или картинки нет */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
         };
       };
     };
@@ -14855,8 +15589,10 @@ export interface operations {
   ink_list: {
     parameters: {
       query?: {
-        /** @description Слова из названия или рукописного текста; пусто — все, свежие сверху. */
+        /** @description Слова из названия или рукописного текста, формула или значок; пусто — все, свежие сверху. */
         q?: string | null;
+        /** @description Только корзина. */
+        trash?: boolean;
       };
       header?: never;
       path?: never;
@@ -14986,6 +15722,150 @@ export interface operations {
       };
     };
   };
+  ink_join: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkJoin'];
+      };
+    };
+    responses: {
+      /** @description Тетрадь теперь и ваша */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkJoined'];
+        };
+      };
+      /** @description Нужен пароль или нет Рисования */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли или вышел срок */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_listen: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkListen'];
+      };
+    };
+    responses: {
+      /** @description Что сказали */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkHeard'];
+        };
+      };
+      /** @description Пустая или слишком длинная запись */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет доступа к Рисованию или AI */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Бюджет AI исчерпан, повтор или нет модели */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_think: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkThink'];
+      };
+    };
+    responses: {
+      /** @description Ответ */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkThought'];
+        };
+      };
+      /** @description Нет картинки или слишком длинный текст */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет доступа к Рисованию или AI */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Бюджет AI исчерпан, повтор или нет модели */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
   ink_get: {
     parameters: {
       query?: never;
@@ -15048,7 +15928,7 @@ export interface operations {
       };
     };
   };
-  ink_rename: {
+  ink_change: {
     parameters: {
       query?: never;
       header?: never;
@@ -15060,7 +15940,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['InkRename'];
+        'application/json': components['schemas']['InkChange'];
       };
     };
     responses: {
@@ -15073,7 +15953,7 @@ export interface operations {
           'application/json': components['schemas']['InkNotebook'];
         };
       };
-      /** @description Неверное название */
+      /** @description Неверное название или папка */
       400: {
         headers: {
           [name: string]: unknown;
@@ -15083,6 +15963,158 @@ export interface operations {
         };
       };
       /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_comments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Все */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkComments'];
+        };
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_comment_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkCommentNew'];
+      };
+    };
+    responses: {
+      /** @description Сохранён */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Пустой или слишком длинный */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Тетрадь дали только смотреть */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой тетради или листа */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_comment_remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description ID комментария */
+        comment: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Удалён */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_comment_change: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description ID комментария */
+        comment: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkCommentChange'];
+      };
+    };
+    responses: {
+      /** @description Готово */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет такого комментария или он чужой */
       404: {
         headers: {
           [name: string]: unknown;
@@ -15122,6 +16154,233 @@ export interface operations {
         content?: never;
       };
       /** @description Картинок ещё нет или тетрадь чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_get_file: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description Имя файла */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Содержимое */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': number[];
+        };
+      };
+      /** @description Файла нет или тетрадь чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_put_file: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description `<uuid>.jpg`, png, webp, pdf, m4a или json */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/octet-stream': number[];
+      };
+    };
+    responses: {
+      /** @description Сохранён */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Неверное имя или содержимое */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_link_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkLinkNew'];
+      };
+    };
+    responses: {
+      /** @description Адрес — только сейчас */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkLinkMade'];
+        };
+      };
+      /** @description Неверный пароль, срок или ссылок уже 20 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_link_remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description ID ссылки */
+        link: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Закрыта */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_live: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Соединение открыто */
+      101: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Чужой сайт */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_member_remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description Кого убрать */
+        account: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Готово */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет такой тетради или чужая */
       404: {
         headers: {
           [name: string]: unknown;
@@ -15254,6 +16513,51 @@ export interface operations {
       };
     };
   };
+  ink_change_page: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description ID страницы */
+        page: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkPageChange'];
+      };
+    };
+    responses: {
+      /** @description Готово */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Неверное место */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой страницы или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
   ink_preview: {
     parameters: {
       query?: never;
@@ -15285,6 +16589,112 @@ export interface operations {
         content?: never;
       };
       /** @description Картинки ещё нет или страница чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_versions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description ID страницы */
+        page: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description До 60 */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkVersions'];
+        };
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_version: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description ID страницы */
+        page: string;
+        /** @description Номер состояния */
+        revision: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Штрихи */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkVersionData'];
+        };
+      };
+      /** @description Нет такого состояния */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_version_preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+        /** @description ID страницы */
+        page: string;
+        /** @description Номер состояния */
+        revision: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description WebP, PNG или JPEG */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/webp': number[];
+        };
+      };
+      /** @description Картинки нет */
       404: {
         headers: {
           [name: string]: unknown;
@@ -15357,6 +16767,38 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой тетради или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_people: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID тетради */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ссылки и люди */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkPeople'];
         };
       };
       /** @description Нет такой тетради или чужая */
