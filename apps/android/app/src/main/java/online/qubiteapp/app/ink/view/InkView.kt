@@ -253,7 +253,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     internal fun publish(changed: List<Box>?) {
         version++
         val hand = lift?.takeIf { it.picture != null }?.items.orEmpty() + listOfNotNull(typing?.item)
-        tiles?.show(Scenery(version, doc.pages.map { Placed(PageShot(it.info, it.content ?: EMPTY, it.picture, dark), it.left, it.top) }, desk, !doc.canvas,
+        tiles?.show(Scenery(version, doc.pages.map { Placed(PageShot(it.info, it.content ?: EMPTY, it.picture, dark, pdf), it.left, it.top) }, desk, !doc.canvas,
             if (hand.isEmpty() && hidden.isEmpty()) emptySet() else hand.mapTo(HashSet(hidden)) { it.id }), changed)
         postInvalidateOnAnimation()
     }

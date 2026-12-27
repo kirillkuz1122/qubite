@@ -37,8 +37,11 @@ import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.box
 
-/** Лист в один момент времени: можно рисовать из любого потока, пока на экране уже правят дальше. */
-class PageShot(val info: PageInfo, val content: Content, val picture: Bitmap?, val dark: Boolean)
+/**
+ * Лист в один момент времени: можно рисовать из любого потока, пока на экране уже правят дальше. [picture] — страница PDF
+ * картинкой, [pdf] — сам PDF: из него берётся резкий кусок, когда картинки мало.
+ */
+class PageShot(val info: PageInfo, val content: Content, val picture: Bitmap?, val dark: Boolean, val pdf: PdfPages? = null)
 
 /**
  * Рисует лист: бумагу, страницу PDF, разлиновку и всё, что на нём, — одинаково для плиток экрана, картинки сайта и PDF.
@@ -64,7 +67,7 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         fill.color = paper(style, dark)
         if (edges) { canvas.clipRect(0f, 0f, info.width, info.height); canvas.drawRect(0f, 0f, info.width, info.height, fill) }
         else canvas.drawRect(area.left, area.top, area.right, area.bottom, fill)
-        if (picture != null) canvas.drawBitmap(picture, null, RectF(0f, 0f, info.width, info.height), photo)
+        if (picture != null) print(canvas, shot, picture, scale, area)
         else rules(canvas, info.paper, style, if (edges) Box(maxOf(0f, area.left), maxOf(0f, area.top), minOf(info.width, area.right), minOf(info.height, area.bottom)) else area, scale, dark, info.height, edges)
         if (style.template.isNotEmpty()) template(canvas, style.template, info, dark, scale)
         for ((layer, items) in shot.content.order) {
@@ -75,6 +78,15 @@ class PagePainter(private val files: (String) -> File? = { null }) {
             if (veil >= 0) canvas.restoreToCount(veil)
         }
         canvas.restore()
+    }
+
+    /** Страница PDF: издалека — готовой картинкой, вблизи — заново и только видимый кусок. */
+    private fun print(canvas: Canvas, shot: PageShot, picture: Bitmap, scale: Float, area: Box) {
+        val info = shot.info; val seen = Box(maxOf(0f, area.left), maxOf(0f, area.top), minOf(info.width, area.right), minOf(info.height, area.bottom))
+        val sharp = if (info.width * scale > picture.width * 1.15f) info.pdfPage?.let { shot.pdf?.region(it, seen, info.width, scale) } else null
+        if (sharp == null) { canvas.drawBitmap(picture, null, RectF(0f, 0f, info.width, info.height), photo); return }
+        canvas.drawBitmap(sharp, null, RectF(seen.left, seen.top, seen.left + sharp.width / scale, seen.top + sharp.height / scale), photo)
+        sharp.recycle()
     }
 
     /** Один предмет; холст уже в единицах листа, [scale] — сколько в них пикселей. */
