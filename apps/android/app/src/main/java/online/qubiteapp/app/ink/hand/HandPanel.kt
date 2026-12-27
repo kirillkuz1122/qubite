@@ -1,0 +1,177 @@
+package online.qubiteapp.app.ink.hand
+
+import android.content.Context
+import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.screen.EditorActivity
+import online.qubiteapp.app.ink.sync.Handwriting
+import online.qubiteapp.app.ink.sync.Think
+import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.DotIcons
+import online.qubiteapp.app.ui.IconButton
+import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.QButton
+import online.qubiteapp.app.ui.QText
+
+/**
+ * Письмо от руки в поле. Сразу — вариант планшета, через пару секунд — точное чтение модели по образцам почерка.
+ * Написал фразу, помолчал и начал снова слева — прошлая фраза остаётся в поле (и дочитывается), место освобождается.
+ */
+class HandWriting(private val context: Context, private val scope: CoroutineScope, private val out: (String) -> Unit) {
+    private class Phrase { var text = ""; var strokes: List<InkStroke> = emptyList(); var job: Job? = null; var reading = false }
+    private val phrases = ArrayList<Phrase>().apply { add(Phrase()) }
+    private val now get() = phrases.last()
+    /** Другие прочтения последней фразы. */
+    var variants by mutableStateOf<List<String>>(emptyList()); private set
+    /** Модель перечитывает. */
+    var reading by mutableStateOf(false); private set
+    var problem by mutableStateOf<String?>(null); private set
+    private var reader: Handwriting? = null
+    private var lastPen = 0L
+
+    val text get() = phrases.map { it.text }.filter { it.isNotEmpty() }.joinToString(" ")
+    private fun tell() { reading = phrases.any { it.reading }; out(text) }
+
+    /** Перо коснулось в [at] долях ширины. true — началась новая фраза, место надо очистить. */
+    fun touched(at: Float): Boolean {
+        val time = System.currentTimeMillis()
+        val fresh = now.strokes.isNotEmpty() && time - lastPen > PAUSE_MS && at < .35f
+        lastPen = time
+        if (fresh) { phrases += Phrase(); variants = emptyList() }
+        return fresh
+    }
+
+    fun changed(next: List<InkStroke>) {
+        lastPen = System.currentTimeMillis()
+        val phrase = now
+        // Место очистили под новую фразу — это не правка.
+        if (next.isEmpty() && phrase.strokes.isEmpty()) return
+        phrase.strokes = next; phrase.job?.cancel(); phrase.reading = false
+        if (next.isEmpty()) { phrase.text = ""; variants = emptyList(); tell(); return }
+        phrase.job = scope.launch {
+            delay(260)
+            val before = phrases.takeWhile { it !== phrase }.joinToString(" ") { it.text }
+            val quick = try { guess(next, before) } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.i("QubiteHand", "планшет не прочитал", error); emptyList() }
+            if (quick.isNotEmpty()) { phrase.text = quick.first(); if (phrase === now) variants = quick.drop(1).take(4); tell() }
+            delay(500)
+            phrase.reading = true; tell()
+            try {
+                val picture = withContext(Dispatchers.Default) { MyHand.picture(next) } ?: return@launch
+                val hints = (if (quick.isEmpty()) "" else "Варианты планшета: " + quick.joinToString(" | ")) + (if (before.isEmpty()) "" else "\nДо этого написано: ${before.takeLast(200)}")
+                val exact = Think.ask(context, "read", listOf(picture), hints.trim()).text.trim()
+                if (exact.isNotEmpty()) {
+                    if (phrase === now) variants = (listOf(phrase.text) + variants).filter { it.isNotEmpty() && it != exact }.distinct().take(4)
+                    phrase.text = exact
+                }
+                problem = null
+            } catch (error: CancellationException) { throw error }
+            catch (error: IOException) { if (quick.isEmpty()) problem = "Нет связи: точно прочитать не получилось" }
+            finally { phrase.reading = false; tell() }
+        }
+    }
+
+    private suspend fun guess(next: List<InkStroke>, before: String): List<String> {
+        val ready = reader ?: withContext(Dispatchers.IO) { Handwriting.open() }.also { reader = it }
+        val lines = ready.lines(next, before)
+        if (lines.isEmpty()) return emptyList()
+        // Варианты предлагаем для последней строки: она и правится.
+        val head = lines.dropLast(1).mapNotNull { it.variants.firstOrNull() }
+        return lines.last().variants.map { (head + it).joinToString(" ") }
+    }
+
+    /** Человек выбрал другой вариант: запомнить, что он пишет это именно так. */
+    fun choose(variant: String) {
+        val phrase = now
+        phrase.job?.cancel(); phrase.reading = false
+        variants = (variants - variant + phrase.text).filter { it.isNotEmpty() }.distinct()
+        phrase.text = variant
+        val mine = phrase.strokes
+        scope.launch(Dispatchers.IO) { MyHand.learn(context, mine, variant) }
+        tell()
+    }
+
+    /** Перед отправкой: дать модели дочитать, но недолго. */
+    suspend fun settle() { for (i in 0 until 25) { if (!reading) break; delay(100) } }
+    /** Начать с чистого места. */
+    fun reset() { phrases.forEach { it.job?.cancel() }; phrases.clear(); phrases += Phrase(); variants = emptyList(); reading = false }
+    fun close() { reset(); reader?.close(); reader = null }
+
+    private companion object { const val PAUSE_MS = 1_300L }
+}
+
+/** Панель вместо клавиатуры: сверху варианты, под ними место для письма. */
+@Composable
+fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, cleared: Int = 0) {
+    val c = LocalColors.current
+    val context = LocalContext.current
+    var pad by remember { mutableStateOf<HandPad?>(null) }
+    val known = remember { MyHand.known(context) }
+    DisposableEffect(writing) { onDispose { writing.close() } }
+    LaunchedEffect(cleared) { pad?.clear() }
+    Column(modifier.fillMaxWidth().background(c.panel).padding(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(DotIcons.Close, "Закрыть письмо от руки", onClose)
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (writing.reading) QText("читаю…", QText.small, c.orangeInk)
+                for (one in writing.variants) Box(
+                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(c.panel2).clickable(role = Role.Button) { writing.choose(one) }.padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { QText(one, QText.ui, c.ink, maxLines = 1) }
+                if (writing.variants.isEmpty() && !writing.reading) {
+                    writing.problem?.let { QText(it, QText.small, c.redInk) }
+                    if (known < 20) QButton("Научить моему почерку", { EditorActivity.open(context, MyHand.openBook(context)) }, kind = ButtonKind.Quiet)
+                    else QText("Пишите. Зачеркнули — стёрлось.", QText.small, c.dim)
+                }
+            }
+            IconButton(DotIcons.Undo, "Убрать последний штрих", { pad?.undo() })
+            IconButton(DotIcons.Trash, "Стереть написанное", { pad?.clear() })
+            IconButton(DotIcons.Keyboard, "Клавиатура", onKeyboard)
+            QButton("Отправить", onSend, kind = ButtonKind.Fill)
+        }
+        AndroidView(
+            { ctx -> HandPad(ctx, { c.ink.toArgb() }, { c.line2.toArgb() }).also { view ->
+                view.onTouch = { at -> if (writing.touched(at)) view.clear() }
+                view.onChange = writing::changed
+                pad = view
+            } },
+            Modifier.fillMaxWidth().height(190.dp).padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(c.bg2),
+        )
+    }
+}

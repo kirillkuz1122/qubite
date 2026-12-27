@@ -16,11 +16,18 @@ export interface QubiteAndroid {
   /* С версии 0.2 раздел «Рисование» — страница сайта, а планшет даёт ей свои тетради (D-1163). */
   /** Тетради на устройстве: {@link InkShelf} строкой JSON. */
   inkList?(): string;
+  /** Открыть лист на месте: x, y, ширина и высота в единицах листа. */
+  openInkAt?(id: string, page: string, x: number, y: number, w: number, h: number): void;
   /** Новая тетрадь (`pages`) или черновик (`canvas`) на этой бумаге — и сразу открыть. */
   createInk?(kind: string, paper: string): void;
   /** Выбрать PDF и сделать из него тетрадь. */
   importInk?(): void;
   renameInk?(id: string, title: string): void;
+  /** Открыть под сайтом место для письма от руки; ответ — событие `qubite:hand` (hand.ts). */
+  writeByHand?(): void;
+  closeHand?(): void;
+  /** Прописи «Мой почерк». */
+  openCopybook?(): void;
   deleteInk?(id: string): void;
 }
 

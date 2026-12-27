@@ -23,7 +23,10 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Area
+import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkSettings
@@ -31,11 +34,15 @@ import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.PenKind
+import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.screen.EditorActivity
+import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.Typing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -221,6 +228,61 @@ class InkViewTest {
         File(app.getExternalFilesDir("shots"), "speed.txt").writeText(report + "\n")
         // На эмуляторе без видеокарты её работу делают те же ядра, поэтому строго судим только середину.
         assertTrue(report, sorted[sorted.size / 2] < 12_000)
+    }
+
+    /** Напечатал, поправил, стёр: на листе всегда последнее, и каждый раз один шаг отмены. */
+    @Test fun typedTextLivesOnTheSheet() = open(emptyList()) {
+        settings.tool = Tool.Text
+        var typing: Typing? = null
+        on { it.view.onText = { t -> typing = t } }
+        pen(listOf(width * .3f to height * .4f, width * .3f to height * .4f))
+        val first = checkNotNull(typing)
+        on { it.view.typed(first, "# Закон Ома\n**U = I·R**, обычный текст, который не помещается в одну строку и переносится", 24f, 0, false) }
+        val text = items.single() as TextBox
+        assertTrue("перенёсся: ${text.frame}", text.frame.height > 24f * 3 && text.frame.width <= 521f)
+        shot("t7-tekst")
+        pen(listOf(width * .32f to height * .41f, width * .32f to height * .41f))
+        val second = checkNotNull(typing)
+        assertEquals("правят тот же текст", text.id, second.item?.id)
+        on { it.view.typed(second, "Коротко", 24f, 0, true) }
+        assertEquals("Коротко", (items.single() as TextBox).text)
+        // Закрыли второй раз — ничего не меняется.
+        on { it.view.typed(second, "поздно", 24f, 0, true) }
+        assertEquals("Коротко", (items.single() as TextBox).text)
+        on { it.doc.undo() }
+        assertEquals(text.text, (items.single() as TextBox).text)
+    }
+
+    /** Проверка ложится отдельным слоем, повторная — заменяет прошлую. */
+    @Test fun checkMarksComeOnTheirOwnLayer() = open(listOf(stroke(List(40) { (120f + it * 5) to 200f }), stroke(List(40) { (120f + it * 5) to 280f }))) {
+        val page = on { it.doc.pages[0] }
+        val marks = listOf(InkView.Mark(Box(120f, 180f, 320f, 220f), true, ""), InkView.Mark(Box(120f, 260f, 320f, 300f), false, "2·9,8·12 = 235,2, а не 245,2"))
+        on { it.view.mark(page, marks) }
+        shot("t8-proverka")
+        assertEquals(listOf("Слой 1", "Проверка"), on { page.content!!.layers.map { it.name } })
+        assertEquals(2 + 1 + 2, items.size)
+        on { it.view.mark(page, marks.take(1)) }
+        assertEquals(2 + 1, items.size)
+        assertEquals(2, on { page.content!!.layers.size })
+        assertTrue("пометки не мешают писать", on { page.layer } == 0)
+    }
+
+    /** Прописи: написанное в клетке становится буквой, лист образцов для чтения собирается. */
+    @Test fun copybookTeachesTheHand() {
+        val id = MyHand.openBook(app); val store = InkStore.of(app)
+        try {
+            assertEquals("второй раз — та же тетрадь", id, MyHand.openBook(app))
+            assertEquals(0, MyHand.known(app)); assertNull(MyHand.sheet(app))
+            val page = store[id]!!.pages[0]; val content = store.content(id, page.id)!!
+            assertEquals("hand:0", content.style.template)
+            val cells = Copybook.cells(0).filter { it.text == "д" }
+            val letters = cells.map { cell -> stroke(circle(cell.box.cx, cell.box.cy, 18f, .95f, 30)) }
+            store.save(id, page.id, content.with(letters))
+            assertEquals(cells.size, MyHand.glyphs(app).getValue("д").size)
+            assertTrue("на строке", MyHand.glyphs(app).getValue("д").all { g -> g.strokes.box()!!.bottom < 10f && abs(g.strokes.box()!!.left) < 1f })
+            assertTrue((MyHand.sheet(app)?.size ?: 0) > 1_000)
+            ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, id)).use { scenario -> Desk(scenario).run { pause(1_500); shot("t9-propisi") } }
+        } finally { store.forget(id) }
     }
 
     /** Унёс на другой лист — предмет теперь там, и это один шаг отмены. */

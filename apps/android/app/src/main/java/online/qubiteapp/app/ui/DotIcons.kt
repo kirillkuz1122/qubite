@@ -38,5 +38,10 @@ object DotIcons {
     /** Дрожащая линия сверху, ровная снизу. */
     val Steady = floatArrayOf(2.5f, 6.5f, 1f, 5f, 4f, 1f, 7.5f, 7.4f, 1f, 10f, 3.8f, 1f, 12.5f, 7f, 1f, 15f, 4.4f, 1f, 17.5f, 6.4f, 1f, 2.5f, 14.8f, 1.4f, 6f, 13f, 1.4f, 10f, 12.4f, 1.4f, 14f, 13f, 1.4f, 17.5f, 14.8f, 1.4f)
     val Group = floatArrayOf(3f, 3f, 1.3f, 7f, 3f, 1f, 13f, 3f, 1f, 17f, 3f, 1.3f, 3f, 7f, 1f, 17f, 7f, 1f, 3f, 13f, 1f, 17f, 13f, 1f, 3f, 17f, 1.3f, 7f, 17f, 1f, 13f, 17f, 1f, 17f, 17f, 1.3f, 7.6f, 8f, 1.9f, 12.4f, 12f, 1.9f)
+    val Keyboard = floatArrayOf(3f, 6f, 1.3f, 6.5f, 6f, 1.3f, 10f, 6f, 1.3f, 13.5f, 6f, 1.3f, 17f, 6f, 1.3f, 3f, 10f, 1.3f, 6.5f, 10f, 1.3f, 10f, 10f, 1.3f, 13.5f, 10f, 1.3f, 17f, 10f, 1.3f, 6.5f, 14f, 1.3f, 10f, 14f, 1.3f, 13.5f, 14f, 1.3f)
+    val Minus = floatArrayOf(4f, 10f, 1.5f, 8f, 10f, 1.5f, 12f, 10f, 1.5f, 16f, 10f, 1.5f)
+    val Center = floatArrayOf(3f, 5f, 1.3f, 6.5f, 5f, 1.3f, 10f, 5f, 1.3f, 13.5f, 5f, 1.3f, 17f, 5f, 1.3f, 6.5f, 10f, 1.3f, 10f, 10f, 1.3f, 13.5f, 10f, 1.3f, 3f, 15f, 1.3f, 6.5f, 15f, 1.3f, 10f, 15f, 1.3f, 13.5f, 15f, 1.3f, 17f, 15f, 1.3f)
+    /** Буква «Т». */
+    val Text = floatArrayOf(4f, 4f, 1.5f, 7f, 4f, 1.5f, 10f, 4f, 1.5f, 13f, 4f, 1.5f, 16f, 4f, 1.5f, 10f, 7.2f, 1.5f, 10f, 10.4f, 1.5f, 10f, 13.6f, 1.5f, 10f, 16.8f, 1.5f)
     val Paste = floatArrayOf(5f, 5f, 1.2f, 5f, 9f, 1.2f, 5f, 13f, 1.2f, 5f, 17f, 1.2f, 10f, 17f, 1.2f, 15f, 17f, 1.2f, 15f, 13f, 1.2f, 15f, 9f, 1.2f, 15f, 5f, 1.2f, 10f, 3.6f, 1.8f, 10f, 9f, 1.2f, 10f, 13f, 1.2f)
 }

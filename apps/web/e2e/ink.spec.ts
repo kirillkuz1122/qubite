@@ -278,3 +278,19 @@ test('в приложении раздел остаётся на месте: м�
     .click();
   await expect(page.getByText('Здесь будут ваши конспекты.')).toBeVisible();
 });
+
+test('поиск показывает строку, где нашлось, и ведёт к месту на листе', async ({ page }) => {
+  await mockDocs(page);
+  const items = await mockInk(page);
+  const id = items[0]!.id;
+  const sheet1 = '00000000-0000-4000-9000-000000000010';
+  items[0]!.hits = [{ page_id: sheet1, text: 'v = v₀ + a·t', at: [100, 400, 300, 60] }];
+  await page.goto('/ink');
+  await page.getByRole('searchbox').fill('колебания');
+  await page
+    .getByRole('list', { name: /^Найдено: Физика/ })
+    .getByRole('button', { name: 'v = v₀ + a·t' })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/ink/${id}#${sheet1}:100,400,300,60$`));
+  await expect(page.locator('.ink-spot')).toBeVisible();
+});

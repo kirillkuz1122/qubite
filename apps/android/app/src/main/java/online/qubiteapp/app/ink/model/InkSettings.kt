@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import online.qubiteapp.app.ink.engine.Steady
 
-enum class Tool { Write, Erase, Lasso, Fill }
+enum class Tool { Write, Erase, Lasso, Fill, Text }
 
 /** Как человек пишет: одно на все тетради, запоминается. */
 class InkSettings private constructor(context: Context) {
@@ -67,6 +67,8 @@ class InkSettings private constructor(context: Context) {
     var eraserSize by number("eraserSize", 24f)
     /** Какие щели в контуре заливка считает закрытыми, dp. */
     var fillGap by number("fillGap", 6f)
+    /** Кегль печатного текста, единицы листа. */
+    var textSize by number("textSize", TextBox.SIZE)
     private var paperKey by Saved("paper", prefs.getString("paper", null) ?: Paper.Grid.key) { k, v -> putString(k, v) }
     /** Бумага для новых листов. */
     var paper: Paper

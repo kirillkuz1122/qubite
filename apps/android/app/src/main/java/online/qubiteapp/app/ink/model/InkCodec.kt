@@ -30,6 +30,8 @@ object InkCodec {
 
     private const val STROKE = 1
     private const val AREA = 2
+    private const val TEXT = 3
+    private const val PICTURE = 4
 
     // Флаги предмета и штриха.
     private const val LOCKED = 1
@@ -42,9 +44,11 @@ object InkCodec {
         bytes.write(MAGIC); bytes.write(VERSION)
         // Сжатие быстрое: лист пишется на диск после каждой паузы пера.
         DataOutputStream(object : GZIPOutputStream(bytes, 8_192) { init { def.setLevel(Deflater.BEST_SPEED) } }.buffered()).use { out ->
+            val style = content.style
             val head = JSONObject().put("layers", JSONArray(content.layers.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("visible", it.visible).put("opacity", it.opacity.toDouble()).put("locked", it.locked)
-            })).toString().toByteArray()
+            })).put("style", JSONObject().put("step", style.step.toDouble()).put("margin", style.margin.toDouble()).put("tint", style.tint).put("template", style.template))
+                .toString().toByteArray()
             out.varint(head.size); out.write(head)
             out.varint(content.items.size)
             val box = ByteArrayOutputStream(); val one = DataOutputStream(box)
@@ -53,6 +57,7 @@ object InkCodec {
                 val type = when (item) {
                     is InkStroke -> { one.place(item); one.stroke(item); STROKE }
                     is Area -> { one.place(item); one.area(item); AREA }
+                    is Framed -> { one.place(item); one.write(item.toJson().put("frame", item.frame.toJson()).toString().toByteArray()); when (item) { is TextBox -> TEXT; is Picture -> PICTURE } }
                     is Foreign -> { one.write(item.bytes); item.type }
                 }
                 out.writeByte(type); out.varint(box.size()); box.writeTo(out)
@@ -69,10 +74,11 @@ object InkCodec {
         DataInputStream(GZIPInputStream(ByteArrayInputStream(bytes, 5, bytes.size - 5)).buffered()).use { input ->
             val limit = Limit()
             if (version == 1) return Content(List(input.count(MAX_ITEMS)) { input.first(limit) })
+            val head = json(input.block(input.count(MAX_BYTES)))
             val layers = try {
-                JSONObject(String(input.block(input.count(MAX_BYTES)))).getJSONArray("layers").objects()
-                    .map { Layer(it.getInt("id"), it.getString("name"), it.getBoolean("visible"), it.getDouble("opacity").toFloat(), it.getBoolean("locked")) }
+                head.getJSONArray("layers").objects().map { Layer(it.getInt("id"), it.getString("name"), it.getBoolean("visible"), it.getDouble("opacity").toFloat(), it.getBoolean("locked")) }
             } catch (error: JSONException) { throw IOException("заголовок страницы повреждён", error) }
+            val style = head.optJSONObject("style")?.let { PageStyle(it.optDouble("step", .0).toFloat(), it.optDouble("margin", .0).toFloat(), it.optInt("tint"), it.optString("template")) } ?: PageStyle.PLAIN
             val items = List(input.count(MAX_ITEMS)) {
                 val type = input.readUnsignedByte()
                 val body = input.block(input.count(MAX_BYTES))
@@ -81,10 +87,11 @@ object InkCodec {
                 when (type) {
                     STROKE -> one.stroke(id, place, limit)
                     AREA -> one.area(id, place, limit)
+                    TEXT, PICTURE -> framed(type, one.readBytes(), id, place)
                     else -> Foreign(type, body, id, place)
                 }
             }
-            return Content(items, layers.ifEmpty { Layer.START })
+            return Content(items, layers.ifEmpty { Layer.START }, style)
         }
     }
 
@@ -170,6 +177,13 @@ object InkCodec {
         }
         return Area(color, opacity, rings, id, place)
     }
+
+    private fun framed(type: Int, bytes: ByteArray, id: UUID, place: Place): Framed = try {
+        val o = json(bytes); val frame = Frame.of(o.getJSONArray("frame"))
+        when (type) { TEXT -> TextBox.of(o, frame, place, id); else -> Picture.of(o, frame, place, id) }
+    } catch (error: JSONException) { throw IOException("предмет повреждён", error) }
+
+    private fun json(bytes: ByteArray) = try { JSONObject(String(bytes)) } catch (error: JSONException) { throw IOException("страница повреждена", error) }
 
     // ------------------------------------------------------------ числа
 

@@ -11,8 +11,16 @@ data class Layer(val id: Int, val name: String, val visible: Boolean = true, val
     }
 }
 
+/**
+ * Вид бумаги сверх вида разлиновки: [step] — шаг клетки, строк или точек в единицах листа (0 — обычный), [margin] — поле слева
+ * (0 — нет), [tint] — цвет бумаги (0 — обычный), [template] — печатная основа: `hand:N` — прописи, иначе имя файла тетради.
+ */
+data class PageStyle(val step: Float = 0f, val margin: Float = 0f, val tint: Int = 0, val template: String = "") {
+    companion object { val PLAIN = PageStyle() }
+}
+
 /** Всё, что лежит на листе. [layers] — снизу вверх. Неизменяемо, как и предметы. */
-class Content(val items: List<InkItem> = emptyList(), val layers: List<Layer> = Layer.START) {
+class Content(val items: List<InkItem> = emptyList(), val layers: List<Layer> = Layer.START, val style: PageStyle = PageStyle.PLAIN) {
     /** Видимые слои снизу вверх, внутри слоя — в том порядке, в каком рисовать. */
     val order: List<Pair<Layer, List<InkItem>>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         val known = layers.mapTo(HashSet()) { it.id }
@@ -25,12 +33,13 @@ class Content(val items: List<InkItem> = emptyList(), val layers: List<Layer> = 
 
     /** Можно ли выделить, стереть, подвинуть. */
     fun free(item: InkItem) = !item.place.locked && layer(item).let { it.visible && !it.locked }
-    fun with(items: List<InkItem>) = Content(items, layers)
+    fun with(items: List<InkItem> = this.items, layers: List<Layer> = this.layers, style: PageStyle = this.style) = Content(items, layers, style)
 
-    /** Заливка — под линиями, маркер — под чернилами, как на бумаге. Остальное — в порядке появления. */
+    /** Картинки — как вклеенные в тетрадь, на них пишут; заливка — под линиями, маркер — под чернилами. Остальное — в порядке появления. */
     private fun rank(item: InkItem) = when {
-        item is Area -> 0
-        item is InkStroke && item.pen == PenKind.Highlighter -> 1
-        else -> 2
+        item is Picture -> 0
+        item is Area -> 1
+        item is InkStroke && item.pen == PenKind.Highlighter -> 2
+        else -> 3
     }
 }

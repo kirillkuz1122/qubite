@@ -14,6 +14,6 @@ object InkMerge {
         // Слои — как здесь; незнакомые, на которых что-то лежит, — сверху.
         val mine = local.layers.mapTo(HashSet()) { it.id }
         val used = items.mapTo(HashSet()) { it.place.layer }
-        return Content(items, local.layers + server.layers.filter { it.id !in mine && it.id in used })
+        return Content(items, local.layers + server.layers.filter { it.id !in mine && it.id in used }, local.style)
     }
 }

@@ -7,16 +7,22 @@ import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import kotlin.math.PI
 import kotlin.math.abs
+import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Area
+import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Foreign
+import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkMerge
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Layer
+import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.PenKind
+import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Turn
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -83,6 +89,46 @@ class InkModelTest {
         val kept = page.items[0] as Foreign
         assertEquals(200, kept.type); assertArrayEquals(body, kept.bytes); assertEquals(area.id, kept.id)
         assertTrue(page.items[1] is InkStroke)
+    }
+
+    @Test fun framedThingsAndPaperSurviveSaving() {
+        val style = PageStyle(step = 47.6f, margin = 120f, tint = 0xF7EFD9, template = "hand:2")
+        val items = listOf(TextBox("# Тема\n**важно** «кавычки»", 18f, 0, Frame(100f, 50f, 300f, 40f, .5f), center = true, place = Place(born = 7)),
+            Picture("0190a000-0000-7000-8000-000000000001.jpg", Frame(10f, 20f, 200f, 100f), Box(.1f, 0f, .9f, 1f)))
+        val back = InkCodec.decode(InkCodec.encode(Content(items, style = style)))
+        assertEquals(style, back.style)
+        val text = back.items[0] as TextBox; val picture = back.items[1] as Picture
+        assertEquals(listOf(items[0].id, items[1].id), back.items.map { it.id })
+        assertEquals("# Тема\n**важно** «кавычки»", text.text); assertTrue(text.center); assertEquals(7L, text.place.born)
+        assertEquals(.5f, text.frame.angle, .0001f); assertEquals(.9f, picture.crop.right, .0001f)
+        // Картинка — под чернилами, даже если вставлена позже.
+        assertEquals(listOf(picture, text), Content(listOf(text, picture)).order.single().second)
+    }
+
+    @Test fun framesTurnAroundTheirCenter() {
+        val frame = Frame(50f, 50f, 100f, 20f)
+        val up = frame.turned(Turn.around(50f, 50f, 1f, PI.toFloat() / 2))
+        assertEquals(listOf(40f, 0f, 60f, 100f), up.box.let { listOf(it.left, it.top, it.right, it.bottom) }.map { Math.round(it).toFloat() })
+        assertTrue(up.contains(50f, 5f) && !up.contains(5f, 50f))
+        val (u, v) = up.inside(50f, 0f)
+        assertEquals(0f, u, .001f); assertEquals(.5f, v, .001f)
+        // Текст стал выше — левый верхний угол на месте и в повёрнутой рамке.
+        val taller = up.resized(100f, 60f)
+        val corner = taller.inside(60f, 0f)
+        assertEquals(0f, corner.first, .001f); assertEquals(0f, corner.second, .001f)
+    }
+
+    @Test fun copybookKnowsWhatIsWhere() {
+        for (sheet in 0 until Copybook.count) {
+            val cells = Copybook.cells(sheet)
+            assertTrue(cells.all { it.box.right <= 1000f && it.box.bottom <= 1414f })
+            for (i in cells.indices) for (j in 0 until i) assertFalse("клетки не пересекаются", cells[i].box.grown(-1f).touches(cells[j].box))
+        }
+        assertTrue("ёЁдД".all { letter -> (0 until Copybook.count).any { sheet -> Copybook.cells(sheet).any { it.text == letter.toString() } } })
+        val d = Copybook.cells(0).first { it.text == "д" }
+        val written = Copybook.written(0, listOf(line(d.box.cx - 10, d.box.cy, d.box.cx + 10, d.box.cy + 5), line(-50f, -50f, -40f, -40f)))
+        assertEquals(listOf("д"), written.keys.map { it.text })
+        assertEquals(2, Copybook.sheet("hand:2")); assertEquals(-1, Copybook.sheet("0190.png"))
     }
 
     @Test fun damagedPageIsRefused() {

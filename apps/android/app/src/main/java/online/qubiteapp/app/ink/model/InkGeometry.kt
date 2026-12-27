@@ -8,6 +8,7 @@ object InkGeometry {
     fun hit(item: InkItem, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean = when (item) {
         is InkStroke -> hit(item, ax, ay, bx, by, r)
         is Area -> item.bounds.contains(bx, by) && within(item.rings, bx, by)
+        is Framed -> item.frame.contains(bx, by, r)
         is Foreign -> false
     }
 
@@ -69,6 +70,7 @@ object InkGeometry {
             when (item) {
                 is InkStroke -> (if (item.count < 8) densify(item, 10f) else item.points).let { most(it, InkStroke.STRIDE, loop) }
                 is Area -> item.rings.isNotEmpty() && most(item.rings.maxBy { it.size }, 2, loop)
+                is Framed -> contains(loop, item.frame.cx, item.frame.cy)
                 else -> false
             }
         }

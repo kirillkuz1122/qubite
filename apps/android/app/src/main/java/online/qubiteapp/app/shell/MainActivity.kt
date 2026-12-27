@@ -47,14 +47,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -62,6 +66,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.hand.HandPanel
+import online.qubiteapp.app.ink.hand.HandWriting
+import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.screen.EditorActivity
@@ -76,12 +83,15 @@ import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.QubiteTheme
 import online.qubiteapp.app.ui.ThemeChoice
+import org.json.JSONObject
 
 /** Весь Qubite: сайт в окне приложения. «Рисование» сайт открывает нативным экраном через мост [Bridge]. */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var frame: FrameLayout
     private var offline by mutableStateOf(false)
+    /** Растёт после отправки: место для письма пора очистить. */
+    private var cleared by mutableIntStateOf(0)
     private var update by mutableStateOf<Updates.Update?>(null)
     private var pickFiles: ValueCallback<Array<Uri>>? = null
     private var askedByPage: PermissionRequest? = null
@@ -116,19 +126,43 @@ class MainActivity : ComponentActivity() {
         frame.addView(ComposeView(this).apply { setContent { QubiteTheme { Over() } } }, FrameLayout.LayoutParams(full))
         setContentView(frame)
         paint(ThemeChoice.dark(this) ?: (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES))
-        ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            (view.layoutParams as FrameLayout.LayoutParams).apply { setMargins(bars.left, bars.top, bars.right, bars.bottom) }
-            view.requestLayout()
+        ViewCompat.setOnApplyWindowInsetsListener(web) { _, insets ->
+            bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            place()
             WindowInsetsCompat.CONSUMED
         }
-        onBackPressedDispatcher.addCallback(this) { if (web.canGoBack() && !offline) web.goBack() else moveTaskToBack(true) }
+        onBackPressedDispatcher.addCallback(this) { if (hand != null) closeHand("done") else if (web.canGoBack() && !offline) web.goBack() else moveTaskToBack(true) }
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         if (web.url == null) web.loadUrl(Api.SITE + "/home")
         lifecycleScope.launch { update = Updates.check(this@MainActivity) }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
     }
+
+    private var bars = Insets.NONE
+    /** Высота панели письма: сайт поджимается над ней, как над клавиатурой. */
+    private var handHeight = 0
+    private fun place() {
+        (web.layoutParams as FrameLayout.LayoutParams).setMargins(bars.left, bars.top, bars.right, maxOf(bars.bottom, handHeight))
+        web.requestLayout()
+    }
+
+    // ------------------------------------------------------------ письмо от руки
+
+    /** Открыта панель письма: пишем в поле сайта. */
+    private var hand by mutableStateOf<HandWriting?>(null)
+
+    private fun openHand() {
+        hand?.let { it.reset(); return }
+        hand = HandWriting(this, lifecycleScope) { text -> tellHand(JSONObject().put("text", text)) }
+    }
+    /** [how] — `done` или `keyboard`: сайт вернёт полю обычную клавиатуру. */
+    private fun closeHand(how: String, tell: Boolean = true) {
+        if (hand == null) return
+        hand = null; handHeight = 0; place()
+        if (tell) tellHand(JSONObject().put("closed", how))
+    }
+    private fun tellHand(what: JSONObject) = web.evaluateJavascript("window.dispatchEvent(new CustomEvent('qubite:hand', { detail: $what }))", null)
 
     private val connection = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) {
@@ -275,12 +309,19 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun version(): String = online.qubiteapp.app.BuildConfig.VERSION_NAME
         @JavascriptInterface fun openDrawing() = ui { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }
         @JavascriptInterface fun openInk(id: String) = ui { EditorActivity.open(this@MainActivity, id) }
+        /** Открыть найденное: лист и место на нём, в единицах листа. */
+        @JavascriptInterface fun openInkAt(id: String, page: String, x: Float, y: Float, w: Float, h: Float) = ui { EditorActivity.open(this@MainActivity, id, page, floatArrayOf(x, y, w, h)) }
         /** Тетради для раздела сайта. Зовут не с главного потока. */
         @JavascriptInterface fun inkList(): String = if (!home) "{}" else Shelf.json(this@MainActivity)
         @JavascriptInterface fun createInk(kind: String, paper: String) = ui { Shelf.create(this@MainActivity, kind == "canvas", Paper.of(paper)) }
         @JavascriptInterface fun importInk() = ui { pdf.launch(arrayOf("application/pdf")) }
         @JavascriptInterface fun renameInk(id: String, title: String) = ui { Shelf.rename(this@MainActivity, id, title) }
         @JavascriptInterface fun deleteInk(id: String) = ui { Shelf.delete(this@MainActivity, id) }
+        /** Поля сайта коснулись стилусом: открыть под сайтом место для письма. Написанное уходит событием `qubite:hand`. */
+        @JavascriptInterface fun writeByHand() = ui { openHand() }
+        @JavascriptInterface fun closeHand() = ui { closeHand("done", tell = false) }
+        /** Прописи: по ним программа учится читать почерк. */
+        @JavascriptInterface fun openCopybook() = ui { EditorActivity.open(this@MainActivity, MyHand.openBook(this@MainActivity)) }
         /** Новый рисунок для документа: ID даёт сайт, чтобы сразу поставить блок. */
         @JavascriptInterface fun newInk(id: String, title: String, canvas: Boolean) = ui {
             val uuid = try { java.util.UUID.fromString(id).toString() } catch (_: IllegalArgumentException) { return@ui }
@@ -305,6 +346,14 @@ class MainActivity : ComponentActivity() {
                     QButton("Рисование", { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }, kind = ButtonKind.Fill)
                     QButton("Повторить", { web.reload() })
                 }
+            }
+        }
+        hand?.let { writing ->
+            val scope = rememberCoroutineScope()
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                HandPanel(writing, { closeHand("keyboard") }, {
+                    scope.launch { writing.settle(); tellHand(JSONObject().put("text", writing.text).put("send", true)); writing.reset(); cleared++ }
+                }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; place() }.navigationBarsPadding(), cleared)
             }
         }
         update?.let { news ->

@@ -23,28 +23,38 @@ import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.box
 
-/** Текст нужен только поиску: читаем каждую строку по-русски и по-английски и храним оба чтения. */
+/**
+ * Чтение рукописи на планшете: быстро и без сети, но чужой для программы почерк она часто читает неверно. Поэтому её
+ * варианты — черновик, а точно читает модель по образцам ([online.qubiteapp.app.ink.sync.Think]).
+ */
 class Handwriting private constructor(private val readers: List<DigitalInkRecognizer>) : AutoCloseable {
 
-    suspend fun read(strokes: List<InkStroke>): String {
-        val text = StringBuilder()
-        for (line in lines(strokes.filter { !it.shape && it.pen != PenKind.Highlighter && it.count > 0 })) {
-            val area = line.box() ?: continue
-            val ink = Ink.builder().apply {
-                var clock = 0L
-                for (stroke in line) {
-                    val one = Ink.Stroke.builder()
-                    for (i in 0 until stroke.count) one.addPoint(Ink.Point.create(stroke.x(i) - area.left, stroke.y(i) - area.top, clock + stroke.time(i).toLong()))
-                    addStroke(one.build())
-                    clock += stroke.time(stroke.count - 1).toLong() + 200
-                }
-            }.build()
-            val context = RecognitionContext.builder().setPreContext("").setWritingArea(WritingArea(area.width, area.height)).build()
-            readers.mapNotNull { it.recognize(ink, context).await().candidates.firstOrNull()?.text?.trim() }.filter { it.isNotEmpty() }.distinct()
-                .forEach { text.append(it).append('\n') }
-        }
-        return text.toString()
+    /** Строка рукописи: её штрихи и варианты чтения, лучший — первым. */
+    class Line(val strokes: List<InkStroke>, val variants: List<String>)
+
+    /** [before] — что уже написано раньше: по нему угадывается продолжение. */
+    suspend fun lines(strokes: List<InkStroke>, before: String = "", most: Int = 5): List<Line> =
+        Companion.lines(strokes.filter { !it.shape && it.pen != PenKind.Highlighter && it.count > 0 }).map { line -> Line(line, variants(line, before, most)) }
+
+    private suspend fun variants(line: List<InkStroke>, before: String, most: Int): List<String> {
+        val area = line.box() ?: return emptyList()
+        val ink = Ink.builder().apply {
+            var clock = 0L
+            for (stroke in line) {
+                val one = Ink.Stroke.builder()
+                for (i in 0 until stroke.count) one.addPoint(Ink.Point.create(stroke.x(i) - area.left, stroke.y(i) - area.top, clock + stroke.time(i).toLong()))
+                addStroke(one.build())
+                clock += stroke.time(stroke.count - 1).toLong() + 200
+            }
+        }.build()
+        val context = RecognitionContext.builder().setPreContext(before.takeLast(20)).setWritingArea(WritingArea(area.width, area.height)).build()
+        // Русское чтение — первым: чередуем языки, чтобы и английский вариант был среди верхних.
+        val each = readers.map { reader -> reader.recognize(ink, context).await().candidates.map { it.text.trim() }.filter { it.isNotEmpty() } }
+        return (0 until most).flatMap { n -> each.mapNotNull { it.getOrNull(n) } }.distinct().take(most * 2)
     }
+
+    /** Для поиска: каждая строка по-русски и по-английски. */
+    suspend fun read(strokes: List<InkStroke>): String = lines(strokes, most = 1).joinToString("") { line -> line.variants.joinToString("") { it + "\n" } }
 
     override fun close() = readers.forEach { it.close() }
 

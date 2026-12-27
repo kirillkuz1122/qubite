@@ -37,6 +37,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { commandView, loadHistory, remember, saveHistory, type CommandEntry } from './command';
 import { Bell } from './Bell';
 import { EdgeBack } from './EdgeBack';
+import { installHandwriting } from './hand';
 import { canGoBackInApp } from './app-history';
 import { CommandChat } from './CommandChat';
 import { useCommandChat } from './use-command-chat';
@@ -249,6 +250,7 @@ export function AppShell() {
   const waiting = pult.data?.counts.waiting ?? 0;
   const [documents, setDocuments] = useState<State['docs']>([]);
   useEffect(() => installViewportVars(), []);
+  useEffect(() => installHandwriting(), []);
   useEffect(() => {
     let alive = true;
     if (!sync.client) return;

@@ -28,15 +28,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Notebook
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.PdfPages
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -79,8 +82,17 @@ object InkSync {
         override suspend fun doWork(): Result = if (run(applicationContext) || runAttemptCount > 8) Result.success() else Result.retry()
     }
 
-    /** true — всё обменяли (или пока незачем: не вошли). */
-    suspend fun run(context: Context): Boolean = lock.withLock {
+    /** true — всё обменяли (или пока незачем: не вошли). Почерк читается после обмена и его не задерживает. */
+    suspend fun run(context: Context): Boolean {
+        val clean = exchange(context)
+        if (clean && current.value == State.Idle) reading.withLock {
+            withContext(Dispatchers.IO) { try { read(context, InkStore.of(context), Api(context)) } catch (error: IOException) { Log.i(TAG, "почерк подождёт: ${error.message}") } }
+        }
+        return clean
+    }
+
+    private val reading = Mutex()
+    private suspend fun exchange(context: Context): Boolean = lock.withLock {
         withContext(Dispatchers.IO) {
             val store = InkStore.of(context); val api = Api(context)
             if (!api.signedIn) { current.value = State.SignedOut; return@withContext true }
@@ -94,7 +106,6 @@ object InkSync {
                     error.status == 404
                 } && clean
                 pull(store, api)
-                read(store, api)
                 current.value = if (clean) State.Idle else State.Error
                 clean
             } catch (error: CancellationException) { current.value = State.Idle; throw error }
@@ -137,6 +148,11 @@ object InkSync {
             api.upload("$path/pdf", store.pdf(id), "application/pdf")
             store.update(id, touch = false) { it.copy(pdfSent = true) }
         }
+        // Файлы раньше листов: другой планшет, получив лист, сразу найдёт и картинку.
+        for (name in book.newFiles) {
+            store.file(id, name)?.takeIf { it.exists() }?.let { api.upload("$path/files/$name", it, "application/octet-stream") }
+            store.update(id, touch = false) { it.copy(newFiles = it.newFiles - name) }
+        }
         for (page in book.gone) {
             api.delete("$path/pages/$page")
             store.update(id, touch = false) { it.copy(gone = it.gone - page) }
@@ -144,7 +160,7 @@ object InkSync {
         val waiting = store[id]?.pages.orEmpty().filter { it.waiting }
         if (waiting.isEmpty()) return true
         var clean = true
-        val painter = PagePainter()
+        val painter = PagePainter { store.file(id, it) }
         val pdf = if (book.pdf && store.pdf(id).exists()) try { PdfPages(store.pdf(id)) } catch (error: IOException) { null } else null
         pdf.use { source ->
             for (page in waiting) clean = pushPage(store, api, id, page.id, painter, source) && clean
@@ -189,6 +205,10 @@ object InkSync {
             if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true))
             else if (!mine.titleWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title")) }
             if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
+            full.optJSONArray("files")?.let { names -> for (i in 0 until names.length()) {
+                val file = store.file(id, names.getString(i)) ?: continue
+                if (!file.exists()) { file.parentFile?.mkdirs(); api.download("/api/v1/ink/$id/files/${names.getString(i)}", file) }
+            } }
             val pages = full.getJSONArray("pages").objects()
             for (page in pages) {
                 val pageId = page.getString("id")
@@ -217,11 +237,11 @@ object InkSync {
         val page = book.pages.firstOrNull() ?: return
         val content = store.content(id, page.id) ?: return
         val background = page.pdfPage?.let { index -> try { PdfPages(store.pdf(id)).use { it.picture(index, COVER) } } catch (_: IOException) { null } }
-        store.saveCover(id, PagePainter().picture(page, content, background, book.canvas, COVER))
+        store.saveCover(id, PagePainter { store.file(id, it) }.picture(page, content, background, book.canvas, COVER))
     }
 
-    /** Прочитать почерк на изменившихся листах и отдать текст поиску. Не вышло (нет моделей) — не беда, попробуем позже. */
-    private suspend fun read(store: InkStore, api: Api) {
+    /** Прочитать почерк на изменившихся листах и отдать текст поиску вместе с местами строк. Не вышло — не беда, попробуем позже. */
+    private suspend fun read(context: Context, store: InkStore, api: Api) {
         val todo = store.notebooks.value.values.filter { it.created && !it.deleted }
             .flatMap { book -> book.pages.filter { !it.waiting && it.read != it.edits }.map { book.id to it } }
         if (todo.isEmpty()) return
@@ -229,10 +249,15 @@ object InkSync {
             Handwriting.open().use { reader ->
                 for ((id, page) in todo) {
                     val content = store.content(id, page.id) ?: continue
-                    val text = reader.read(content.items.filterIsInstance<InkStroke>())
+                    // Прописи читать незачем: там известно, что написано.
+                    val lines = if (content.style.template.startsWith(Copybook.PREFIX)) emptyList() else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
+                    val typed = content.items.filterIsInstance<TextBox>().map { Reading.Line(it.text.take(2_000), "", it.bounds) }
+                    val all = lines + typed
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
                         .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
-                        .put("pdf_page", page.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content))).put("text", text.take(200_000))
+                        .put("pdf_page", page.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content)))
+                        .put("text", all.joinToString("\n") { it.text + (if (it.draft.isEmpty()) "" else "\n" + it.draft) }.take(200_000))
+                        .put("lines", JSONArray(all.filter { it.text.isNotBlank() }.take(2_000).map { JSONObject().put("t", it.text).put("b", JSONArray(listOf(it.box.left, it.box.top, it.box.width, it.box.height).map { v -> v.toDouble() })) }))
                     val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
                         catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
                     store.sent(id, page.id, page.edits, revision, content)

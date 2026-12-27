@@ -1,0 +1,82 @@
+package online.qubiteapp.app.ink.sync
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.util.Log
+import java.io.File
+import java.io.IOException
+import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.box
+import online.qubiteapp.app.ink.model.objects
+import online.qubiteapp.app.ink.view.PagePainter
+import org.json.JSONObject
+
+/**
+ * Чтение листа для поиска: планшет делит рукопись на строки, модель читает их по образцам почерка. Прочитанное помнится по
+ * самим штрихам, поэтому после правки заново читается только новая строка.
+ */
+object Reading {
+    /** [text] — точное чтение, [draft] — варианты планшета: в поиске пригодятся и они. */
+    class Line(val text: String, val draft: String, val box: Box)
+
+    private const val PER_PICTURE = 12
+    private const val PICTURES = 3
+    private const val WIDTH = 1_900
+    private const val HIGH = 104
+
+    suspend fun lines(context: Context, reader: Handwriting, strokes: List<InkStroke>): List<Line> {
+        val found = reader.lines(strokes, most = 2).mapNotNull { line -> line.strokes.box()?.let { line to it } }
+        if (found.isEmpty()) return emptyList()
+        val memory = Memory(context)
+        val unread = found.filter { (line, _) -> key(line.strokes) !in memory }
+        for (part in unread.chunked(PER_PICTURE * PICTURES)) {
+            val answer = try { Think.ask(context, "lines", part.chunked(PER_PICTURE).mapIndexed { i, rows -> strips(rows.map { it.first.strokes }, i * PER_PICTURE) },
+                "Варианты планшета:\n" + part.withIndex().joinToString("\n") { (i, row) -> "${i + 1}: ${row.first.variants.take(2).joinToString(" | ")}" }) }
+            // Без сети и без доступа к модели остаётся чтение планшета.
+            catch (error: IOException) { Log.i("QubiteSync", "модель не прочитала: ${error.message}"); break }
+            for (one in answer.data?.optJSONArray("lines")?.objects().orEmpty()) part.getOrNull(one.optInt("n") - 1)?.let { memory[key(it.first.strokes)] = one.optString("t").trim() }
+        }
+        memory.save()
+        return found.map { (line, box) -> val draft = line.variants.take(2); Line(memory[key(line.strokes)] ?: draft.firstOrNull().orEmpty(), draft.joinToString("\n"), box) }
+    }
+
+    private fun key(strokes: List<InkStroke>) = strokes.fold(17L) { hash, s -> hash * 31 + s.id.hashCode() }.toString(36)
+
+    /** Строки одна под другой, слева от каждой — печатный номер: так модель не путает, где что. */
+    private fun strips(rows: List<List<InkStroke>>, from: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(WIDTH, rows.size * HIGH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap).apply { drawColor(Color.WHITE) }
+        val number = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1565C0.toInt(); textSize = 34f; typeface = Typeface.DEFAULT_BOLD }
+        val painter = PagePainter()
+        rows.forEachIndexed { i, strokes ->
+            val area = strokes.box() ?: return@forEachIndexed
+            val k = minOf((HIGH - 16f) / area.height.coerceAtLeast(20f), (WIDTH - 100f) / area.width.coerceAtLeast(1f), 2.5f)
+            canvas.drawText("${from + i + 1}", 8f, i * HIGH + 64f, number)
+            canvas.save(); canvas.translate(84f - area.left * k, i * HIGH + (HIGH - area.height * k) / 2 - area.top * k); canvas.scale(k, k)
+            for (s in strokes) painter.draw(canvas, if (s.color == InkStroke.INK_COLOR) s else s.painted(InkStroke.INK_COLOR), k, false)
+            canvas.restore()
+        }
+        return bitmap
+    }
+
+    /** Что уже прочитано: последние несколько тысяч строк. */
+    private class Memory(context: Context) {
+        private val file = File(context.filesDir, "ink-read.json")
+        private val known = LinkedHashMap<String, String>()
+        private var changed = false
+        init { try { if (file.exists()) JSONObject(file.readText()).let { o -> for (k in o.keys()) known[k] = o.getString(k) } } catch (_: Exception) { known.clear() } }
+        operator fun contains(key: String) = key in known
+        operator fun get(key: String) = known[key]
+        operator fun set(key: String, text: String) { known[key] = text; changed = true }
+        fun save() {
+            if (!changed) return
+            while (known.size > 6_000) known.remove(known.keys.first())
+            try { val temp = File(file.path + ".tmp"); temp.writeText(JSONObject(known as Map<*, *>).toString()); temp.renameTo(file) } catch (_: IOException) {}
+        }
+    }
+}

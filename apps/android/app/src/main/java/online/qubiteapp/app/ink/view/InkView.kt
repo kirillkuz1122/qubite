@@ -54,12 +54,16 @@ import online.qubiteapp.app.ink.engine.recognizeShape
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
+import online.qubiteapp.app.ink.model.Frame
+import online.qubiteapp.app.ink.model.Framed
 import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.Layer
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
@@ -68,7 +72,7 @@ import online.qubiteapp.app.ink.model.box
 class InkView(context: Context, private val doc: InkDocument, private val settings: InkSettings, private val scope: CoroutineScope) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Float) = value * density
-    private val painter = PagePainter()
+    private val painter = PagePainter(doc::file)
     var pdf: PdfPages? = null
         set(value) { field = value; invalidate() }
     /** Сколько места сверху занимают панели, px: первый лист начинается под ними. */
@@ -80,6 +84,8 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
     var onViewport: (page: Int, zoom: Float) -> Unit = { _, _ -> }
     var onAddPage: () -> Unit = {}
     var onNote: (String) -> Unit = {}
+    /** Печатать здесь: новый текст или правка готового. */
+    var onText: (Typing) -> Unit = {}
 
     // --- вид: пиксель = единица × scale + сдвиг ---
     private var scale = 1f
@@ -186,7 +192,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
     /** Показать содержимое тетради как оно сейчас. [changed] — задетые места полотна; null — всё. */
     private fun publish(changed: List<Box>?) {
         version++
-        val hand = lift?.takeIf { it.picture != null }?.items.orEmpty()
+        val hand = lift?.takeIf { it.picture != null }?.items.orEmpty() + listOfNotNull(typing?.item)
         tiles?.show(Scenery(version, doc.pages.map { Placed(PageShot(it.info, it.content ?: EMPTY, it.picture, dark), it.left, it.top) }, desk, !doc.canvas,
             if (hand.isEmpty() && hidden.isEmpty()) emptySet() else hand.mapTo(HashSet(hidden)) { it.id }), changed)
         postInvalidateOnAnimation()
@@ -199,7 +205,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        tiles = TileScene { postInvalidateOnAnimation() }
+        tiles = TileScene(doc::file) { postInvalidateOnAnimation() }
         publish(null)
         if (LowLatencyInk.safe(context)) wet = InProgressStrokesView(context).also { view ->
             view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -262,6 +268,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
             } else { tx = dp(24f); ty = topInset + dp(24f) }
         } else { tx = width / 2f; ty = topInset + dp(16f) }
         settle()
+        aimed?.let { aimed = null; it() }
     }
 
     private val minScale get() = base * if (doc.canvas) .05f else .3f
@@ -284,6 +291,27 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         val page = doc.pages.getOrNull(index) ?: return
         finish(); scroller.forceFinished(true)
         ty = topInset + dp(16f) - page.top * scale
+        constrain(); settle(); invalidate()
+    }
+
+    /** Место, которое надо показать, и до какого времени его подсвечивать. */
+    private var spotlight: Pair<DocPage, Box>? = null
+    private var spotlightEnd = 0L
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55EDB500 }
+
+    /** Найденное в поиске: подвести лист и подсветить место. */
+    fun reveal(pageId: String, at: Box?) {
+        val page = doc.page(pageId) ?: return
+        if (at != null) { spotlight = page to at.grown(10f); spotlightEnd = 0 }
+        if (fitted) aimAt(page, at) else aimed = { aimAt(page, at) }
+        invalidate()
+    }
+    private var aimed: (() -> Unit)? = null
+    private fun aimAt(page: DocPage, at: Box?) {
+        finish(); scroller.forceFinished(true)
+        if (at == null) { showPage(doc.pages.indexOf(page)); return }
+        if (doc.canvas) scale = base
+        tx = width / 2f - (page.left + at.cx) * scale; ty = (height + topInset) / 2f - (page.top + at.cy) * scale
         constrain(); settle(); invalidate()
     }
 
@@ -323,6 +351,15 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
                 canvas.drawRoundRect(place, dp(10f), dp(10f), ring.apply { pathEffect = line.pathEffect })
                 canvas.drawText("Новый лист", place.centerX(), place.centerY() + dp(5f), hint)
                 ring.pathEffect = null
+            }
+        }
+        spotlight?.let { (page, box) ->
+            val now = System.currentTimeMillis()
+            if (spotlightEnd == 0L) spotlightEnd = now + SPOT_MS
+            if (now > spotlightEnd) spotlight = null else {
+                glow.alpha = (0x66 * minOf(1f, (spotlightEnd - now) / 600f)).toInt()
+                canvas.drawRoundRect(ox(page) + box.left * scale, oy(page) + box.top * scale, ox(page) + box.right * scale, oy(page) + box.bottom * scale, dp(6f), dp(6f), glow)
+                postInvalidateDelayed(30)
             }
         }
         landing?.let { drawLift(canvas, it) }
@@ -544,7 +581,12 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
             quick && tapFingers == 2 -> { select(null); doc.undo(); buzz() }
             quick && tapFingers == 3 -> { select(null); doc.redo(); buzz() }
             quick && tapFingers == 1 -> {
-                if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else select(null)
+                if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else {
+                    // Пальцем по картинке или тексту — выделить: лассо для них не нужно.
+                    val at = pageAt(e.x, e.y); val content = at?.content
+                    val hit = content?.items?.lastOrNull { it is Framed && content.free(it) && it.frame.contains(ux(at, e.x), uy(at, e.y)) }
+                    select(if (at != null && content != null && hit != null) Selection(at, together(content, listOf(hit))) else null)
+                }
                 performClick()
             }
             tapFingers == 1 -> velocity?.let { v ->
@@ -587,6 +629,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
             settings.tool == Tool.Lasso -> { act = Act.Lasso; loop.clear(); loop.add(x); loop.add(y) }
             at?.content == null -> { if (finger) { pointer = MotionEvent.INVALID_POINTER_ID; byFinger = false } else act = Act.Ignore }
             settings.tool == Tool.Fill -> { act = Act.Ignore; if (writable(at)) fill(at, x, y) }
+            settings.tool == Tool.Text -> { act = Act.Ignore; if (writable(at)) type(at, x, y) }
             !writable(at) -> act = Act.Ignore
             else -> {
                 act = Act.Write; page = at; sent = 0
@@ -763,7 +806,8 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
             val ax = ux(at, lastX); val ay = uy(at, lastY); val bx = ux(at, x); val by = uy(at, y)
             val struck = ArrayList<Box>()
             val left = content.items.flatMap { item ->
-                if (!content.free(item)) listOf(item)
+                // Картинки и печатный текст ластик не трогает: их убирают выделением.
+                if (item is Framed || !content.free(item)) listOf(item)
                 else if (settings.eraseWhole || item !is InkStroke) {
                     // Заливку «только под собой» не режем: она стирается целиком в режиме «целиком».
                     if (settings.eraseWhole && InkGeometry.hit(item, ax, ay, bx, by, r)) { struck += item.bounds; emptyList() } else listOf(item)
@@ -815,6 +859,91 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         }
     }
 
+    // ------------------------------------------------------------ печатный текст
+
+    private var typing: Typing? = null
+
+    private fun type(page: DocPage, x: Float, y: Float) {
+        val content = page.content ?: return
+        val px = ux(page, x); val py = uy(page, y)
+        val old = content.items.lastOrNull { it is TextBox && content.free(it) && it.frame.contains(px, py, 6f) } as TextBox?
+        write(page, old, Frame(px + NEW_TEXT / 2, py, NEW_TEXT, settings.textSize * 1.4f))
+    }
+    /** Править выделенный текст. */
+    fun retype() { val s = selection ?: return; (s.items.singleOrNull() as? TextBox)?.let { select(null); write(s.page, it, it.frame) } }
+
+    private fun write(page: DocPage, item: TextBox?, frame: Frame) {
+        // Справа от места может не хватить листа.
+        val room = if (doc.canvas || item != null) frame.width else minOf(frame.width, page.info.width - (frame.cx - frame.width / 2) - 20f).coerceAtLeast(120f)
+        typing = Typing(page, item, Frame(frame.cx - (frame.width - room) / 2, frame.cy, room, frame.height, frame.angle))
+        if (item != null) publish(listOf(item.bounds.moved(page.left, page.top)))
+        typing?.let(onText)
+    }
+
+    /** Где на экране левый верхний угол рамки и сколько пикселей в единице листа. */
+    fun spot(page: DocPage, frame: Frame) = Triple(ox(page) + (frame.cx - frame.width / 2) * scale, oy(page) + (frame.cy - frame.height / 2) * scale, scale)
+
+    /** Напечатанное — на лист; пустое — убрать. */
+    fun typed(t: Typing, text: String, size: Float, color: Int, center: Boolean) {
+        if (t.closed) return
+        t.closed = true
+        // Начали печатать в другом месте — прошлый текст всё равно сохраняется.
+        if (typing === t) typing = null
+        val clean = text.trimEnd()
+        val old = t.item
+        if (old != null && clean == old.text && size == old.size && color == old.color && center == old.center) { publish(listOf(old.bounds.moved(t.page.left, t.page.top))); return }
+        val items = t.page.items
+        if (clean.isBlank()) { if (old != null) doc.edit(t.page, items.filter { it !== old }); return }
+        val width = if (old != null) t.frame.width else RichText.width(clean, size, t.frame.width).coerceAtLeast(size)
+        val frame = t.frame.resized(width, RichText.height(clean, size, width))
+        val next = old?.with(text = clean, size = size, color = color, center = center, frame = frame) ?: TextBox(clean, size, color, frame, center, place(t.page))
+        doc.edit(t.page, if (old != null) items.map { if (it === old) next else it } else items + next)
+        fresh += Fresh(t.page, next, version)
+    }
+
+    /** Готовый текст (ответ агента, прочитанная рукопись) — под местом [near]. Сразу выделен: его двигают куда надо. */
+    fun insertText(page: DocPage, near: Box, text: String, replace: Set<UUID> = emptySet()) {
+        val size = settings.textSize
+        val left = if (doc.canvas) near.left else near.left.coerceIn(20f, page.info.width - 320f)
+        val most = if (doc.canvas) 760f else page.info.width - left - 20f
+        val width = RichText.width(text, size, maxOf(near.width, 460f).coerceAtMost(most))
+        val top = if (replace.isEmpty()) near.bottom + 22f else near.top
+        val height = RichText.height(text, size, width)
+        val item = TextBox(text, size, InkStroke.INK_COLOR, Frame(left + width / 2, top + height / 2, width, height), place = place(page))
+        select(null)
+        doc.edit(page, page.items.filterNot { it.id in replace } + item)
+        selection = Selection(page, listOf(item)); settings.tool = Tool.Lasso
+        postInvalidateOnAnimation()
+    }
+
+    /** Пометка проверки: место на листе, верно ли, что сказать. */
+    class Mark(val box: Box, val ok: Boolean, val note: String)
+
+    /** Проверка решения — отдельным слоем поверх: посмотрел и скрыл или удалил одним нажатием. */
+    fun mark(page: DocPage, marks: List<Mark>) {
+        val content = page.content ?: return
+        val old = content.layers.firstOrNull { it.name == CHECKED }
+        val layer = Layer.new(CHECKED); val born = System.currentTimeMillis(); val place = Place(layer.id, born = born)
+        val items = marks.flatMap { m ->
+            val b = m.box.grown(7f)
+            fun line(vararg xy: Float, color: Int) = InkStroke(PenKind.Pen, color, 2.6f, FloatArray(xy.size / 2 * 4) { val i = it / 4; when (it % 4) { 0 -> xy[i * 2]; 1 -> xy[i * 2 + 1]; 2 -> .5f; else -> i * 4f } }, shape = true, place = place)
+            if (m.ok) listOf(line(b.right + 6, b.cy, b.right + 13, b.cy + 8, b.right + 27, b.cy - 11, color = GREEN))
+            else {
+                // Замечание — справа от ошибки, а если там край листа — под ней.
+                val size = settings.textSize * .86f
+                val beside = doc.canvas || page.info.width - b.right > 190f
+                val width = RichText.width(m.note, size, if (beside && !doc.canvas) minOf(320f, page.info.width - b.right - 24f) else 360f)
+                val height = RichText.height(m.note, size, width)
+                val left = if (beside) b.right + 14 else b.left.coerceAtMost(page.info.width - width - 16f); val top = if (beside) b.cy - height / 2 else b.bottom + 6
+                listOfNotNull(line(b.left, b.top, b.right, b.top, b.right, b.bottom, b.left, b.bottom, b.left, b.top, color = RED),
+                    if (m.note.isBlank()) null else TextBox(m.note, size, RED, Frame(left + width / 2, top + height / 2, width, height), place = place))
+            }
+        }
+        select(null)
+        val kept = if (old == null) content.items else content.items.filterNot { content.layer(it).id == old.id }
+        doc.edit(page, content.with(kept + items, content.layers.filter { it !== old } + layer))
+    }
+
     // ------------------------------------------------------------ выделение
 
     fun select(next: Selection?) {
@@ -857,7 +986,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         lift = l
         val night = paperDark(s.page)
         scope.launch {
-            val picture = withContext(Dispatchers.Default) { PagePainter().cutout(s.items, area, l.scale, night) }
+            val picture = withContext(Dispatchers.Default) { PagePainter(doc::file).cutout(s.items, area, l.scale, night) }
             if (lift !== l) { picture.recycle(); return@launch }
             l.picture = picture
             publish(listOf(area.moved(s.page.left, s.page.top)))
@@ -915,7 +1044,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         doc.edit(s.page, s.page.items.map { next[it.id] ?: it })
     }
 
-    fun paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); else -> it } }
+    fun paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); else -> it } }
 
     fun deleteSelection() {
         val s = selection ?: return
@@ -976,14 +1105,16 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
     }
     val steadyable get() = selection?.items?.any { it is InkStroke && it.raw != null && !it.shape } == true
 
-    /** Картинка обведённого вместе с тем, что под ним: для вопроса агенту. */
-    fun selectionPicture(): Bitmap? {
+    /** Что обведено: картинка вместе с тем, что под ней, и какое место листа на ней. */
+    class Cut(val page: DocPage, val picture: Bitmap, val area: Box, val ids: Set<UUID>)
+
+    fun selectionPicture(): Cut? {
         val s = selection ?: return null
         val box = s.box.grown(16f)
         val area = if (doc.canvas) box else Box(maxOf(0f, box.left), maxOf(0f, box.top), minOf(s.page.info.width, box.right), minOf(s.page.info.height, box.bottom))
         val content = s.page.content ?: return null
         val shown = if (s.page.info.pdfPage != null) content else content.with(s.items)
-        return painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area)
+        return Cut(s.page, painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area), area, s.ids)
     }
 
     // ------------------------------------------------------------ конец жеста
@@ -1021,6 +1152,11 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
 
     private companion object {
         val EMPTY = Content()
+        const val CHECKED = "Проверка"
+        const val RED = 0xFFC33F38.toInt()
+        const val GREEN = 0xFF2F9A58.toInt()
+        /** Ширина нового текста, единицы листа. */
+        const val NEW_TEXT = 520f
         const val SKY = 0xFF3EA9E8.toInt()
         /** Высота места «Новый лист», единицы листа. */
         const val ADD = 120f
@@ -1029,6 +1165,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         const val HOLD_MS = 550L
         const val TAP_MS = 280L
         const val OVERLAP_MS = 100L
+        const val SPOT_MS = 3_500L
         const val LIMIT = 10_000_000
         const val STRAIGHT = (PI / 12).toFloat()
     }

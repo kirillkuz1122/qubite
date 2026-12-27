@@ -20,6 +20,7 @@ import {
   useInkList,
   useInkNotebook,
   useRenameInk,
+  type InkHit,
   type InkItem,
 } from '../ink';
 import '../ink.css';
@@ -103,11 +104,40 @@ function Drawings() {
               }
             />
             {shelf && <CardMenu item={item} onChange={() => void refetch()} />}
+            <Hits
+              item={item}
+              onOpen={(hit) => {
+                const [x = 0, y = 0, w = 0, h = 0] = hit.at;
+                if (shelf && app?.openInkAt) app.openInkAt(item.id, hit.page_id, x, y, w, h);
+                else
+                  void navigate({
+                    to: '/ink/$id',
+                    params: { id: item.id },
+                    hash: `${hit.page_id}:${hit.at.map(Math.round).join(',')}`,
+                  });
+              }}
+            />
           </li>
         ))}
       </ul>
       {shelf && <NewInk open={adding} paper={shelf.paper} onClose={() => setAdding(false)} />}
     </section>
+  );
+}
+
+/** Строки рукописи, где нашлось: нажать — открыть лист на этом месте. */
+function Hits({ item, onOpen }: { item: InkItem; onOpen: (hit: InkHit) => void }) {
+  if (!item.hits?.length) return null;
+  return (
+    <ul className="ink-hits" aria-label={`Найдено: ${item.title}`}>
+      {item.hits.slice(0, 3).map((hit) => (
+        <li key={`${hit.page_id}:${hit.at.join()}`}>
+          <Button variant="quiet" size="sm" onClick={() => onOpen(hit)}>
+            {hit.text}
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -152,6 +182,17 @@ function NewInk({ open, paper, onClose }: { open: boolean; paper: string; onClos
         >
           Из файла PDF
         </Button>
+        {app?.openCopybook && (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              onClose();
+              app.openCopybook?.();
+            }}
+          >
+            Мой почерк: научить программу
+          </Button>
+        )}
       </div>
     </Sheet>
   );
@@ -278,6 +319,7 @@ function Notebook({ id }: { id: string }) {
   const data = notebook.data;
   const pages = data?.pages.filter((page) => page.has_preview) ?? [];
   const app = androidApp();
+  const spot = useSpot(pages.length > 0);
 
   return (
     <article aria-label="Рисунок">
@@ -310,6 +352,7 @@ function Notebook({ id }: { id: string }) {
         {pages.map((page, index) => (
           <a
             key={page.id}
+            id={`ink-${page.id}`}
             className="ink-page"
             href={pagePicture(id, page.id, page.revision)}
             target="_blank"
@@ -329,6 +372,17 @@ function Notebook({ id }: { id: string }) {
                 ? { style: { aspectRatio: `${page.width} / ${page.height}` } }
                 : {})}
             />
+            {spot?.page === page.id && data?.kind === 'pages' && (
+              <span
+                className="ink-spot"
+                style={{
+                  left: `${(spot.at[0] / page.width) * 100}%`,
+                  top: `${(spot.at[1] / page.height) * 100}%`,
+                  width: `${(spot.at[2] / page.width) * 100}%`,
+                  height: `${(spot.at[3] / page.height) * 100}%`,
+                }}
+              />
+            )}
           </a>
         ))}
       </div>
@@ -343,4 +397,16 @@ function Notebook({ id }: { id: string }) {
       />
     </article>
   );
+}
+
+/** Место из адреса (`#лист:x,y,ширина,высота`): поиск привёл сюда — показать лист и подсветить. */
+function useSpot(ready: boolean) {
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const [page = '', at = ''] = hash.split(':');
+  useEffect(() => {
+    if (ready && page) document.getElementById(`ink-${page}`)?.scrollIntoView({ block: 'center' });
+  }, [ready, page]);
+  const box = at.split(',').map(Number);
+  if (!page || box.length !== 4 || box.some(Number.isNaN)) return null;
+  return { page, at: box as [number, number, number, number] };
 }

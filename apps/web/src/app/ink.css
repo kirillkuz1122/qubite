@@ -106,6 +106,7 @@
   gap: 16px;
 }
 .ink-page {
+  position: relative;
   display: block;
   overflow: hidden;
   border: 1px solid var(--q-line);
@@ -127,6 +128,30 @@
 }
 .ink-form p {
   margin: 0;
+}
+
+/* Найденное: строки под карточкой и место на листе */
+.ink-hits {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ink-hits .q-btn {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ink-spot {
+  position: absolute;
+  border-radius: 6px;
+  background: var(--q-yellow);
+  opacity: 0.35;
+  pointer-events: none;
 }
 
 /* Рисунок внутри документа */

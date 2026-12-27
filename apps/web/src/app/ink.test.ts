@@ -26,14 +26,14 @@ const shelf: InkShelf = {
 };
 
 it('в приложении — тетради планшета, свежие первыми', () => {
-  const all = shelfListing(shelf, '', []);
+  const all = shelfListing(shelf, '', new Map());
   expect(all.items.map((i) => i.id)).toEqual(['b', 'a']);
   expect(all.shelf).toEqual({ state: 'offline', paper: 'lines' });
   expect(all.items[1]?.cover).toBe('/__ink/cover/a?v=1');
 });
 
 it('поиск — по названию на планшете и по почерку с сервера', () => {
-  expect(shelfListing(shelf, ' матан ', []).items.map((i) => i.id)).toEqual(['a']);
-  expect(shelfListing(shelf, 'синус', ['b']).items.map((i) => i.id)).toEqual(['b']);
-  expect(shelfListing(shelf, 'синус', []).items).toEqual([]);
+  expect(shelfListing(shelf, ' матан ', new Map()).items.map((i) => i.id)).toEqual(['a']);
+  expect(shelfListing(shelf, 'синус', new Map([['b', []]])).items.map((i) => i.id)).toEqual(['b']);
+  expect(shelfListing(shelf, 'синус', new Map()).items).toEqual([]);
 });

@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.PageInfo
@@ -60,7 +61,10 @@ class EditorActivity : ComponentActivity() {
                 view.pdf = pdf
             } catch (error: IOException) { Toast.makeText(this@EditorActivity, "PDF этой тетради не открывается", Toast.LENGTH_LONG).show() }
         }
-        lifecycleScope.launch { doc.load(0); broken = doc.pages.any { it.broken } }
+        val aim = intent.getStringExtra(PAGE)
+        lifecycleScope.launch { doc.load(doc.pages.indexOfFirst { it.info.id == aim }.coerceAtLeast(0)); broken = doc.pages.any { it.broken } }
+        // Пришли из поиска: показать лист и место на нём.
+        if (aim != null && savedInstanceState == null) view.reveal(aim, intent.getFloatArrayExtra(AT)?.takeIf { it.size == 4 }?.let { Box(it[0], it[1], it[0] + it[2], it[1] + it[3]) })
         lifecycleScope.launch { store.outsideChanges.collect { change ->
             if (change.notebook == book.id) store[book.id]?.pages?.firstOrNull { it.id == change.page }?.let { doc.receive(it, change.before, change.content) }
         } }
@@ -99,7 +103,10 @@ class EditorActivity : ComponentActivity() {
 
     companion object {
         private const val ID = "id"
-        fun intent(context: Context, id: String): Intent = Intent(context, EditorActivity::class.java).putExtra(ID, id)
-        fun open(context: Context, id: String) = context.startActivity(intent(context, id))
+        private const val PAGE = "page"
+        private const val AT = "at"
+        /** [page] и [at] (x, y, ширина, высота) — куда смотреть. */
+        fun intent(context: Context, id: String, page: String? = null, at: FloatArray? = null): Intent = Intent(context, EditorActivity::class.java).putExtra(ID, id).putExtra(PAGE, page).putExtra(AT, at)
+        fun open(context: Context, id: String, page: String? = null, at: FloatArray? = null) = context.startActivity(intent(context, id, page, at))
     }
 }
