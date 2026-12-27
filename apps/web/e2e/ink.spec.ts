@@ -283,7 +283,7 @@ test('поиск показывает строку, где нашлось, и в
   await mockDocs(page);
   const items = await mockInk(page);
   const id = items[0]!.id;
-  const sheet1 = '00000000-0000-4000-9000-000000000001';
+  const sheet1 = '00000000-0000-4000-9000-000000000010';
   items[0]!.hits = [{ page_id: sheet1, text: 'v = v₀ + a·t', at: [100, 400, 300, 60] }];
   await page.goto('/ink');
   await page.getByRole('searchbox').fill('колебания');
