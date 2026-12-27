@@ -54,7 +54,13 @@ export function TalkSheet({
           className={open === head.id ? 'ink-pin q-on' : 'ink-pin'}
           style={at(head.x, head.y)}
           aria-label={`Комментарий: ${head.author}. ${head.body}`}
-          onClick={() => setOpen(open === head.id ? null : head.id)}
+          onClick={() => {
+            setOpen(open === head.id ? null : head.id);
+            // На телефоне текст комментария — не рядом с листом, а в списке.
+            document
+              .getElementById(`talk-${head.id}`)
+              ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }}
         >
           {replies.length + 1}
         </button>
@@ -99,7 +105,11 @@ export function TalkPanel({ state, pages }: { state: InkTalkState; pages: { id: 
         {shown.map(({ head, replies }) => {
           const n = pages.findIndex((page) => page.id === head.page_id) + 1;
           return (
-            <li key={head.id} className={head.resolved_at ? 'ink-thread ink-done' : 'ink-thread'}>
+            <li
+              key={head.id}
+              id={`talk-${head.id}`}
+              className={head.resolved_at ? 'ink-thread ink-done' : 'ink-thread'}
+            >
               <Button
                 size="sm"
                 variant="quiet"

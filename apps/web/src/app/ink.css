@@ -259,6 +259,12 @@
   display: grid;
   gap: 24px;
 }
+/* На телефоне открыл комментарии — они сразу на виду, над листами. */
+@media (max-width: 899px) {
+  .ink-talk-first .ink-side {
+    order: -1;
+  }
+}
 @media (min-width: 900px) {
   .ink-with-talk {
     grid-template-columns: minmax(0, 1fr) 300px;

@@ -76,6 +76,7 @@ describe('оболочка: навигация', () => {
     );
     const { rerender } = render(dock([ITEMS[0]!, ITEMS[2]!]));
     rerender(dock(ITEMS));
+    act(() => loop().frame(16));
     const places = ITEMS.map(
       (it) => screen.getByRole('button', { name: it.label }).style.translate,
     );

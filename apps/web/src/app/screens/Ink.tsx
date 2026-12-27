@@ -616,7 +616,7 @@ function Notebook({ id }: { id: string }) {
       {data && pages.length === 0 && (
         <Note>Листы ещё не приехали с планшета. Они появятся здесь сами.</Note>
       )}
-      <div className={talking ? 'ink-with-talk' : undefined}>
+      <div className={talking ? 'ink-with-talk ink-talk-first' : undefined}>
         <div className="ink-pages">
           {pages.map((page, index) => (
             <TalkSheet key={page.id} state={state} page={page} hidden={!talking || endless}>
