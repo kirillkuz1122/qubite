@@ -689,9 +689,9 @@ button.q-lrow {
   cursor: pointer;
 }
 @media (min-width: 900px) {
-  /* по центру колонки, а не окна: слева боковая панель 248 px */
+  /* по центру колонки, а не окна: слева боковая панель (`--side`, обычно 248 px) */
   .q-toast-wrap {
-    left: 264px;
+    left: calc(var(--side, 248px) + 16px);
   }
 }
 

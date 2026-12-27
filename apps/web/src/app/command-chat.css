@@ -1,7 +1,7 @@
 .q-wide:has(.command-chat-popover) {
   align-items: flex-end;
   padding-bottom: 24px;
-  padding-left: calc(248px + 24px);
+  padding-left: calc(var(--side, 248px) + 24px);
 }
 
 .q-wide .command-chat {
