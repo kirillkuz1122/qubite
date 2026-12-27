@@ -71,6 +71,7 @@ import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.Layer
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Place
 import online.qubiteapp.app.ink.model.Tape

@@ -31,6 +31,8 @@ object InkCodec {
     // Виды от 3 — предметы в рамке, их номера у [Framed].
     private const val STROKE = 1
     private const val AREA = 2
+    private const val TEXT = 3
+    private const val PICTURE = 4
 
     /** Дальше — виды из более новых версий: внутри может быть что угодно. */
     private const val LAST_FRAMED = Framed.SCHEME
