@@ -79,29 +79,27 @@ function Drawings() {
         )}
       </div>
       {shelf && SHELF[shelf.state] && <p className="ink-state">{SHELF[shelf.state]}</p>}
-      {inkBin() && (
-        <nav className="ink-folders" aria-label="Папки">
-          {[
-            { label: 'Все', on: !bin && !place, pick: () => (setBin(false), setFolder('')) },
-            ...folders.map((name) => ({
-              label: name,
-              on: place === name,
-              pick: () => (setBin(false), setFolder(name)),
-            })),
-            { label: 'Корзина', on: bin, pick: () => setBin(true) },
-          ].map(({ label, on, pick }) => (
-            <Button
-              key={label}
-              size="sm"
-              variant="quiet"
-              className={on ? 'ink-folder q-on' : 'ink-folder'}
-              aria-pressed={on}
-              onClick={pick}
-            >
-              {label}
-            </Button>
-          ))}
-        </nav>
+      {inkBin() && (folders.length > 0 || bin || all.length > 0) && (
+        <div className="ink-folders">
+          <Segmented
+            label="Папки"
+            variant="chips"
+            value={bin ? BIN : place}
+            options={[
+              { value: '', label: 'Все' },
+              ...folders.map((name) => ({
+                value: name,
+                label: name,
+                count: all.filter((item) => item.folder === name).length,
+              })),
+              { value: BIN, label: 'Корзина' },
+            ]}
+            onChange={(value) => {
+              setBin(value === BIN);
+              setFolder(value === BIN ? '' : value);
+            }}
+          />
+        </div>
       )}
       {list.isError && (
         <Note tone="bad">Не удалось загрузить рисунки. Проверьте связь и обновите страницу.</Note>
@@ -161,6 +159,9 @@ function Drawings() {
     </section>
   );
 }
+
+/** «Корзина» в ряду папок: такого имени у папки не бывает. */
+const BIN = '\u0000bin';
 
 /** Строки рукописи, где нашлось: нажать — открыть лист на этом месте. */
 function Hits({ item, onOpen }: { item: InkItem; onOpen: (hit: InkHit) => void }) {
