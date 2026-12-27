@@ -29,6 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.model.Gone
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
@@ -137,12 +138,12 @@ object InkSync {
                 throw error
             }
             val sent = book.title
-            book = store.update(id, touch = false) { it.copy(created = true, titleWaiting = it.title != sent) } ?: return true
+            book = store.update(id, touch = false) { it.copy(created = true, placeWaiting = it.title != sent || it.folder.isNotEmpty() || it.trashed > 0) } ?: return true
         }
-        if (book.titleWaiting) {
-            val sent = book.title
-            api.send("PATCH", path, JSONObject().put("title", sent))
-            store.update(id, touch = false) { it.copy(titleWaiting = it.title != sent) }
+        if (book.placeWaiting) {
+            val sent = book
+            api.send("PATCH", path, JSONObject().put("title", sent.title).put("folder", sent.folder).put("trashed", sent.trashed > 0))
+            store.update(id, touch = false) { it.copy(placeWaiting = it.title != sent.title || it.folder != sent.folder || (it.trashed > 0) != (sent.trashed > 0)) }
         }
         if (book.pdf && !book.pdfSent) {
             api.upload("$path/pdf", store.pdf(id), "application/pdf")
@@ -196,14 +197,19 @@ object InkSync {
 
     private fun pull(store: InkStore, api: Api) {
         val items = api.get("/api/v1/ink").getJSONArray("items").objects()
+        val bin = api.get("/api/v1/ink?trash=true").getJSONArray("items").objects()
         val known = store.notebooks.value
-        for (item in items) {
+        for (item in items + bin) {
             val id = item.getString("id"); val mine = known[id]
-            if (mine?.deleted == true) continue
-            val updated = try { OffsetDateTime.parse(item.getString("updated_at")).toInstant().toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
+            val trashed = if (item.isNull("trashed_at")) 0L else millis(item.getString("trashed_at"))
+            // Чужая корзина этому планшету не нужна: вернут — приедет.
+            if (mine?.deleted == true || (mine == null && trashed > 0)) continue
+            // Название, папка и корзина — кто изменил последним; здесь изменённое ещё уйдёт на сервер.
+            if (mine != null && !mine.placeWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title"), folder = item.optString("folder"), trashed = trashed) }
+            val updated = millis(item.getString("updated_at"))
+            if (trashed > 0) continue
             val full = if (mine == null || item.getInt("pages") != mine.pages.size || updated > mine.updated + 1_000 || mine.pages.any { it.revision == 0L }) api.get("/api/v1/ink/$id") else continue
-            if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true))
-            else if (!mine.titleWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title")) }
+            if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true, folder = item.optString("folder")))
             if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
             full.optJSONArray("files")?.let { names -> for (i in 0 until names.length()) {
                 val file = store.file(id, names.getString(i)) ?: continue
@@ -218,18 +224,21 @@ object InkSync {
                 val server = api.get("/api/v1/ink/$id/pages/$pageId")
                 store.receive(id, pageOf(server), InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT)))
             }
-            // Удалённое на другом устройстве и не тронутое здесь — убрать.
+            // Удалённое на другом устройстве и не тронутое здесь — в корзину и здесь.
             val there = pages.mapTo(HashSet()) { it.getString("id") }
             store.update(id, touch = false) { book ->
-                val left = book.pages.filter { it.id in there || it.revision == 0L || it.waiting }
-                if (left.isEmpty()) book else book.copy(pages = left, updated = maxOf(book.updated, updated))
+                val (left, gone) = book.pages.partition { it.id in there || it.revision == 0L || it.waiting }
+                val back = book.trash.filter { it.page.id !in there }
+                if (left.isEmpty()) book else book.copy(pages = left, updated = maxOf(book.updated, updated), trash = back + gone.map { Gone(it, System.currentTimeMillis()) })
             }
             cover(store, id)
         }
         // Тетради, удалённые на другом устройстве.
-        val there = items.mapTo(HashSet()) { it.getString("id") }
+        val there = (items + bin).mapTo(HashSet()) { it.getString("id") }
         for (book in store.notebooks.value.values) if (book.created && !book.waiting && book.id !in there) store.forget(book.id)
     }
+
+    private fun millis(time: String) = try { OffsetDateTime.parse(time).toInstant().toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
 
     /** Обложка для списка: первый лист тетради или весь черновик. */
     fun cover(store: InkStore, id: String) {
@@ -242,7 +251,7 @@ object InkSync {
 
     /** Прочитать почерк на изменившихся листах и отдать текст поиску вместе с местами строк. Не вышло — не беда, попробуем позже. */
     private suspend fun read(context: Context, store: InkStore, api: Api) {
-        val todo = store.notebooks.value.values.filter { it.created && !it.deleted }
+        val todo = store.notebooks.value.values.filter { it.created && it.shown }
             .flatMap { book -> book.pages.filter { !it.waiting && it.read != it.edits }.map { book.id to it } }
         if (todo.isEmpty()) return
         try {

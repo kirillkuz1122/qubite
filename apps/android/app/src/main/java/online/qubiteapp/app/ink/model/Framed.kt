@@ -40,23 +40,50 @@ data class Frame(val cx: Float, val cy: Float, val width: Float, val height: Flo
 }
 
 /**
- * Предмет в рамке: картинка, текст, таблица, карточка, график. В файле — JSON ([toJson]), поэтому новое поле старое
+ * Предмет в рамке: картинка, текст, таблица, карточка, лента. В файле — JSON ([toJson]), поэтому новое поле старое
  * приложение просто не заметит.
  */
 sealed class Framed : InkItem() {
     abstract val frame: Frame
+    /** Вид в файле страницы: номера не менять. */
+    abstract val kind: Int
     final override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { frame.box }
     /** Та же вещь, но другая рамка, место или ID. Пустые аргументы — как было. */
     abstract fun copy(frame: Frame = this.frame, place: Place = this.place, id: UUID = UUID.randomUUID()): Framed
     abstract fun toJson(): JSONObject
     final override fun at(place: Place) = copy(place = place)
     override fun turned(turn: Turn): Framed = copy(frame = frame.turned(turn))
+    /** Файлы тетради, без которых предмет не показать. */
+    open val files: List<String> get() = emptyList()
+
+    companion object {
+        const val TEXT = 3
+        const val PICTURE = 4
+        const val TABLE = 5
+        const val CARD = 6
+        const val TAPE = 7
+
+        /** null — вид из более новой версии приложения. */
+        fun of(kind: Int, o: JSONObject, place: Place, id: UUID): Framed? {
+            val frame = Frame.of(o.getJSONArray("frame"))
+            return when (kind) {
+                TEXT -> TextBox.of(o, frame, place, id)
+                PICTURE -> Picture.of(o, frame, place, id)
+                TABLE -> Table.of(o, frame, place, id)
+                CARD -> Card.of(o, frame, place, id)
+                TAPE -> Tape(o.getInt("color"), o.optBoolean("open"), frame, place, id)
+                else -> null
+            }
+        }
+    }
 }
 
 /** Картинка из файла тетради. [crop] — какая часть видна, в долях 0…1. */
 class Picture(
     val file: String, override val frame: Frame, val crop: Box = WHOLE, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
 ) : Framed() {
+    override val kind get() = PICTURE
+    override val files get() = listOf(file)
     override fun copy(frame: Frame, place: Place, id: UUID) = Picture(file, frame, crop, place, id)
     fun cropped(frame: Frame, crop: Box) = Picture(file, frame, crop, place)
     override fun toJson(): JSONObject = JSONObject().put("file", file).put("crop", JSONArray(listOf(crop.left, crop.top, crop.right, crop.bottom).map { it.toDouble() }))
@@ -75,6 +102,7 @@ class TextBox(
     val text: String, val size: Float, val color: Int, override val frame: Frame, val center: Boolean = false,
     override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
 ) : Framed() {
+    override val kind get() = TEXT
     override fun copy(frame: Frame, place: Place, id: UUID) = TextBox(text, size, color, frame, center, place, id)
     fun with(text: String = this.text, size: Float = this.size, color: Int = this.color, center: Boolean = this.center, frame: Frame = this.frame) =
         TextBox(text, size, color, frame, center, place)
@@ -88,4 +116,59 @@ class TextBox(
         fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) =
             TextBox(o.getString("text"), o.getDouble("size").toFloat(), o.getInt("color"), frame, o.optBoolean("center"), place, id)
     }
+}
+
+/**
+ * Таблица. [widths] и [heights] — доли рамки, [size] — кегль, [head] — первая строка — заголовок. Пустые клетки — место для
+ * письма от руки.
+ */
+class Table(
+    val cells: List<List<String>>, val widths: List<Float>, val heights: List<Float>, val size: Float, val color: Int, val head: Boolean,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    override val kind get() = TABLE
+    val rows get() = cells.size
+    val columns get() = widths.size
+    override fun copy(frame: Frame, place: Place, id: UUID) = Table(cells, widths, heights, size, color, head, frame, place, id)
+    override fun turned(turn: Turn) = Table(cells, widths, heights, size * turn.scale, color, head, frame.turned(turn), place)
+    fun painted(color: Int) = Table(cells, widths, heights, size, color, head, frame, place)
+    override fun toJson(): JSONObject = JSONObject().put("cells", JSONArray(cells.map { JSONArray(it) })).put("widths", JSONArray(widths.map { it.toDouble() }))
+        .put("heights", JSONArray(heights.map { it.toDouble() })).put("size", size.toDouble()).put("color", color).put("head", head)
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID): Table {
+            fun JSONArray.floats() = List(length()) { getDouble(it).toFloat() }
+            val widths = o.getJSONArray("widths").floats(); val heights = o.getJSONArray("heights").floats()
+            val cells = o.getJSONArray("cells").let { all -> List(all.length()) { r -> all.getJSONArray(r).let { row -> List(widths.size) { c -> row.optString(c) } } } }
+            if (cells.isEmpty() || widths.isEmpty() || heights.size != cells.size) throw org.json.JSONException("таблица не сходится")
+            return Table(cells, widths, heights, o.getDouble("size").toFloat(), o.getInt("color"), o.optBoolean("head"), frame, place, id)
+        }
+    }
+}
+
+/** Ссылка или видео карточкой. [picture] — картинка из файлов тетради, [film] — видео по этой ссылке. */
+class Card(
+    val url: String, val title: String, val note: String, val picture: String, val film: Boolean,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    override val kind get() = CARD
+    override val files get() = if (picture.isEmpty()) emptyList() else listOf(picture)
+    override fun copy(frame: Frame, place: Place, id: UUID) = Card(url, title, note, picture, film, frame, place, id)
+    override fun toJson(): JSONObject = JSONObject().put("url", url).put("title", title).put("note", note).put("picture", picture).put("film", film)
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) =
+            Card(o.getString("url"), o.optString("title"), o.optString("note"), o.optString("picture"), o.optBoolean("film"), frame, place, id)
+    }
+}
+
+/** Лента поверх написанного: закрывает ответ. Коснулся — открылась ([open]), ещё раз — закрылась. */
+class Tape(
+    val color: Int, val open: Boolean, override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    override val kind get() = TAPE
+    override fun copy(frame: Frame, place: Place, id: UUID) = Tape(color, open, frame, place, id)
+    fun opened(open: Boolean) = Tape(color, open, frame, place)
+    fun painted(color: Int) = Tape(color, open, frame, place)
+    override fun toJson(): JSONObject = JSONObject().put("color", color).put("open", open)
 }

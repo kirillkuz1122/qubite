@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.text.StaticLayout
 import java.io.File
 import java.util.UUID
 import kotlin.math.ceil
@@ -20,6 +21,7 @@ import online.qubiteapp.app.ink.engine.InkShapes
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Foreign
 import online.qubiteapp.app.ink.model.Frame
@@ -30,6 +32,8 @@ import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
+import online.qubiteapp.app.ink.model.Table
+import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.box
 
@@ -78,8 +82,11 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         when (item) {
             is InkStroke -> stroke(canvas, item, scale, dark)
             is Area -> { body.color = Brushes.faded(Brushes.visible(item.color, dark), item.opacity); for (coat in InkShapes[item].coats) canvas.drawPath(coat.path, body) }
-            is TextBox -> text(canvas, item, dark)
+            is TextBox -> framed(canvas, item.frame) { text(canvas, RichText.layout(item), 0f, 0f, Brushes.visible(item.color, dark)) }
             is Picture -> picture(canvas, item, scale)
+            is Table -> table(canvas, item, scale, dark)
+            is Card -> card(canvas, item, scale, dark)
+            is Tape -> tape(canvas, item)
             is Foreign -> {}
         }
     }
@@ -102,19 +109,87 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         photo.blendMode = null; photo.colorFilter = null
     }
 
-    private fun text(canvas: Canvas, item: TextBox, dark: Boolean) = framed(canvas, item.frame) {
-        val layout = RichText.layout(item)
-        canvas.scale(1 / RichText.SCALE, 1 / RichText.SCALE)
+    /** Текст левым верхним углом в точке. */
+    private fun text(canvas: Canvas, layout: StaticLayout, x: Float, y: Float, color: Int) {
+        val saved = canvas.save()
+        canvas.translate(x, y); canvas.scale(1 / RichText.SCALE, 1 / RichText.SCALE)
         // Одну раскладку рисуют несколько потоков, а кисть у неё общая: по очереди.
-        synchronized(layout) { layout.paint.color = Brushes.visible(item.color, dark); layout.draw(canvas) }
+        synchronized(layout) { layout.paint.color = color; layout.draw(canvas) }
+        canvas.restoreToCount(saved)
     }
 
-    private fun picture(canvas: Canvas, item: Picture, scale: Float) = framed(canvas, item.frame) {
-        val to = RectF(0f, 0f, item.frame.width, item.frame.height)
-        val image = files(item.file)?.let { Pictures.get(it, (item.frame.width / item.crop.width.coerceAtLeast(.01f) * scale).toInt()) }
-        if (image == null) { fill.color = 0x22968D82; canvas.drawRect(to, fill); return@framed }
-        val from = Rect((item.crop.left * image.width).toInt(), (item.crop.top * image.height).toInt(), (item.crop.right * image.width).toInt(), (item.crop.bottom * image.height).toInt())
+    private fun picture(canvas: Canvas, item: Picture, scale: Float) = framed(canvas, item.frame) { image(canvas, item.file, item.crop, RectF(0f, 0f, item.frame.width, item.frame.height), scale) }
+
+    /** Часть [crop] картинки из файла тетради на место [to]; null — середина, сколько поместится. Файл ещё не приехал — серое место. */
+    private fun image(canvas: Canvas, file: String, crop: Box?, to: RectF, scale: Float) {
+        val image = files(file)?.let { Pictures.get(it, (to.width() / (crop?.width ?: 1f).coerceAtLeast(.01f) * scale).toInt()) }
+        if (image == null) { fill.color = 0x22968D82; canvas.drawRect(to, fill); return }
+        val part = crop ?: run {
+            val k = maxOf(to.width() / image.width, to.height() / image.height); val w = to.width() / k / image.width; val h = to.height() / k / image.height
+            Box((1 - w) / 2, (1 - h) / 2, (1 + w) / 2, (1 + h) / 2)
+        }
+        val from = Rect((part.left * image.width).toInt(), (part.top * image.height).toInt(), (part.right * image.width).toInt(), (part.bottom * image.height).toInt())
         canvas.drawBitmap(image, from, to, photo)
+    }
+
+    private fun table(canvas: Canvas, item: Table, scale: Float, dark: Boolean) = framed(canvas, item.frame) {
+        val w = item.frame.width; val h = item.frame.height; val ink = Brushes.visible(item.color, dark)
+        if (item.head) { fill.color = Brushes.faded(ink, .08f); canvas.drawRect(0f, 0f, w, h * item.heights[0], fill) }
+        rule.color = Brushes.faded(ink, .75f); rule.strokeWidth = maxOf(1.6f, 1f / scale)
+        var y = 0f
+        canvas.drawLine(0f, 0f, w, 0f, rule)
+        item.cells.forEachIndexed { r, row ->
+            var x = 0f
+            row.forEachIndexed { c, cell ->
+                val wide = item.widths[c] * w
+                if (cell.isNotBlank()) text(canvas, RichText.part(item.id, r * item.columns + c) { RichText.build(if (item.head && r == 0) "**$cell**" else cell, item.size, wide - 2 * Tables.PAD, false) }, x + Tables.PAD, y + Tables.PAD, ink)
+                x += wide
+            }
+            y += item.heights[r] * h
+            canvas.drawLine(0f, y, w, y, rule)
+        }
+        var x = 0f
+        canvas.drawLine(0f, 0f, 0f, h, rule)
+        for (part in item.widths) { x += part * w; canvas.drawLine(x, 0f, x, h, rule) }
+    }
+
+    /** Карточка ссылки: картинка слева, рядом название и сайт; у видео — знак воспроизведения. */
+    private fun card(canvas: Canvas, item: Card, scale: Float, dark: Boolean) = framed(canvas, item.frame) {
+        val w = item.frame.width; val h = item.frame.height; val r = h * .09f; val all = RectF(0f, 0f, w, h)
+        val ink = Brushes.visible(0, dark)
+        body.color = if (dark) 0xFF24211D.toInt() else 0xFFF6F0E5.toInt(); canvas.drawRoundRect(all, r, r, body)
+        val side = if (item.picture.isEmpty() && !item.film) 0f else h * 1.5f
+        if (side > 0) {
+            val saved = canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(all, r, r, Path.Direction.CW) }); canvas.clipRect(0f, 0f, side, h)
+            if (item.picture.isEmpty()) { fill.color = 0x33968D82; canvas.drawRect(0f, 0f, side, h, fill) } else image(canvas, item.picture, null, RectF(0f, 0f, side, h), scale)
+            canvas.restoreToCount(saved)
+            if (item.film) {
+                body.color = 0xB3100F0D.toInt(); canvas.drawCircle(side / 2, h / 2, h * .2f, body)
+                body.color = 0xFFFFFFFF.toInt(); val t = h * .09f
+                canvas.drawPath(Path().apply { moveTo(side / 2 - t * .75f, h / 2 - t); lineTo(side / 2 + t * 1.05f, h / 2); lineTo(side / 2 - t * .75f, h / 2 + t); close() }, body)
+            }
+        }
+        val pad = h * .12f; val size = h * .155f; val room = w - side - 2 * pad
+        val saved = canvas.save(); canvas.clipRect(0f, pad * .6f, w, h - pad * .5f)
+        val title = RichText.part(item.id, 0) { RichText.build("**${item.title.ifBlank { item.url }.replace("*", "")}**", size, room, false) }
+        val lines = minOf(title.lineCount, 3); val high = title.getLineBottom(lines - 1) / RichText.SCALE
+        val clip = canvas.save(); canvas.clipRect(0f, 0f, w, pad + high); text(canvas, title, side + pad, pad, ink); canvas.restoreToCount(clip)
+        if (item.note.isNotBlank()) text(canvas, RichText.part(item.id, 1) { RichText.build(item.note, size * .82f, room, false) }, side + pad, pad + high + size * .3f, Brushes.faded(ink, .62f))
+        canvas.restoreToCount(saved)
+        neat.color = Brushes.faded(ink, .28f); neat.strokeWidth = maxOf(1.4f, 1f / scale); canvas.drawRoundRect(all, r, r, neat)
+    }
+
+    /** Лента: плотная, с косыми полосками; открытая — едва видна, под ней читается ответ. */
+    private fun tape(canvas: Canvas, item: Tape) = framed(canvas, item.frame) {
+        val w = item.frame.width; val h = item.frame.height; val share = if (item.open) .16f else 1f
+        val all = RectF(0f, 0f, w, h); val color = if (item.color == InkStroke.INK_COLOR) 0xFF968D82.toInt() else item.color
+        body.color = Brushes.faded(color, share); canvas.drawRoundRect(all, h * .1f, h * .1f, body)
+        val saved = canvas.save(); canvas.clipRect(all)
+        neat.color = Brushes.faded(0x40FFFFFF, share); neat.strokeWidth = h * .14f; neat.strokeCap = Paint.Cap.BUTT
+        var x = -h; while (x < w) { canvas.drawLine(x, h, x + h, 0f, neat); x += h * .5f }
+        neat.strokeCap = Paint.Cap.ROUND
+        canvas.restoreToCount(saved)
     }
 
     /** Нарисовать в рамке: начало — её левый верхний угол, оси повёрнуты вместе с ней. */
@@ -155,8 +230,8 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         if (paper == Paper.Blank) return
         rule.color = if (dark) 0x24F3EDE3 else 0x2A3A6EA5
         rule.strokeWidth = maxOf(1f, 1f / scale)
-        // Клетка 5 мм, строка 8 мм. На мелком масштабе черновика линии реже, иначе сплошная серость.
-        var step = if (style.step > 0) style.step else if (paper == Paper.Lines) 38.1f else 23.8f
+        // На мелком масштабе черновика линии реже, иначе сплошная серость.
+        var step = step(paper, style)
         while (step * scale < 7f) step *= if (paper == Paper.Lines) 2f else 5f
         val rows = floor(area.top / step).toInt()..ceil(area.bottom / step).toInt()
         val columns = floor(area.left / step).toInt()..ceil(area.right / step).toInt()
@@ -193,9 +268,9 @@ class PagePainter(private val files: (String) -> File? = { null }) {
 
     class Walls(val width: Int, val height: Int, val mask: BooleanArray)
 
-    /** Где на листе линии: стены для заливки. Маркер и сама заливка — не стены. */
+    /** Где на листе линии: стены для заливки. Маркер и сама заливка — не стены, а линии таблицы — стены: клетки красят. */
     fun walls(content: Content, area: Box, scale: Float): Walls {
-        val picture = cutout(content.order.flatMap { it.second }.filter { it.bounds.touches(area) && it is InkStroke && it.pen != PenKind.Highlighter }, area, scale, dark = false)
+        val picture = cutout(content.order.flatMap { it.second }.filter { it.bounds.touches(area) && (it is InkStroke && it.pen != PenKind.Highlighter || it is Table) }, area, scale, dark = false)
         val width = picture.width; val height = picture.height
         val pixels = IntArray(width * height)
         picture.getPixels(pixels, 0, width, 0, 0, width, height); picture.recycle()
@@ -204,6 +279,8 @@ class PagePainter(private val files: (String) -> File? = { null }) {
 
     companion object {
         const val MAX_SIDE = 4096f
+        /** Шаг разлиновки в единицах листа: клетка 5 мм, строка 8 мм, если не выбрали другой. */
+        fun step(paper: Paper, style: PageStyle) = if (style.step > 0) style.step else if (paper == Paper.Lines) 38.1f else 23.8f
         /** Штрих тоньше этого, px, рисуется простой линией. */
         private const val THIN = 1.7f
         private val INVERTED = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(-1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f)))

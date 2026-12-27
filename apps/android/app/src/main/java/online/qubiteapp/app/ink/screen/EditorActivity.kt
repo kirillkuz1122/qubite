@@ -1,17 +1,25 @@
 package online.qubiteapp.app.ink.screen
 
+import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,10 +29,14 @@ import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.PageInfo
+import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PdfPages
+import online.qubiteapp.app.ink.view.Pictures
+import online.qubiteapp.app.ink.view.insertPicture
 import online.qubiteapp.app.ui.QubiteTheme
 
 /** Открытая тетрадь или черновик. */
@@ -37,6 +49,14 @@ class EditorActivity : ComponentActivity() {
     private var pdf: PdfPages? = null
     var broken by mutableStateOf(false)
         private set
+    /** Свои основы листов, свежие — первыми. */
+    var templates by mutableStateOf<List<File>>(emptyList())
+        private set
+
+    private val gallery = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) addPicture(uri) }
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { done -> if (done) addPicture(Uri.fromFile(photo())) }
+    private val base = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) addTemplate(uri) }
+    private var basePage: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -54,6 +74,7 @@ class EditorActivity : ComponentActivity() {
         val app = application as QubiteApp
         doc = InkDocument(store, book.id, app.scope) { InkSync.poke(app, app.scope) }
         view = InkView(this, doc, settings, lifecycleScope)
+        readTemplates()
         setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings) } }
         lifecycleScope.launch {
             if (book.pdf && store.pdf(book.id).exists()) try {
@@ -68,6 +89,69 @@ class EditorActivity : ComponentActivity() {
         lifecycleScope.launch { store.outsideChanges.collect { change ->
             if (change.notebook == book.id) store[book.id]?.pages?.firstOrNull { it.id == change.page }?.let { doc.receive(it, change.before, change.content) }
         } }
+    }
+
+    // ------------------------------------------------------------ картинки и основы листов
+
+    fun pickPicture() = gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    private fun photo() = File(File(cacheDir, "share").apply { mkdirs() }, "photo.jpg")
+    fun takePhoto() = try { camera.launch(FileProvider.getUriForFile(this, "$packageName.files", photo())) } catch (_: ActivityNotFoundException) { say("Нет приложения камеры") }
+
+    private fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private fun addPicture(uri: Uri) {
+        if (!::view.isInitialized) return
+        lifecycleScope.launch {
+            try {
+                val (name, w, h) = withContext(Dispatchers.IO) { Pictures.import(this@EditorActivity, uri, doc.files) }
+                doc.attached(name); view.insertPicture(name, w, h)
+            } catch (error: IOException) { say(error.message ?: "Картинка не открывается") }
+        }
+    }
+
+    /** Ссылка из буфера обмена, если там ссылка. */
+    fun copiedLink(): String? {
+        val board = getSystemService(ClipboardManager::class.java)
+        if (board.primaryClipDescription?.hasMimeType("text/*") != true) return null
+        return board.primaryClip?.getItemAt(0)?.text?.toString()?.trim()?.takeIf { it.startsWith("http") && ' ' !in it }
+    }
+
+    private fun readTemplates() { templates = store.bases.listFiles { file -> file.extension == "jpg" || file.extension == "png" }.orEmpty().sortedByDescending { it.lastModified() } }
+    fun pickTemplate(page: DocPage) { basePage = page.info.id; base.launch(arrayOf("image/*", "application/pdf")) }
+
+    private fun addTemplate(uri: Uri) {
+        lifecycleScope.launch {
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    if (contentResolver.getType(uri) != "application/pdf") Pictures.import(this@EditorActivity, uri, store.bases).first
+                    else {
+                        val temp = File(cacheDir, "base.pdf")
+                        try {
+                            contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it) } } ?: throw IOException("Файл не открывается")
+                            val picture = PdfPages(temp).use { it.picture(0, 2_000) } ?: throw IOException("В PDF нет страниц")
+                            Pictures.save(picture.copy(Bitmap.Config.ARGB_8888, false).apply { setHasAlpha(false) }, store.bases).first
+                        } finally { temp.delete() }
+                    }
+                }
+                readTemplates()
+                doc.page(basePage.orEmpty())?.let { useTemplate(it, File(store.bases, name)) }
+            } catch (error: IOException) { say(error.message ?: "Файл не открывается") }
+        }
+    }
+
+    /** Основа ложится под рисунок; лист принимает её пропорции, своя разлиновка на нём не нужна. */
+    fun useTemplate(page: DocPage, file: File) {
+        val content = page.content ?: return
+        lifecycleScope.launch {
+            val size = withContext(Dispatchers.IO) {
+                val copy = File(doc.files.apply { mkdirs() }, file.name)
+                if (!copy.exists()) file.copyTo(copy)
+                Pictures.size(copy)
+            } ?: return@launch
+            doc.attached(file.name)
+            doc.reshape(page) { it.copy(paper = Paper.Blank, height = if (doc.canvas) it.height else it.width * size.second / size.first) }
+            doc.edit(page, (page.content ?: content).let { it.with(style = it.style.copy(template = file.name)) })
+        }
     }
 
     private fun fetch(id: String) {

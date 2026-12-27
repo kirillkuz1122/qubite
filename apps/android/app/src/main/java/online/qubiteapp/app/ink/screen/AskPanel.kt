@@ -44,7 +44,11 @@ import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.ApiException
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Think
+import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.Mark
+import online.qubiteapp.app.ink.view.insertText
+import online.qubiteapp.app.ink.view.mark
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel
@@ -57,7 +61,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Разговор про один обведённый кусок. */
-class AskState(val cut: InkView.Cut) {
+class AskState(val cut: Cut) {
     class Turn(val question: String, val answer: String)
     val turns = mutableStateListOf<Turn>()
     var waiting by mutableStateOf<String?>(null)
@@ -93,7 +97,7 @@ class AskState(val cut: InkView.Cut) {
         val marks = data.optJSONArray("steps")?.objects().orEmpty().mapNotNull { step ->
             val b = step.optJSONArray("box")?.takeIf { it.length() == 4 } ?: return@mapNotNull null
             val a = cut.area; val x = b.getDouble(0).toFloat(); val y = b.getDouble(1).toFloat()
-            InkView.Mark(Area(a.left + x * a.width, a.top + y * a.height, a.left + (x + b.getDouble(2).toFloat()) * a.width, a.top + (y + b.getDouble(3).toFloat()) * a.height),
+            Mark(Area(a.left + x * a.width, a.top + y * a.height, a.left + (x + b.getDouble(2).toFloat()) * a.width, a.top + (y + b.getDouble(3).toFloat()) * a.height),
                 step.optBoolean("ok", true), step.optString("note"))
         }
         if (marks.isNotEmpty()) view.mark(cut.page, marks)

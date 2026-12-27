@@ -55,8 +55,10 @@ import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.sync.Think
+import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.Typing
+import online.qubiteapp.app.ink.view.insertText
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel
@@ -108,7 +110,7 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
 
 /** Рукопись — печатным текстом: прочитать, поправить глазами и положить на лист или скопировать. */
 @Composable
-fun ToText(cut: InkView.Cut, view: InkView, wide: Boolean, close: () -> Unit) {
+fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
     val c = LocalColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

@@ -35,11 +35,16 @@ class Content(val items: List<InkItem> = emptyList(), val layers: List<Layer> = 
     fun free(item: InkItem) = !item.place.locked && layer(item).let { it.visible && !it.locked }
     fun with(items: List<InkItem> = this.items, layers: List<Layer> = this.layers, style: PageStyle = this.style) = Content(items, layers, style)
 
-    /** Картинки — как вклеенные в тетрадь, на них пишут; заливка — под линиями, маркер — под чернилами. Остальное — в порядке появления. */
+    /**
+     * Картинки — как вклеенные в тетрадь, на них пишут; заливка — под линиями, маркер — под чернилами, лента — поверх всего.
+     * Остальное — в порядке появления.
+     */
     private fun rank(item: InkItem) = when {
-        item is Picture -> 0
+        item is Picture || item is Card -> 0
         item is Area -> 1
         item is InkStroke && item.pen == PenKind.Highlighter -> 2
-        else -> 3
+        item is Table -> 3
+        item is Tape -> 5
+        else -> 4
     }
 }

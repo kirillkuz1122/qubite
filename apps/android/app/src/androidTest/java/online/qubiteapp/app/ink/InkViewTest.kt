@@ -38,8 +38,9 @@ import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.screen.EditorActivity
-import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.Mark
 import online.qubiteapp.app.ink.view.Typing
+import online.qubiteapp.app.ink.view.mark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -256,7 +257,7 @@ class InkViewTest {
     /** Проверка ложится отдельным слоем, повторная — заменяет прошлую. */
     @Test fun checkMarksComeOnTheirOwnLayer() = open(listOf(stroke(List(40) { (120f + it * 5) to 200f }), stroke(List(40) { (120f + it * 5) to 280f }))) {
         val page = on { it.doc.pages[0] }
-        val marks = listOf(InkView.Mark(Box(120f, 180f, 320f, 220f), true, ""), InkView.Mark(Box(120f, 260f, 320f, 300f), false, "2·9,8·12 = 235,2, а не 245,2"))
+        val marks = listOf(Mark(Box(120f, 180f, 320f, 220f), true, ""), Mark(Box(120f, 260f, 320f, 300f), false, "2·9,8·12 = 235,2, а не 245,2"))
         on { it.view.mark(page, marks) }
         shot("t8-proverka")
         assertEquals(listOf("Слой 1", "Проверка"), on { page.content!!.layers.map { it.name } })
