@@ -14,6 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import online.qubiteapp.app.BuildConfig
+import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.model.InkStore
 import org.json.JSONObject
 
@@ -68,7 +69,6 @@ class Api(context: Context) {
     }
 
     companion object {
-        const val SITE = "https://app.qubiteapp.online"
         private val JSON = "application/json".toMediaType()
         private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
         /** Для PDF и вопроса агенту: модель может думать пару минут. */

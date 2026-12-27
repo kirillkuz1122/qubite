@@ -85,7 +85,7 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
             busy = false
         }
     }
-    if (start.isEmpty()) Segmented(listOf(false to "Мой текст", true to "Конспект по теме"), topic, { topic = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp))
+    if (start.isEmpty()) Segmented(listOf(false to "Мой текст", true to "Конспект по теме"), topic, { topic = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(
         text, { text = it.take(20_000) }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 260.dp).clip(shape).background(c.bg2).border(1.dp, c.line2, shape).semantics { contentDescription = if (topic) "Тема конспекта" else "Текст" }.verticalScroll(rememberScrollState()).padding(12.dp),
@@ -102,7 +102,7 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
     }
     QText("# в начале строки — заголовок, - — пункт списка.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
     Segmented(listOf(true to "Красивый", false to "Быстрый"), settings.scribeNeat, { settings.scribeNeat = it }, Modifier.fillMaxWidth())
-    QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.padding(top = 10.dp))
+    QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.padding(top = 12.dp))
     val look = Scribe.Look(settings.scribeSize, settings.scribeNeat, settings.color(), settings.pen, settings.size())
     val missing = remember(text, known) { Scribe(known, look).missing(text) }
     if (missing.isNotEmpty()) QText("В прописях нет: ${missing.take(20).joinToString(" ")}. На их месте останется пропуск.", QText.small, c.redInk, Modifier.padding(bottom = 8.dp))

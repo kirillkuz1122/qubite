@@ -267,7 +267,10 @@ test('приложение просит сразу открыть доступ',
   await mockDocs(page);
   await mock(page);
   await page.goto(`/ink/${ID}?pane=access`);
-  await expect(page.getByRole('dialog', { name: 'Кому открыто' })).toBeVisible();
+  const sheet = page.getByRole('dialog', { name: 'Кому открыто' });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/ink/${ID}$`));
 });
 

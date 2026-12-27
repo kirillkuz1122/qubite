@@ -84,6 +84,12 @@ import online.qubiteapp.app.ink.model.tight
 /** Метка комментария на листе: [n] — сколько в нём сообщений, [on] — он открыт. */
 class Pin(val id: String, val page: String, val x: Float, val y: Float, val n: Int, val on: Boolean)
 
+/**
+ * Боковые панели, которые вытягивают пальцем прямо с листа: вправо — левую, влево — правую, а открытую тем же движением
+ * задвигают обратно. [start] отвечает, есть ли что двигать.
+ */
+interface Swipes { fun start(right: Boolean): Boolean; fun move(dx: Float); fun end(velocity: Float) }
+
 /** [loupe] — окно для мелкого письма: тот же лист крупно, двигается только [aimAt], пишут и стирают. */
 @SuppressLint("ViewConstructor")
 class InkView(context: Context, internal val doc: InkDocument, internal val settings: InkSettings, private val scope: CoroutineScope, private val loupe: Boolean = false) : FrameLayout(context) {
@@ -115,6 +121,13 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var pins: List<Pin> = emptyList()
         set(value) { field = value; postInvalidateOnAnimation() }
     var onPin: (String) -> Unit = {}
+    var swipes: Swipes? = null
+    private enum class Swipe { No, Maybe, Yes }
+    private var swipe = Swipe.No
+    /** Сколько места справа занимает боковая панель, px: лист отъезжает от неё. */
+    var rightInset = 0f
+        set(value) { if (field != value) { field = value; if (fitted) { constrain(); settle() }; postInvalidateOnAnimation() } }
+    private val room get() = width - rightInset
     /** Лупу сдвинули пальцем. */
     var onSlide: () -> Unit = {}
     /** Место листа, которое сейчас в лупе. */
@@ -246,6 +259,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f); color = 0xFFFF7A2F.toInt() }
     private val blot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val frameLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2f); color = SKY }
+
+    /** Оранжевый нынешней темы: метки комментариев. */
+    var accent = 0xFFFF9852.toInt()
+        set(value) { field = value; postInvalidateOnAnimation() }
 
     /** Цвет стола вокруг листов. */
     var desk = 0xFFE9E2D6.toInt()
@@ -408,7 +425,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 tx = width / 2f - content.cx * scale
                 ty = (height + topInset) / 2f - content.cy * scale
             } else { tx = dp(24f); ty = topInset + dp(24f) }
-        } else { tx = width / 2f; ty = topInset + dp(16f) }
+        } else { tx = room / 2f; ty = topInset + dp(16f) }
         settle()
         aimed?.let { aimed = null; it() }
     }
@@ -420,7 +437,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (doc.canvas || loupe) return
         val half = doc.widest * scale / 2
         val pad = dp(16f)
-        tx = if (half * 2 + pad * 2 <= width) width / 2f else tx.coerceIn(width - half - pad, half + pad)
+        tx = if (half * 2 + pad * 2 <= room) room / 2f else tx.coerceIn(room - half - pad, half + pad)
         val top = topInset + pad
         val low = height - (doc.bottom + InkDocument.GAP + ADD) * scale - dp(24f)
         ty = if (low >= top) top else ty.coerceIn(low, top)
@@ -431,9 +448,19 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     fun showPage(index: Int) {
         val page = doc.pages.getOrNull(index) ?: return
-        finish(); scroller.forceFinished(true)
-        ty = topInset + dp(16f) - page.top * scale
-        constrain(); settle(); invalidate()
+        finish()
+        glideTo(tx, topInset + dp(16f) - page.top * scale)
+    }
+
+    /** Подвести лист плавно; издалека — сразу поближе, чтобы не листать всю тетрадь. */
+    private fun glideTo(x: Float, y: Float) {
+        scroller.forceFinished(true)
+        val fromX = tx; val fromY = ty
+        tx = x; ty = y; constrain(); settle()
+        val toX = tx; val toY = ty
+        tx = fromX; ty = if (abs(fromY - toY) > height * 2) toY + height * if (fromY > toY) 1f else -1f else fromY
+        scroller.startScroll(tx.toInt(), ty.toInt(), (toX - tx).toInt(), (toY - ty).toInt(), GLIDE_MS)
+        postInvalidateOnAnimation()
     }
 
     /** Место, которое надо показать, и до какого времени его подсвечивать. */
@@ -450,11 +477,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
     private var aimed: (() -> Unit)? = null
     private fun aimAt(page: DocPage, at: Box?) {
-        finish(); scroller.forceFinished(true)
+        finish()
         if (at == null) { showPage(doc.pages.indexOf(page)); return }
         if (doc.canvas) scale = base
-        tx = width / 2f - (page.left + at.cx) * scale; ty = (height + topInset) / 2f - (page.top + at.cy) * scale
-        constrain(); settle(); invalidate()
+        glideTo(room / 2f - (page.left + at.cx) * scale, (height + topInset) / 2f - (page.top + at.cy) * scale)
     }
 
     fun fitWidth() { finish(); scroller.forceFinished(true); fitted = false; invalidate() }
@@ -595,7 +621,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun drawPeople(canvas: Canvas) {
         for (pin in pins) doc.page(pin.page)?.let { page ->
             val x = ox(page) + pin.x * scale; val y = oy(page) + pin.y * scale; val r = dp(if (pin.on) 16f else 13f)
-            blot.color = PIN; canvas.drawCircle(x, y, r, blot)
+            blot.color = accent; canvas.drawCircle(x, y, r, blot)
             if (pin.on) canvas.drawCircle(x, y, r + dp(3f), guide)
             canvas.drawText(pin.n.toString(), x, y + dp(4.5f), number)
         }
@@ -763,16 +789,27 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val x = e.getX(i); val y = e.getY(i)
             ruling = rule?.let { onScreen(it).holds(x, y) } == true
             val onSelection = selectionBox()?.let { grown(it).contains(x, y) } == true
-            if (!ruling && !doc.closed && (settings.fingerDraws || onSelection)) { begin(e, i, finger = true); if (act != Act.None) return }
+            swipe = if (swipes != null && !ruling && !onSelection && swipable(x)) Swipe.Maybe else Swipe.No
+            if (swipe == Swipe.No && !ruling && !doc.closed && (settings.fingerDraws || onSelection)) { begin(e, i, finger = true); if (act != Act.None) return }
             postDelayed(press, PRESS_MS)
             heldFinger = e.getPointerId(i)
-        } else if (byFinger && act != Act.None) abort()
+        } else {
+            if (byFinger && act != Act.None) abort()
+            dropSwipe(0f)
+        }
         scroller.forceFinished(true)
         panning = true
         freeAngle = rule?.angle ?: 0f
         aim(e)
         if (e.pointerCount >= 3) { pinch = span; calm() }
     }
+
+    /** У края и там, где листу некуда ехать вбок, палец вбок тянет панель; рисуют пальцем — только у самого края. */
+    private fun swipable(x: Float): Boolean {
+        val edge = dp(if (settings.fingerDraws) 24f else 48f)
+        return x < edge || x > width - edge || !settings.fingerDraws && !doc.canvas && doc.widest * scale + dp(32f) <= room
+    }
+    private fun dropSwipe(velocity: Float) { if (swipe == Swipe.Yes) swipes?.end(velocity); swipe = Swipe.No }
 
     /** Запомнить середину и размах пальцев: от них считается движение. */
     private fun aim(e: MotionEvent, except: Int = -1) {
@@ -789,6 +826,14 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     private fun pan(e: MotionEvent) {
         velocity?.addMovement(e)
+        if (swipe == Swipe.Maybe) {
+            val dx = e.x - downX; val dy = e.y - downY
+            if (hypot(dx, dy) < dp(10f)) return // ещё не ясно, куда ведут
+            tapMoved = true; removeCallbacks(press)
+            swipe = if (abs(dy) <= abs(dx) * SLOPE && swipes?.start(dx > 0) == true) Swipe.Yes else Swipe.No
+            aim(e) // лист поедет отсюда, без рывка
+        }
+        if (swipe == Swipe.Yes) { swipes?.move(e.x - downX); return }
         val oldX = focusX; val oldY = focusY; val oldSpan = span; val oldAngle = fingersAngle
         aim(e)
         if (!tapMoved && (hypot(focusX - oldX, focusY - oldY) > slop / 2 || hypot(e.x - downX, e.y - downY) > slop)) { tapMoved = true; removeCallbacks(press) }
@@ -832,6 +877,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         removeCallbacks(press)
         if (!panning) return
         panning = false
+        if (swipe == Swipe.Yes) { velocity?.computeCurrentVelocity(1000); dropSwipe(velocity?.xVelocity ?: 0f); return }
+        swipe = Swipe.No
         calm()
         val quick = e.eventTime - tapTime < TAP_MS && !tapMoved
         when {
@@ -865,7 +912,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     override fun performClick(): Boolean { super.performClick(); return true }
     private fun buzz() = performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
 
-    private fun stopFingers() { removeCallbacks(press); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
+    private fun stopFingers() { removeCallbacks(press); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
 
     // ------------------------------------------------------------ линейка и симметрия
 
@@ -1531,7 +1578,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         /** Ширина нового текста, единицы листа. */
         const val NEW_TEXT = 520f
         const val SKY = 0xFF3EA9E8.toInt()
-        const val PIN = 0xFFFF8A3D.toInt()
         /** Сколько видна подпись того, кто рисует рядом. */
         const val GUEST_MS = 2_400L
         /** Высота места «Новый лист», единицы листа. */
@@ -1548,7 +1594,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val SNAP = 11f
         const val OVERLAP_MS = 100L
         const val SPOT_MS = 3_500L
+        const val GLIDE_MS = 380
         const val LIMIT = 10_000_000
         const val STRAIGHT = (PI / 12).toFloat()
+        /** Вбок — это не круче 30° (D-1140). */
+        const val SLOPE = .577f
     }
 }

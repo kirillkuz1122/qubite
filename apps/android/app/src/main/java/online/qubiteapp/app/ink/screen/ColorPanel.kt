@@ -60,7 +60,7 @@ fun ColorPanel(settings: InkSettings, close: () -> Unit) {
     val now = settings.shade
     val palette = settings.palette
     FloatingPanel(Modifier.padding(8.dp).width(392.dp)) {
-        Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 QText("Цвет", QText.window, c.ink, Modifier.weight(1f))
                 IconButton(DotIcons.Pipette, "Пипетка: взять цвет с листа", { settings.tool = Tool.Pick; close() })

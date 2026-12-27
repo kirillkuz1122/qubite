@@ -8,11 +8,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -57,9 +57,6 @@ import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.Pin
 import online.qubiteapp.app.ui.ButtonKind
-import online.qubiteapp.app.ui.DotIcons
-import online.qubiteapp.app.ui.FloatingPanel
-import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
@@ -81,7 +78,7 @@ fun talks(all: List<Comment>) = all.filter { it.parent == null }.map { head -> T
 
 /** Комментарии к местам на листах. [may] — можно писать; [mine] — своя тетрадь: можно убрать и чужой. [open] — какой раскрыт. */
 @Composable
-fun CommentsPanel(comments: Comments, live: Live, doc: InkDocument, view: InkView, may: Boolean, mine: Boolean, open: String?, onOpen: (String?) -> Unit, modifier: Modifier, close: () -> Unit) {
+fun ColumnScope.CommentsTab(comments: Comments, live: Live, doc: InkDocument, view: InkView, may: Boolean, mine: Boolean, open: String?, onOpen: (String?) -> Unit) {
     val c = LocalColors.current; val scope = rememberCoroutineScope()
     val all by comments.all.collectAsState()
     var placing by remember { mutableStateOf(false) }
@@ -102,46 +99,41 @@ fun CommentsPanel(comments: Comments, live: Live, doc: InkDocument, view: InkVie
     }
     DisposableEffect(view) { onDispose { view.pins = emptyList(); view.onPin = {} } }
 
-    FloatingPanel(modifier.imePadding()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { QText("Комментарии", QText.window, c.ink, Modifier.weight(1f)); IconButton(DotIcons.Close, "Закрыть комментарии", close) }
-            val here = spot
-            if (here != null) Write("Что сказать про это место", { text -> val (page, x, y) = here; comments.add(page.info.id, x, y, text).also { if (it == null) { spot = null; live.talk() } } }, { spot = null })
-            else if (may) QButton(if (placing) "Нажмите на место на листе" else "Новый комментарий", { placing = !placing }, Modifier.fillMaxWidth(), if (placing) ButtonKind.Plain else ButtonKind.Fill)
-            problem?.let { QText(it, QText.small, c.redInk) }
-            if (shown.isEmpty() && here == null) QText(if (may) "Комментариев пока нет: нажмите кнопку и выберите место." else "Комментариев пока нет.", QText.small, c.mute)
-            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(shown, key = { it.head.id }) { talk ->
-                    val on = talk.head.id == open; val shape = RoundedCornerShape(10.dp); val at = doc.page(talk.head.page)
-                    Column(Modifier.fillMaxWidth().clip(shape).background(if (on) c.panel2 else c.panel).border(1.dp, c.line, shape).clickable(role = Role.Button) {
-                        onOpen(if (on) null else talk.head.id)
-                        if (!on && at != null) view.reveal(at.info.id, Place(talk.head.x - 40, talk.head.y - 40, talk.head.x + 40, talk.head.y + 40))
-                    }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (!doc.canvas) QText(at?.let { "Лист ${doc.pages.indexOf(it) + 1}" } ?: "Удалённый лист", QText.micro, c.orangeInk)
-                        for (one in listOf(talk.head) + talk.replies) Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                QText(one.author, QText.small, c.ink, Modifier.weight(1f, fill = false), maxLines = 1)
-                                QText("  ${whenWas(one.time)}", QText.micro, c.mute, maxLines = 1)
-                            }
-                            QText(one.text, QText.body, if (talk.head.done) c.mute else c.ink)
-                            if (on && (one.mine || mine)) QButton("Удалить", { run { comments.remove(one.id) } }, kind = ButtonKind.Quiet)
-                        }
-                        if (on && may) {
-                            Write("Ответ", { text -> comments.add(talk.head.page, talk.head.x, talk.head.y, text, talk.head.id).also { if (it == null) live.talk() } })
-                            QButton(if (talk.head.done) "Открыть снова" else "Решено", { run { comments.done(talk.head.id, !talk.head.done) } })
-                        }
+    val here = spot
+    if (here != null) Write("Что сказать про это место", main = true, send = { text -> val (page, x, y) = here; comments.add(page.info.id, x, y, text).also { if (it == null) { spot = null; live.talk() } } }, cancel = { spot = null })
+    else if (may) QButton(if (placing) "Нажмите на место на листе" else "Новый комментарий", { placing = !placing }, Modifier.fillMaxWidth(), if (placing) ButtonKind.Plain else ButtonKind.Fill)
+    problem?.let { QText(it, QText.small, c.redInk) }
+    if (shown.isEmpty() && here == null) QText(if (may) "Комментариев пока нет: нажмите кнопку и выберите место." else "Комментариев пока нет.", QText.small, c.mute)
+    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(shown, key = { it.head.id }) { talk ->
+            val on = talk.head.id == open; val shape = RoundedCornerShape(10.dp); val at = doc.page(talk.head.page)
+            Column(Modifier.fillMaxWidth().clip(shape).background(if (on) c.panel2 else c.panel).border(1.dp, c.line, shape).clickable(role = Role.Button) {
+                onOpen(if (on) null else talk.head.id)
+                if (!on && at != null) view.reveal(at.info.id, Place(talk.head.x - 40, talk.head.y - 40, talk.head.x + 40, talk.head.y + 40))
+            }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!doc.canvas) QText(at?.let { "Лист ${doc.pages.indexOf(it) + 1}" } ?: "Удалённый лист", QText.micro, c.orangeInk)
+                for (one in listOf(talk.head) + talk.replies) Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        QText(one.author, QText.small, c.ink, Modifier.weight(1f, fill = false), maxLines = 1)
+                        QText("  ${whenWas(one.time)}", QText.micro, c.mute, maxLines = 1)
                     }
+                    QText(one.text, QText.body, if (talk.head.done) c.mute else c.ink)
+                    if (on && (one.mine || mine)) QButton("Удалить", { run { comments.remove(one.id) } }, kind = ButtonKind.Quiet)
+                }
+                if (on && may) {
+                    Write("Ответ", main = false, send = { text -> comments.add(talk.head.page, talk.head.x, talk.head.y, text, talk.head.id).also { if (it == null) live.talk() } })
+                    QButton(if (talk.head.done) "Открыть снова" else "Решено", { run { comments.done(talk.head.id, !talk.head.done) } })
                 }
             }
-            val done = talks.count { it.head.done }
-            if (done > 0) QButton(if (solved) "Скрыть решённые" else "Решённые: $done", { solved = !solved }, kind = ButtonKind.Quiet)
         }
     }
+    val done = talks.count { it.head.done }
+    if (done > 0) QButton(if (solved) "Скрыть решённые" else "Решённые: $done", { solved = !solved }, kind = ButtonKind.Quiet)
 }
 
-/** Поле и «Отправить»; [send] отвечает текстом ошибки. */
+/** Поле и «Отправить»; [send] отвечает текстом ошибки. [main] — это сейчас главное действие панели. */
 @Composable
-private fun Write(label: String, send: suspend (String) -> String?, cancel: (() -> Unit)? = null) {
+private fun Write(label: String, main: Boolean, send: suspend (String) -> String?, cancel: (() -> Unit)? = null) {
     val c = LocalColors.current; val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
     fun go() { if (text.isBlank() || busy) return; busy = true; scope.launch { problem = send(text.trim()); if (problem == null) text = ""; busy = false } }
@@ -149,7 +141,7 @@ private fun Write(label: String, send: suspend (String) -> String?, cancel: (() 
         QField(text, { text = it.take(2_000) }, label, Modifier.fillMaxWidth(), singleLine = false)
         problem?.let { QText(it, QText.small, c.redInk) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QButton("Отправить", ::go, kind = ButtonKind.Fill, enabled = text.isNotBlank() && !busy)
+            QButton("Отправить", ::go, kind = if (main) ButtonKind.Fill else ButtonKind.Plain, enabled = text.isNotBlank(), busy = busy)
             if (cancel != null) QButton("Отмена", cancel, kind = ButtonKind.Quiet)
         }
     }
@@ -179,12 +171,12 @@ fun HistoryPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, wide
                         catch (error: IOException) { problem = said(error) }
                         busy = false
                     }
-                }, kind = ButtonKind.Fill, enabled = !busy)
+                }, kind = ButtonKind.Fill, busy = busy)
                 QButton("Назад", { chosen = null }, kind = ButtonKind.Quiet)
             }
         }
         all.orEmpty().isEmpty() -> if (problem == null) QText("Прошлых видов пока нет. Они появляются сами, пока вы пишете: не чаще раза в десять минут.", QText.small, c.mute)
-        else -> LazyVerticalGrid(GridCells.Adaptive(120.dp), Modifier.heightIn(max = 520.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        else -> LazyVerticalGrid(GridCells.Adaptive(120.dp), Modifier.heightIn(max = 520.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(all.orEmpty(), key = { it.revision }) { one ->
                 Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { chosen = one }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Shot(history, one, page, 240, Modifier.fillMaxWidth().aspectRatio(if (doc.canvas) 1.2f else page.info.width / page.info.height))

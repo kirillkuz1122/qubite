@@ -128,7 +128,7 @@ private fun NewLink(activity: EditorActivity, view: InkView, close: () -> Unit) 
         }
     }
     QField(text, { text = it; problem = false }, "Адрес: https://…", Modifier.fillMaxWidth(), action = ImeAction.Done, onAction = ::add)
-    QText(if (problem) "Это не похоже на ссылку." else "Название и картинку возьму со страницы. Видео откроется по нажатию.", QText.small, if (problem) c.redInk else c.mute, Modifier.padding(vertical = 10.dp))
+    QText(if (problem) "Это не похоже на ссылку." else "Название и картинку возьму со страницы. Видео откроется по нажатию.", QText.small, if (problem) c.redInk else c.mute, Modifier.padding(vertical = 12.dp))
     QButton(if (busy) "Открываю страницу…" else "Вставить", ::add, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = !busy && text.isNotBlank())
 }
 
@@ -140,7 +140,7 @@ private fun Library(view: InkView, close: () -> Unit) {
     val pages = books[Stamps.id(context)]?.takeIf { !it.deleted }?.pages.orEmpty().sortedByDescending { it.position }
     var doomed by remember { mutableStateOf<String?>(null) }
     if (pages.isEmpty()) { QText("Пока пусто. Обведите рисунок лассо и нажмите звёздочку — он появится здесь.", QText.small, c.mute); return }
-    QText("Нажмите, чтобы вставить. Задержите — убрать из библиотеки.", QText.small, c.mute, Modifier.padding(bottom = 10.dp))
+    QText("Нажмите, чтобы вставить. Задержите — убрать из библиотеки.", QText.small, c.mute, Modifier.padding(bottom = 12.dp))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in pages.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (page in row) {
@@ -150,7 +150,7 @@ private fun Library(view: InkView, close: () -> Unit) {
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Color(0xFFFFFCF6)).border(1.dp, c.line, shape)
                             .combinedClickable(onLongClick = { doomed = page.id }, onClick = {
                                 scope.launch { val items = withContext(Dispatchers.IO) { Stamps.items(context, page.id) }; close(); view.insertItems(items, Stamps.id(context)) }
-                            }).semantics { contentDescription = "Рисунок из библиотеки" }.padding(6.dp),
+                            }).semantics { contentDescription = "Рисунок из библиотеки" }.padding(8.dp),
                         contentAlignment = Alignment.Center,
                     ) { picture?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit) } }
                     if (doomed == page.id) QButton("Убрать", { Stamps.remove(context, page.id); doomed = null }, Modifier.fillMaxWidth(), ButtonKind.Quiet)

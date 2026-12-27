@@ -50,7 +50,7 @@ import online.qubiteapp.app.ui.QText
  * едет дальше по строке, а в конце строки переходит на следующую.
  */
 @Composable
-fun LoupePanel(main: InkView, doc: InkDocument, settings: InkSettings, first: DocPage, modifier: Modifier, close: () -> Unit) {
+fun LoupePanel(main: InkView, doc: InkDocument, settings: InkSettings, first: DocPage, close: () -> Unit) {
     val c = LocalColors.current; val context = LocalContext.current; val scope = rememberCoroutineScope(); val density = LocalDensity.current.density
     val pad = remember { InkView(context, doc, settings, scope, loupe = true) }
     var page by remember { mutableStateOf(first) }
@@ -95,7 +95,7 @@ fun LoupePanel(main: InkView, doc: InkDocument, settings: InkSettings, first: Do
         onDispose { pad.finish(); main.pane = null }
     }
 
-    Column(modifier.fillMaxWidth().background(c.panel).border(1.dp, c.line).navigationBarsPadding().padding(8.dp)) {
+    Column(Modifier.fillMaxWidth().background(c.panel).border(1.dp, c.line).navigationBarsPadding().padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(DotIcons.Close, "Закрыть окно письма", close)
             QText("Пишите крупно — на листе будет мелко", QText.small, c.mute, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1)

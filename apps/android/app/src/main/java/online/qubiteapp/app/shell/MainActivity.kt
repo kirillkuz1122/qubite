@@ -67,6 +67,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
 import online.qubiteapp.app.ink.hand.MyHand
@@ -74,12 +75,14 @@ import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.screen.LibraryActivity
-import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
+import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
+import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.Notice
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.QubiteTheme
@@ -135,7 +138,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) { if (hand != null) closeHand("done") else if (web.canGoBack() && !offline) web.goBack() else moveTaskToBack(true) }
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         val path = path(intent)
-        if (path != null && savedInstanceState == null) web.loadUrl(Api.SITE + path) else if (web.url == null) web.loadUrl(Api.SITE + "/home")
+        if (path != null && savedInstanceState == null) web.loadUrl(SITE + path) else if (web.url == null) web.loadUrl(SITE + "/home")
         lifecycleScope.launch { update = Updates.check(this@MainActivity) }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
@@ -148,7 +151,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val path = path(intent) ?: return
-        val load = { web.loadUrl(Api.SITE + path) }
+        val load = { web.loadUrl(SITE + path) }
         // Сайт уже открыт — он перейдёт сам, без загрузки заново.
         if (offline || !ours(web.url?.toUri())) load() else web.evaluateJavascript("window.qubiteGo ? (window.qubiteGo(${JSON(path)}), 1) : 0") { if (it != "1") load() }
     }
@@ -228,7 +231,8 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, frame).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
     }
 
-    private fun ours(uri: Uri?) = uri?.scheme == "https" && uri.host == Api.SITE.toUri().host
+    private val site = SITE.toUri()
+    private fun ours(uri: Uri?) = uri != null && uri.scheme == site.scheme && uri.authority == site.authority
 
     /** Открыт наш сайт, а не страница входа через другой сервис: мост отвечает только ему. */
     @Volatile private var home = false
@@ -367,21 +371,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        hand?.let { writing ->
-            val scope = rememberCoroutineScope()
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                HandPanel(writing, { closeHand("keyboard") }, {
-                    scope.launch { writing.settle(); tellHand(JSONObject().put("text", writing.text).put("send", true)); writing.reset(); cleared++ }
-                }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; frame.post { place() } }.navigationBarsPadding(), cleared)
+        val scope = rememberCoroutineScope()
+        Box(Modifier.fillMaxSize()) {
+            Keep(hand) { writing ->
+                Bar(close = { closeHand("done") }) {
+                    HandPanel(writing, { closeHand("keyboard") }, {
+                        scope.launch { writing.settle(); tellHand(JSONObject().put("text", writing.text).put("send", true)); writing.reset(); cleared++ }
+                    }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; frame.post { place() } }.navigationBarsPadding(), cleared)
+                }
             }
-        }
-        update?.let { news ->
-            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.TopCenter) {
-                FloatingPanel(Modifier.padding(top = 32.dp).widthIn(max = 460.dp)) {
-                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QText("Есть Qubite ${news.name}", QText.ui, c.ink, Modifier.weight(1f, fill = false))
-                        QButton("Позже", { update = null }, kind = ButtonKind.Quiet)
-                        QButton("Скачать", { outside(news.url.toUri()); update = null }, kind = ButtonKind.Fill)
+            Keep(update) { news ->
+                Notice({ update = null }) {
+                    FloatingPanel {
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QText("Есть Qubite ${news.name}", QText.ui, c.ink, Modifier.weight(1f, fill = false))
+                            QButton("Позже", { update = null }, kind = ButtonKind.Quiet)
+                            QButton("Скачать", { outside(news.url.toUri()); update = null }, kind = ButtonKind.Fill)
+                        }
                     }
                 }
             }

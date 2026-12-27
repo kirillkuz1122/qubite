@@ -489,17 +489,16 @@ function Notebook({ id }: { id: string }) {
   const toast = useToast();
   const notebook = useInkNotebook(id);
   const others = useInkList('');
-  const [pane, setPane] = useState<Pane>(null);
+  const [picked, setPane] = useState<Pane>(null);
   // Приложение открывает окно сразу: `/ink/{id}?pane=access`.
   const asked = useRouterState({
     select: (state) => (state.location.search as { pane?: string }).pane,
   });
-  useEffect(() => {
-    if (asked === 'access' || asked === 'place') {
-      setPane(asked);
-      void navigate({ to: '/ink/$id', params: { id }, search: {}, replace: true });
-    }
-  }, [asked, id, navigate]);
+  const pane = picked ?? (asked === 'access' || asked === 'place' ? asked : null);
+  const closePane = () => {
+    setPane(null);
+    if (asked) void navigate({ to: '/ink/$id', params: { id }, search: {}, replace: true });
+  };
   const [talking, setTalking] = useState(false);
   const [saving, setSaving] = useState('');
   const subjects = useInkSubjects(pane === 'place');
@@ -666,14 +665,14 @@ function Notebook({ id }: { id: string }) {
       </div>
 
       {edit.sheets}
-      <InkAccess id={id} open={pane === 'access'} onClose={() => setPane(null)} />
-      <InkHistory id={id} pages={pages} open={pane === 'history'} onClose={() => setPane(null)} />
+      <InkAccess id={id} open={pane === 'access'} onClose={closePane} />
+      <InkHistory id={id} pages={pages} open={pane === 'history'} onClose={closePane} />
       <InkPlaceSheet
         id={id}
         bond={bond}
         subjects={subjects}
         open={pane === 'place'}
-        onClose={() => setPane(null)}
+        onClose={closePane}
       />
     </article>
   );
