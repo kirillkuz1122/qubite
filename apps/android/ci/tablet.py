@@ -142,7 +142,8 @@ tap("Новый рисунок"); tap("Черновик без краёв"); tim
 sh("wm size reset; wm density reset; cmd uimode night no")
 
 log = adb("logcat", "-d", "-v", "brief"); (SHOTS / "logcat.txt").write_text(log)
-crashes = [l for l in log.splitlines() if "FATAL EXCEPTION" in l or f"Process: {PKG}" in l or ("Fatal signal" in l and "qubite" in l)]
+# «FATAL EXCEPTION» бывает и у служебных программ эмулятора: своё падение узнаём по имени приложения.
+crashes = [l for l in log.splitlines() if f"Process: {PKG}" in l or ("Fatal signal" in l and "qubite" in l)]
 if crashes: failures.append("падение: " + "; ".join(crashes[:3]))
 print("\n".join(failures) or "всё прошло", flush=True)
 sys.exit(1 if failures else 0)

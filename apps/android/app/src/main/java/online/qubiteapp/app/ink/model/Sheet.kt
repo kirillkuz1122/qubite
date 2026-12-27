@@ -89,8 +89,8 @@ class Sheet(content: Content, private var news: Long = 0) {
         show()
     }
 
-    /** Лист на диске поменялся не отсюда: теперь там [content], это новость [number]. */
-    fun receive(content: Content, number: Long) {
+    /** Лист на диске поменялся не отсюда: теперь там [content], это новость [number]. [known] — что лежало у сервера до неё. */
+    fun receive(content: Content, number: Long, known: Set<UUID>) {
         if (number <= news) return
         // Записанное после этой новости в ней отсутствует, записанное раньше — уже внутри.
         val late = saves.filter { save -> save.disk.let { it == null || it >= number } }
@@ -100,8 +100,8 @@ class Sheet(content: Content, private var news: Long = 0) {
             new += more; lost += less
         }
         val there = content.items.mapTo(HashSet()) { it.id }
-        // Сервер согласился, что стёртое стёрто. Появится снова — значит, его вернули нарочно.
-        rubbed.entries.removeAll { (id, seen) -> seen && id !in there }
+        // Сервер уже согласился, что оно стёрто. Есть снова — значит, вернули нарочно: из истории листа на сайте.
+        rubbed.entries.removeAll { (id, seen) -> seen && id !in known }
         mine = if (new.isEmpty() && lost.isEmpty() && rubbed.isEmpty() && !look && late.none { it.look }) content else InkMerge.over(mine, content, new, lost + rubbed.keys, look || late.any { it.look })
         if (late.isNotEmpty()) dirty = true
         for (id in rubbed.keys.filter { it in there }) { rubbed[id] = true; own = true; dirty = true }

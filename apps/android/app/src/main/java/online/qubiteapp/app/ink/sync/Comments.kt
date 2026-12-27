@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.Log
 import java.io.IOException
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -45,7 +46,7 @@ class Comments(context: Context, book: String) {
                     o.getString("author"), o.getBoolean("mine"), o.getString("body"), time(o.getString("created_at")), !o.isNull("resolved_at"))
             }
             null
-        } catch (error: IOException) { said(error) }
+        } catch (error: IOException) { Log.i("QubiteTalk", "комментарии: ${error.message}"); said(error) }
     }
 }
 

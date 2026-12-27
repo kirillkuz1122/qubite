@@ -25,12 +25,16 @@ import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.screen.EditorActivity
 import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.TestName
 
 /** Настоящий планшет: экран рисования, стилус, пальцы и снимки. */
 abstract class TabletTest {
     protected val app = ApplicationProvider.getApplicationContext<QubiteApp>()
     protected val tools = InstrumentationRegistry.getInstrumentation()
     protected val settings = InkSettings.of(app)
+
+    @get:Rule val name = TestName()
 
     @Before fun start() {
         settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.fingerDraws = false; settings.penSeen = true
@@ -52,6 +56,28 @@ abstract class TabletTest {
     protected fun see(label: String, limit: Long = 10_000): AccessibilityNodeInfo? {
         val end = SystemClock.uptimeMillis() + limit
         while (true) { node(label)?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
+    }
+    /** Ушло с экрана: эмулятор без видеокарты рисует движение и по секунде. */
+    protected fun gone(label: String, limit: Long = 10_000): Boolean {
+        val end = SystemClock.uptimeMillis() + limit
+        while (node(label) != null) { if (SystemClock.uptimeMillis() > end) return false; SystemClock.sleep(150) }
+        return true
+    }
+    /** Всё, что сейчас написано на экране. */
+    private fun labels(): String {
+        val all = LinkedHashSet<String>()
+        fun walk(n: AccessibilityNodeInfo?) {
+            if (n == null) return
+            if (n.isVisibleToUser) (n.text ?: n.contentDescription)?.let { all += it.toString() }
+            for (i in 0 until n.childCount) walk(n.getChild(i))
+        }
+        walk(tools.uiAutomation.rootInActiveWindow)
+        return all.joinToString(" · ").take(700)
+    }
+    /** Не вышло — оставить снимок и сказать, что было на экране. */
+    protected fun <T> told(name: String, use: () -> T): T = try { use() } catch (error: AssertionError) {
+        tools.uiAutomation.takeScreenshot()?.let { p -> File(app.getExternalFilesDir("shots"), "x-$name.png").outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        throw AssertionError("${error.message}; на экране: ${labels()}", error)
     }
     /** Нажать кнопку на экране. */
     protected fun press(label: String) {
@@ -118,7 +144,7 @@ abstract class TabletTest {
         val book = store.create("Проверка", canvas, Paper.Grid)
         store.save(book.id, book.pages[0].id, Content(items))
         ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, book.id)).use { scenario ->
-            Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; pause(600); use() }
+            told(name.methodName) { Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; pause(600); use() } }
         }
         store.forget(book.id)
     }

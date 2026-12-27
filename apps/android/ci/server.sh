@@ -37,7 +37,8 @@ http://localhost:4180 {
 	}
 }
 CADDY
-(cd "$work" && QUBITE_BIND=127.0.0.1:18080 QUBITE_COOKIE_SECURE=false QUBITE_DATA_DIR="$work/data" nohup "$home/bin/qubite" serve > "$work/server.log" 2>&1 &)
+# Вывод и ввод отвязаны у всей оболочки: иначе она держит их, и шаг с эмулятором ждёт её до самого срока.
+(cd "$work" && QUBITE_BIND=127.0.0.1:18080 QUBITE_COOKIE_SECURE=false QUBITE_DATA_DIR="$work/data" exec nohup "$home/bin/qubite" serve) > "$work/server.log" 2>&1 < /dev/null &
 docker run -d --name qubite-ci-web --network host -v "$home/web:/srv:ro" -v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 > /dev/null
 for _ in $(seq 1 60); do curl -fsS http://localhost:4180/api/ready && break; sleep 1; done
 curl -fsS http://localhost:4180/api/ready | grep -q '"status":"ready"'

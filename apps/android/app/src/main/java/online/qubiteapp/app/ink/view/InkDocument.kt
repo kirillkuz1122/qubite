@@ -330,7 +330,7 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         if (busy) { page.late = change; return }
         val moved = page.info.position != info.position || page.info.width != info.width || page.info.height != info.height
         page.info = info
-        if (sheet == null) { page.sheet = Sheet(change.content, change.news); page.broken = false } else sheet.receive(change.content, change.news)
+        if (sheet == null) { page.sheet = Sheet(change.content, change.news); page.broken = false } else sheet.receive(change.content, change.news, change.known)
         if (moved) { pages = pages.sortedBy { it.info.position }; pagesChanged() }
         if (page.sheet?.dirty == true) saveSoon()
         version++

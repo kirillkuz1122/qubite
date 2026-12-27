@@ -15,8 +15,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
-/** Лист на диске изменился не из редактора (пришёл с сервера): теперь там [content]. [news] — номер новости, по нему [Sheet] видит, что в нём уже есть. */
-class OutsideChange(val notebook: String, val info: PageInfo, val content: Content, val news: Long)
+/**
+ * Лист на диске изменился не из редактора (пришёл с сервера): теперь там [content]. [news] — номер новости, по нему [Sheet] видит,
+ * что в нём уже есть; [known] — предметы, которые лежали у сервера до неё.
+ */
+class OutsideChange(val notebook: String, val info: PageInfo, val content: Content, val news: Long, val known: Set<UUID>)
 
 /** Лист, готовый к отправке: содержимое, номер правки и стёртое ([erased]) сняты разом. [content] null — файл не читается. */
 class Ready(val info: PageInfo, val content: Content?, val erased: Set<UUID>)
@@ -164,10 +167,8 @@ class InkStore internal constructor(private val root: File) {
         val local = if (mine?.waiting == true) content(notebook, info.id) else null
         // Свой лист не читается — берём с сервера, а не считаем всё стёртым; испорченный файл оставляем рядом.
         if (mine?.waiting == true && local == null) pageFile(notebook, info.id).let { it.renameTo(File(it.path + ".bad")) }
-        val merged = if (local == null) server else {
-            val known = shared(notebook, info.id)
-            InkMerge.merge(known.ids, local, server, erased(notebook, info.id), ours = known.look != look(local))
-        }
+        val known = shared(notebook, info.id)
+        val merged = if (local == null) server else InkMerge.merge(known.ids, local, server, erased(notebook, info.id), ours = known.look != look(local))
         val same = merged.layers == server.layers && merged.style == server.style && merged.items.size == server.items.size && merged.items.indices.all { merged.items[it].id == server.items[it].id }
         write(pageFile(notebook, info.id), InkCodec.encode(merged))
         share(notebook, info.id, server)
@@ -179,7 +180,7 @@ class InkStore internal constructor(private val root: File) {
         }
         val number = (news[info.id] ?: 0) + 1
         news[info.id] = number
-        outside.tryEmit(OutsideChange(notebook, page, merged, number))
+        outside.tryEmit(OutsideChange(notebook, page, merged, number, known.ids))
     }
 
     /** Картинка, звук или шаблон тетради. Имена даём сами: `<uuid>.<тип>`; `cover:<id>` — обложка другого рисунка, он лежит на доске карточкой. */

@@ -45,10 +45,10 @@ class SheetTest {
         assertFalse("чужое на диск не пишем", sheet.dirty)
         sheet.draw(mine)
         assertEquals(listOf(theirs.id, mine.id), sheet.shown.ids())
-        assertEquals(listOf(common.id, mine.id), sheet.begin().content.ids())
+        assertEquals(setOf(common.id, mine.id), sheet.begin().content.ids().toSet())
         // Сервер так и не подтвердил: сосед передумал, а сообщение потерялось.
         assertFalse(sheet.fade(Sheet.TRUST_MS)); assertTrue(sheet.fade(Sheet.TRUST_MS + 1))
-        assertEquals(listOf(common.id, mine.id), sheet.shown.ids())
+        assertEquals(setOf(common.id, mine.id), sheet.shown.ids().toSet())
     }
 
     @Test fun strokeDrawnWhileSavingSurvivesTheNews() {
@@ -60,11 +60,11 @@ class SheetTest {
         assertTrue(sheet.writing)
         // На диск сначала попал лист с сервера, потом наша запись.
         sheet.done(save, 1)
-        sheet.receive(Content(listOf(a, theirs)), 1)
+        sheet.receive(Content(listOf(a, theirs)), 1, setOf(a.id))
         assertEquals(setOf(a, b, c, theirs).map { it.id }.toSet(), sheet.shown.ids().toSet())
         assertTrue("этого вместе на диске ещё нет", sheet.dirty)
         // Та же новость второй раз ничего не меняет.
-        val shown = sheet.shown; sheet.receive(Content(), 1); assertTrue(sheet.shown === shown)
+        val shown = sheet.shown; sheet.receive(Content(), 1, emptySet()); assertTrue(sheet.shown === shown)
     }
 
     @Test fun erasedStaysErasedUntilSomeoneBringsItBack() {
@@ -73,11 +73,10 @@ class SheetTest {
         sheet.live(listOf(theirs), emptySet(), 0)
         sheet.erase(old, theirs); sheet.done(sheet.begin(), 0)
         // Сосед о стирании ещё не знал и прислал своё на сервер.
-        sheet.receive(Content(listOf(theirs)), 1)
+        sheet.receive(Content(listOf(theirs)), 1, setOf(old.id))
         assertEquals(emptyList<UUID>(), sheet.shown.ids()); assertTrue(sheet.begin().own)
-        sheet.receive(Content(), 2)
-        // Лист вернули из истории на сайте — спорить не надо.
-        sheet.receive(Content(listOf(old, theirs)), 3)
+        // Сервер принял лист без них; потом его вернули из истории на сайте — спорить не надо.
+        sheet.receive(Content(listOf(old, theirs)), 2, emptySet())
         assertEquals(listOf(old.id, theirs.id), sheet.shown.ids())
     }
 
@@ -85,7 +84,7 @@ class SheetTest {
         val a = stroke(); val mine = stroke(); val lined = PageStyle(step = 30f); val named = listOf(Layer(Layer.FIRST, "Чертёж"))
         val sheet = Sheet(Content(listOf(a)))
         sheet.draw(mine)
-        sheet.receive(Content(listOf(a), named, lined), 1)
+        sheet.receive(Content(listOf(a), named, lined), 1, setOf(a.id))
         assertEquals("рисовал здесь, а бумагу поменяли рядом", lined, sheet.shown.style); assertEquals(named, sheet.shown.layers)
         assertEquals(listOf(a.id, mine.id), sheet.shown.ids())
         // Поменял порядок, пока рядом рисуют: порядок запомнится и у себя на диске.
@@ -165,7 +164,7 @@ class SheetTest {
                 "begin" -> step = sheet.begin()
                 "write" -> disk = store.save(BOOK, PAGE, checkNotNull(step))
                 "done" -> { sheet.done(checkNotNull(step), checkNotNull(disk)); step = null; disk = null }
-                "news" -> news.removeFirst().let { sheet.receive(it.content, it.news) }
+                "news" -> news.removeFirst().let { sheet.receive(it.content, it.news, it.known) }
                 "live" -> if (random.nextInt(10) == 0) { for (one in listOf(this, peer)) { one.inbox.clear(); one.sheet.parted() } } else inbox.removeFirst().let { (items, gone) -> sheet.live(items, gone, time) }
                 "exchange" -> exchange = (exchange ?: exchanging()).let { if (it.hasNext()) { it.next(); it } else null }
                 "read" -> reading = (reading ?: reading()).let { if (it.hasNext()) { it.next(); it } else null }

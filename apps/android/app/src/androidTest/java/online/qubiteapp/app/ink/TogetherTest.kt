@@ -106,7 +106,7 @@ class TogetherTest : TabletTest() {
     private fun link(owner: Person, book: String, access: String) = owner.ask("POST", "/api/v1/ink/$book/links", JSONObject().put("access", access).put("password", "маятник").put("days", 7)).getString("token")
     private fun join(who: Person, token: String) = who.ask("POST", "/api/v1/ink/join", JSONObject().put("token", token).put("password", "маятник"))
     private fun edit(book: String, use: Desk.() -> Unit) = ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, book)).use { scenario ->
-        Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; pause(600); use() }
+        told(name.methodName) { Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; pause(600); use() } }
     }
     private fun shoot(name: String) { SystemClock.sleep(900); tools.uiAutomation.takeScreenshot()?.let { p -> File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
 
@@ -141,10 +141,12 @@ class TogetherTest : TabletTest() {
             until("круг стёрт") { items.none { it.id == mine.id } }
             anya.save(book.id, page, listOf(theirs)); socket.send("""{"type":"saved"}""")
             pen(line(width * .4f, height * .4f, width * .5f, height * .45f))
-            val last = items.map { it.id }.toSet(); assertEquals(2, last.size)
+            val ink = items.first { it.id != mine.id && it.id != theirs.id }
+            fun names(all: List<InkItem>) = all.map { when (it.id) { mine.id -> "круг"; theirs.id -> "линия Ани"; drawn.added[0].id -> "отменённая"; ink.id -> "моя линия"; else -> "лишнее" } }.sorted()
+            val last = listOf("линия Ани", "моя линия"); assertEquals("на экране", last, names(items))
             until("обмен закончился", 40_000) { !on { it.doc.saving } && store[book.id]?.waiting == false }
-            assertEquals(last, anya.page(book.id, page).second.map { it.id }.toSet()); assertEquals(last, items.map { it.id }.toSet())
-            assertEquals(last, store.content(book.id, page)!!.items.map { it.id }.toSet())
+            assertEquals("на сервере", last, names(anya.page(book.id, page).second)); assertEquals("на экране после обмена", last, names(items))
+            assertEquals("на планшете", last, names(store.content(book.id, page)!!.items))
 
             // Комментарий Ани: число на кнопке, метка на листе, ответ и «Решено».
             anya.ask("POST", "/api/v1/ink/${book.id}/comments", JSONObject().put("id", UUID.randomUUID().toString()).put("page_id", page).put("parent_id", JSONObject.NULL).put("x", 430).put("y", 720).put("body", "Здесь потерян минус"))
@@ -245,7 +247,8 @@ class TogetherTest : TabletTest() {
             until("окно доступа") { has("Кому открыто") }; click("Рисовать"); click("Сделать ссылку")
             until("ссылка") { js("[...document.querySelectorAll('input')].some((x) => x.value.includes('/r/'))") == "true" }; shoot("v8-dostup")
             val address = js("[...document.querySelectorAll('input')].find((x) => x.value.includes('/r/')).value").trim('"')
-            js("location.reload()"); until("страница открылась заново") { js("document.readyState") == "\"complete\"" && has("Оптика") }
+            // С адресом без окна доступа: иначе оно откроется снова.
+            js("location.href = '/ink/${book.id}'"); until("страница открылась заново") { js("location.search + document.readyState") == "\"complete\"" && has("Оптика") }
             click("Ещё"); click("Скачать PDF")
             until("PDF в «Загрузках»") { app.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Downloads.SIZE), "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?", arrayOf("Оптика%"), null)?.use { it.moveToFirst() && it.getLong(0) > 5_000 } == true }
             js("location.href = ${JSONObject.quote(address)}"); until("страница по ссылке") { has("Вам открыли тетрадь") }; shoot("v9-po-ssylke")

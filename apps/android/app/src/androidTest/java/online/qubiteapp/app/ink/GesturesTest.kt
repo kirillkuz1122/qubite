@@ -50,12 +50,12 @@ class GesturesTest : TabletTest() {
             finger(w * .5f, y, w * .5f + w * .04f, y, ms = 600)
             assertNotNull("чуть сдвинули — вернулась", node("Закрыть панель"))
             finger(w * .4f, y, w * .4f + w * .3f, y)
-            assertNull("смахнули — закрылась", node("Закрыть панель"))
+            assertTrue("смахнули — закрылась", gone("Закрыть панель"))
             // Вправо — слева список рисунков.
             finger(w * .3f, y, w * .3f + w * .3f, y) { shoot("g3-levaya-na-polputi") }
             assertNotNull("левая панель", see("Соседняя тетрадь")); shot("g4-levaya")
             finger(w * .25f, y, w * .02f, y, ms = 200)
-            assertNull("левая закрылась", node("Соседняя тетрадь"))
+            assertTrue("левая закрылась", gone("Соседняя тетрадь"))
             // Вверх и вниз — по-прежнему листают.
             finger(w * .5f, height * .7f, w * .5f + 20, height * .4f)
             assertNull(node("Закрыть панель"))
@@ -68,9 +68,9 @@ class GesturesTest : TabletTest() {
         finger(at.exactCenterX(), at.exactCenterY(), at.exactCenterX(), at.exactCenterY() + 30, ms = 500)
         assertNotNull("чуть потянули — вернулось", node("Бумага"))
         finger(at.exactCenterX(), at.exactCenterY(), at.exactCenterX(), at.exactCenterY() + height * .5f) { shoot("g6-okno-tyanetsya") }
-        assertNull("смахнули — закрылось", node("Бумага"))
+        assertTrue("смахнули — закрылось", gone("Бумага"))
         // Нажали мимо.
-        press("Ещё"); assertNotNull(see("Бумага")); finger(40f, height * .5f, 41f, height * .5f, ms = 64); assertNull(node("Бумага"))
+        press("Ещё"); assertNotNull(see("Бумага")); finger(40f, height * .5f, 41f, height * .5f, ms = 64); assertTrue("нажали мимо — закрылось", gone("Бумага"))
     }
 
     /** На черновике палец двигает лист, а панель — только от края. */
@@ -80,7 +80,8 @@ class GesturesTest : TabletTest() {
         finger(w * .6f, y, w * .6f - 300, y)
         assertNull("посередине — лист, а не панель", node("Закрыть панель"))
         assertTrue("лист поехал", on { it.view.toScreen(it.doc.pages[0], 0f, 0f).first } < before - 100)
-        finger(w - 60, y, w - 60 - w * .3f, y)
+        // Самый край — у Android: там его собственный жест «назад».
+        finger(w - 90, y, w - 90 - w * .3f, y)
         assertNotNull("от края — панель", see("Закрыть панель")); assertNull("у черновика нет листов", node("Листы"))
     }
 
