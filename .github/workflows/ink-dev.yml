@@ -98,7 +98,8 @@ jobs:
         with:
           save-if: false
       - run: cargo fmt --all --check
-      - run: cargo clippy -p qubite-server -p qubite-notify --all-targets --locked
+      - run: cargo clippy -p qubite-ai -p qubite-server -p qubite-notify --all-targets --locked
+      - run: cargo test -p qubite-ai --locked --lib mp4
       - run: cargo test -p qubite-server -p qubite-notify --locked --test ink --test ink_more --test reminders --test api
   emulator:
     needs: build

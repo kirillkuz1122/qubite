@@ -131,7 +131,8 @@ impl DsFree {
         if let Some(language) = call.language.as_deref() {
             fields.push(("language", language));
         }
-        let (boundary, body) = crate::elevenlabs::multipart(&fields, &call.audio, &call.mime);
+        let audio = crate::mp4::streamable(&call.audio);
+        let (boundary, body) = crate::elevenlabs::multipart(&fields, &audio, &call.mime);
         let response = self
             .post("audio/transcriptions")
             .header(

@@ -25,6 +25,7 @@ pub mod chatgpt;
 pub mod ds_free;
 pub mod elevenlabs;
 pub mod guard;
+mod mp4;
 pub mod openai_voice;
 pub mod openrouter;
 pub mod provider;
