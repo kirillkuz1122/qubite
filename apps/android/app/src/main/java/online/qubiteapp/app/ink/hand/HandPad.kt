@@ -23,8 +23,8 @@ class HandPad(context: Context, private val ink: () -> Int, private val rule: ()
         private set
     /** Штрихи поменялись: написал, зачеркнул, стёр. */
     var onChange: (List<InkStroke>) -> Unit = {}
-    /** Перо коснулось: x в долях ширины. */
-    var onTouch: (Float) -> Unit = {}
+    /** Перо коснулось: x и y в пикселях, как у [strokes]. */
+    var onTouch: (Float, Float) -> Unit = { _, _ -> }
 
     private val density = resources.displayMetrics.density
     private val pen = PenStabilizer()
@@ -49,7 +49,7 @@ class HandPad(context: Context, private val ink: () -> Int, private val rule: ()
                 // Ладонь легла раньше пера: пишет перо.
                 if (pointer >= 0 && !stylus) return true
                 requestUnbufferedDispatch(e); parent?.requestDisallowInterceptTouchEvent(true)
-                onTouch(e.getX(i) / width.coerceAtLeast(1))
+                onTouch(e.getX(i), e.getY(i))
                 pointer = e.getPointerId(i); start = e.eventTime
                 pen.reset(STEADY)
                 add(e, i, -1)
