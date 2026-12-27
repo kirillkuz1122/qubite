@@ -1,3 +1,8 @@
 <resources>
     <color name="launcher_bg">#100F0D</color>
+    <!-- Виджет: те же токены, что у приложения (DESIGN_SYSTEM §1.1). -->
+    <color name="widget_panel">#FFFCF6</color>
+    <color name="widget_line">#1F1F1A17</color>
+    <color name="widget_ink">#1F1A17</color>
+    <color name="widget_accent">#F7883E</color>
 </resources>

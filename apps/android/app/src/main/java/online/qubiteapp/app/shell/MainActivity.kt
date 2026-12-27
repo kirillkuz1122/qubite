@@ -13,9 +13,11 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -114,6 +116,20 @@ class MainActivity : ComponentActivity() {
         askedPlace = null
     }
 
+    private val notices = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        Notices.turn(this, true); tellDevice()
+        // Android больше не спрашивает — разрешить можно только в его настройках.
+        if (!ok) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+    /** Предложить уведомления: один раз, когда человек уже вошёл. */
+    private var offering by mutableStateOf(false)
+    private fun turnNotices(on: Boolean) {
+        offering = false
+        if (on && Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) { notices.launch(Manifest.permission.POST_NOTIFICATIONS); return }
+        Notices.turn(this, on); tellDevice()
+    }
+    private fun tellDevice() { if (ours(web.url?.toUri())) web.evaluateJavascript("window.dispatchEvent(new Event('qubite:device'))", null) }
+
     /** PDF из раздела «Рисование»: тетрадь из него делает экран рисования. */
     private val pdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) startActivity(Intent(this, LibraryActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
@@ -194,8 +210,11 @@ class MainActivity : ComponentActivity() {
         // Вернулись с экрана рисования: документу пора обновить картинку.
         if (ours(web.url?.toUri())) web.evaluateJavascript("window.dispatchEvent(new Event('qubite:drawing'))", null)
         InkSync.poke(this, (application as QubiteApp).scope, wait = 1_500)
+        // Могли что-то разрешить в настройках Android; колокольчик на экране — системные уведомления не нужны.
+        tellDevice(); Notices.watching = true; Notices.soon(this); Outbox.later(this)
     }
     override fun onPause() {
+        Notices.watching = false
         // Иначе вход, сделанный минуту назад, пропадёт, если систему закроет приложение.
         CookieManager.getInstance().flush()
         super.onPause()
@@ -354,7 +373,15 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun setTheme(dark: Boolean) = ui { ThemeChoice.save(this@MainActivity, dark); paint(dark) }
         @JavascriptInterface fun signedIn(account: String) = ui {
             try { if (InkStore.signedIn(this@MainActivity, account)) InkSync.poke(this@MainActivity, (application as QubiteApp).scope, wait = 0) } catch (_: IllegalArgumentException) {}
+            if (Notices.ask(this@MainActivity)) offering = true
+            Outbox.later(this@MainActivity)
         }
+        /** Настройки → Планшет: что включено здесь. Зовут не с главного потока. */
+        @JavascriptInterface fun device(): String = if (!home) "" else deviceState(this@MainActivity)
+        @JavascriptInterface fun setNotices(on: Boolean) = ui { turnNotices(on) }
+        @JavascriptInterface fun openPhoneInbox() = ui { startActivity(Intent(this@MainActivity, PhoneInboxActivity::class.java)) }
+        @JavascriptInterface fun pinSection(path: String) = ui { Section.of(path)?.pin(this@MainActivity) }
+        @JavascriptInterface fun pinWidget() = ui { NoteWidget.pin(this@MainActivity) }
         @JavascriptInterface fun save(name: String, type: String, data: String) = ui { saveFile(name, type, data) }
     }
 
@@ -380,7 +407,18 @@ class MainActivity : ComponentActivity() {
                     }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; frame.post { place() } }.navigationBarsPadding(), cleared)
                 }
             }
-            Keep(update) { news ->
+            Keep(offering && !offline) {
+                Notice({ turnNotices(false) }) {
+                    FloatingPanel {
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QText("Присылать напоминания о делах на этот планшет?", QText.ui, c.ink, Modifier.weight(1f, fill = false))
+                            QButton("Не надо", { turnNotices(false) }, kind = ButtonKind.Quiet)
+                            QButton("Присылать", { turnNotices(true) }, kind = ButtonKind.Fill)
+                        }
+                    }
+                }
+            }
+            Keep(update.takeIf { !offering }) { news ->
                 Notice({ update = null }) {
                     FloatingPanel {
                         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -11,8 +11,12 @@ import './styles.css';
 
 // Смена вошедшего (вход, выход, другая вкладка) очищает данные прежнего аккаунта.
 watchAccount();
-// Приложение открывает раздел без перезагрузки сайта.
-if (androidApp()) window.qubiteGo = (href) => void router.navigate({ href });
+if (androidApp()) {
+  // Приложение открывает раздел без перезагрузки сайта.
+  window.qubiteGo = (href) => void router.navigate({ href });
+  // И держит копию сайта на планшете: без сети он открывается как обычно.
+  if (import.meta.env.PROD) void navigator.serviceWorker?.register('/sw.js?offline');
+}
 
 const root = document.getElementById('root');
 if (!root) throw new Error('нет элемента #root');

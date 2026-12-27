@@ -40,6 +40,7 @@ import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PdfPages
 import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.insertPicture
+import online.qubiteapp.app.shell.NoteWidget
 import online.qubiteapp.app.ui.QubiteTheme
 
 /** Открытая тетрадь или черновик. */
@@ -195,6 +196,7 @@ class EditorActivity : ComponentActivity() {
         (application as QubiteApp).scope.launch(Dispatchers.IO) {
             saved.join()
             try { InkSync.cover(store, id) } catch (error: IOException) { Log.w("Qubite", "обложка", error) }
+            NoteWidget.refresh(applicationContext)
         }
         InkSync.poke(this, (application as QubiteApp).scope, wait = 1_000)
         // Приложение могут закрыть раньше, чем уйдёт запрос: дошлёт планировщик.

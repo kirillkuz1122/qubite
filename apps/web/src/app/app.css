@@ -906,6 +906,13 @@ a.set {
   display: block;
   margin-top: 10px;
 }
+/* «Планшет»: разделы, которые можно вынести значком */
+.device-pins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 8px 0 0 -12px;
+}
 .preview {
   display: flex;
   gap: 10px;

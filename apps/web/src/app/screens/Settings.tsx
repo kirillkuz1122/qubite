@@ -21,6 +21,7 @@ import { SecHead } from '../parts';
 import { useStore } from '../state';
 import { must, useMe } from '../../auth/client';
 import { AiSettings } from './AiSettings';
+import { DeviceGroup } from './DeviceGroup';
 import { VoiceSettings } from './VoiceSettings';
 import { useMyAi } from '../ai-me';
 import { usd } from '../ai-view';
@@ -267,6 +268,7 @@ function SettingsHome() {
       </div>
 
       <VoiceSettings />
+      <DeviceGroup />
 
       <SecHead text="АККАУНТ" label="Аккаунт" />
       <div className="group panel">

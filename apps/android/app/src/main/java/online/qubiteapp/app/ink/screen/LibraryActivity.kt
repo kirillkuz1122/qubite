@@ -123,7 +123,7 @@ class LibraryActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         when (intent.action) {
-            "online.qubiteapp.app.NEW_CANVAS" -> create(canvas = true, settings.paper)
+            NEW_CANVAS -> create(canvas = true, settings.paper)
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importPdf)
             Intent.ACTION_VIEW -> intent.data?.let(::importPdf)
         }
@@ -308,5 +308,9 @@ class LibraryActivity : ComponentActivity() {
         return if (time.toLocalDate() == LocalDate.now()) time.format(DateTimeFormatter.ofPattern("HH:mm")) else time.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru")))
     }
 
-    private companion object { const val MAX_PDF = 80L * 1024 * 1024 }
+    companion object {
+        private const val MAX_PDF = 80L * 1024 * 1024
+        /** Сразу новый черновик: значок на рабочем столе и виджет. */
+        const val NEW_CANVAS = "online.qubiteapp.app.NEW_CANVAS"
+    }
 }

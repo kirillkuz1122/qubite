@@ -69,6 +69,16 @@ object DotIcons {
     /** Оси и кривая. */
     val Graph = floatArrayOf(3f, 3f, 1.2f, 3f, 6.5f, 1.2f, 3f, 10f, 1.2f, 3f, 13.5f, 1.2f, 3f, 17f, 1.2f, 6.5f, 17f, 1.2f, 10f, 17f, 1.2f, 13.5f, 17f, 1.2f, 17f, 17f, 1.2f, 6.4f, 12.6f, 1.4f, 9f, 9.4f, 1.4f, 11.8f, 9.6f, 1.4f, 14.2f, 7.2f, 1.4f, 16.6f, 4f, 1.4f)
     val Mic = floatArrayOf(10f, 3f, 1.9f, 10f, 6.4f, 1.9f, 10f, 9.8f, 1.9f, 4.6f, 9f, 1.2f, 5.8f, 12.6f, 1.2f, 10f, 14.2f, 1.2f, 14.2f, 12.6f, 1.2f, 15.4f, 9f, 1.2f, 10f, 17.4f, 1.3f)
+    // Разделы Qubite: значки рабочего стола.
+    val Home = floatArrayOf(10f, 3f, 1.5f, 6.5f, 6.5f, 1.4f, 13.5f, 6.5f, 1.4f, 3.5f, 10f, 1.4f, 16.5f, 10f, 1.4f, 5.5f, 13.5f, 1.4f, 14.5f, 13.5f, 1.4f, 5.5f, 17f, 1.4f, 14.5f, 17f, 1.4f, 10f, 15.5f, 2f)
+    val Today = floatArrayOf(10f, 10f, 2.4f, 10f, 3f, 1.4f, 15f, 5f, 1.4f, 17f, 10f, 1.4f, 15f, 15f, 1.4f, 10f, 17f, 1.4f, 5f, 15f, 1.4f, 3f, 10f, 1.4f, 5f, 5f, 1.4f)
+    val Inbox = floatArrayOf(10f, 4f, 1.7f, 3f, 8f, 1.4f, 3f, 12f, 1.4f, 3f, 16f, 1.4f, 7f, 16f, 1.4f, 10f, 13f, 1.4f, 13f, 16f, 1.4f, 17f, 16f, 1.4f, 17f, 12f, 1.4f, 17f, 8f, 1.4f)
+    val Planner = floatArrayOf(4f, 4f, 1.5f, 10f, 4f, 1.5f, 16f, 4f, 1.5f, 4f, 10f, 1.5f, 10f, 10f, 2.2f, 16f, 10f, 1.5f, 4f, 16f, 1.5f, 10f, 16f, 1.5f, 16f, 16f, 1.5f)
+    val Calendar = floatArrayOf(6f, 3f, 1.4f, 14f, 3f, 1.4f, 3f, 7f, 1.4f, 10f, 7f, 1.4f, 17f, 7f, 1.4f, 3f, 12f, 1.4f, 10f, 12f, 2f, 17f, 12f, 1.4f, 3f, 17f, 1.4f, 10f, 17f, 1.4f, 17f, 17f, 1.4f)
+    val Agent = floatArrayOf(6f, 3f, 1.4f, 6f, 8f, 1.4f, 6f, 13f, 1.4f, 6f, 18f, 1.4f, 10f, 5.5f, 1.1f, 14f, 4f, 1.4f, 14f, 10f, 2.2f, 10f, 14.5f, 1.1f)
+    val Docs = floatArrayOf(4f, 4f, 1.4f, 8f, 4f, 1.4f, 12f, 4f, 1.4f, 16f, 4f, 1.4f, 4f, 9f, 1.4f, 8f, 9f, 1.4f, 12f, 9f, 1.4f, 4f, 14f, 1.4f, 8f, 14f, 1.4f, 4f, 18f, 1.1f)
+    val Bell = floatArrayOf(10f, 2.2f, 1.2f, 7f, 4.8f, 1.25f, 13f, 4.8f, 1.25f, 5.6f, 8.2f, 1.25f, 14.4f, 8.2f, 1.25f, 5f, 11.6f, 1.25f, 15f, 11.6f, 1.25f, 3.2f, 14.6f, 1.25f, 6.6f, 14.6f, 1.25f, 10f, 14.6f, 1.25f, 13.4f, 14.6f, 1.25f, 16.8f, 14.6f, 1.25f, 10f, 17.9f, 1.5f)
+    val Learn = floatArrayOf(3f, 5f, 1.3f, 6.5f, 6f, 1.3f, 10f, 7.5f, 1.3f, 13.5f, 6f, 1.3f, 17f, 5f, 1.3f, 3f, 10f, 1.3f, 17f, 10f, 1.3f, 3f, 15f, 1.3f, 6.5f, 16f, 1.3f, 10f, 17.5f, 1.3f, 13.5f, 16f, 1.3f, 17f, 15f, 1.3f, 10f, 12.5f, 1.3f)
     /** Облачко разговора. */
     val Talk = floatArrayOf(4f, 4f, 1.3f, 8f, 4f, 1.3f, 12f, 4f, 1.3f, 16f, 4f, 1.3f, 3f, 8f, 1.3f, 17f, 8f, 1.3f, 4f, 12f, 1.3f, 8f, 12f, 1.3f, 12f, 12f, 1.3f, 16f, 12f, 1.3f, 6.4f, 15f, 1.3f, 5f, 17.8f, 1.2f, 7.4f, 8f, 1f, 10f, 8f, 1f, 12.6f, 8f, 1f)
     val History = floatArrayOf(10f, 3f, 1.4f, 15f, 5f, 1.4f, 17f, 10f, 1.4f, 15f, 15f, 1.4f, 10f, 17f, 1.4f, 5f, 15f, 1.4f, 3f, 10f, 1.4f, 5f, 5f, 1.4f, 10f, 7f, 1.2f, 10f, 10f, 1.2f, 13f, 10f, 1.2f)

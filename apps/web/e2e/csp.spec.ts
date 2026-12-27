@@ -107,3 +107,32 @@ test('CSP: локальный Whisper на этом компьютере раз�
   expect(await ask('http://192.168.1.5:8080/inference')).toBe('blocked');
   await expect.poll(() => violations.join('\n')).toMatch(/connect-src http:\/\/192\.168\.1\.5/);
 });
+
+test('в приложении собранный сайт открывается и без сети (APP-004)', async ({ page, context }) => {
+  test.skip(!process.env.QUBITE_CSP, 'нужен playwright.csp.config.ts');
+  await page.addInitScript(() => {
+    (window as unknown as { QubiteAndroid: unknown }).QubiteAndroid = {
+      version: () => '0.5',
+      setTheme() {},
+      signedIn() {},
+    };
+  });
+  await mockAuth(page, { me: OWNER });
+  await mockSync(page);
+  await page.goto('/today');
+  // Копия готова, когда в ней и страница, и каждый файл сборки.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const list = (await (await fetch('/precache.json')).json()) as string[];
+        const copy = await caches.open('qubite-site');
+        const have = (await copy.keys()).map((request) => new URL(request.url).pathname);
+        return have.includes('/') && list.length > 5 && list.every((file) => have.includes(file));
+      }),
+    )
+    .toBe(true);
+  await context.setOffline(true);
+  await page.goto('/planner');
+  await expect(page.getByRole('heading', { level: 1, name: 'Planner' })).toBeAttached();
+  await context.setOffline(false);
+});

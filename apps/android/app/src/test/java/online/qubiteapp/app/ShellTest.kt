@@ -1,0 +1,59 @@
+package online.qubiteapp.app
+
+import java.time.Instant
+import java.util.UUID
+import online.qubiteapp.app.shell.Ahead
+import online.qubiteapp.app.shell.BellItem
+import online.qubiteapp.app.shell.BellPlan
+import online.qubiteapp.app.shell.Outbox
+import online.qubiteapp.app.shell.PhoneInbox
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ShellTest {
+    private val now = Instant.parse("2026-12-27T10:00:00Z").toEpochMilli()
+    private fun item(id: String, minutes: Long = 0, task: String? = null, read: Boolean = false, held: Boolean = false) = BellItem.of(JSONObject()
+        .put("id", id).put("kind", if (task == null) "agent" else "reminder").put("object_id", task ?: JSONObject.NULL).put("title", "Созвон").put("body", "в 15:00").put("why", "за 15 мин до срока").put("held", held)
+        .put("created_at", Instant.ofEpochMilli(now + minutes * 60_000).toString()).put("read_at", if (read) "2026-12-27T10:05:00Z" else JSONObject.NULL).put("options", org.json.JSONArray("""[{"id":"yes","text":"Да"}]""")).put("answer", JSONObject.NULL))
+
+    @Test fun bellShowsOnlyWhatIsNewAndUnread() {
+        val plan = BellPlan.of(listOf(item("new"), item("seen"), item("night", held = true), item("old", minutes = -120), item("done", read = true), item("strange", read = true)), setOf("seen", "done"), emptyMap(), since = now - 60 * 60_000)
+        assertEquals(listOf("new"), plan.show.map { it.id })
+        assertEquals("прочитанное в другом месте гаснет, а чужого не трогаем", listOf("done"), plan.close.map { it.id })
+        plan.show.single().let { assertEquals("в 15:00 · за 15 мин до срока", it.text); assertEquals(listOf("yes" to "Да"), it.options) }
+    }
+
+    /** Будильник уже показал напоминание — то же самое с сервера второй раз не звенит. */
+    @Test fun alarmAndServerAreOneReminder() {
+        val plan = BellPlan.of(listOf(item("a", task = "t1"), item("b", minutes = 60, task = "t1"), item("c", task = "t2")), emptySet(), mapOf("t1" to now + 30_000), since = 0)
+        assertEquals(listOf("a"), plan.take.map { it.id })
+        assertEquals("другое время или другое дело — новое", listOf("b", "c"), plan.show.map { it.id })
+    }
+
+    @Test fun reminderSurvivesTheAlarm() {
+        val one = BellItem.ahead(JSONObject("""{"object_id":"t1","at":"2026-12-27T14:45:00+05:00","title":"Созвон","body":"в 15:00","why":"за 15 мин до срока"}"""))
+        assertEquals(Instant.parse("2026-12-27T09:45:00Z").toEpochMilli(), one.at); assertEquals("в 15:00 · за 15 мин до срока", one.text)
+        assertEquals(one, Ahead.of(JSONObject(one.toJson().toString())))
+    }
+
+    @Test fun thoughtsFromNotifications() {
+        assertEquals("Почта: Аня\nПриду в семь", PhoneInbox.thought("Почта", "Аня", " Приду в семь ", ongoing = false, summary = false))
+        assertEquals("без повтора имени", "Банк\nЗачислено 100 ₽", PhoneInbox.thought("Банк", "Банк", "Зачислено 100 ₽", ongoing = false, summary = false))
+        assertNull("музыка", PhoneInbox.thought("Плеер", "Песня", "Группа", ongoing = true, summary = false))
+        assertNull("сводка группы", PhoneInbox.thought("Почта", "3 письма", "", ongoing = false, summary = true))
+        assertNull(PhoneInbox.thought("Пусто", "", " ", ongoing = false, summary = false))
+        val repeats = PhoneInbox.Repeats(2)
+        assertTrue(repeats.fresh("a", "1")); assertFalse(repeats.fresh("a", "1")); assertTrue("то же от другого", repeats.fresh("b", "1"))
+        assertTrue(repeats.fresh("a", "2")); assertTrue("старое забылось", repeats.fresh("a", "1"))
+    }
+
+    @Test fun thoughtsKeepTheirOrder() {
+        val ids = List(50) { Outbox.id(now + it) }
+        assertTrue(ids.all { it.version() == 7 && it.variant() == 2 }); assertEquals(ids.map(UUID::toString), ids.map(UUID::toString).sorted())
+        assertEquals(now, ids[0].mostSignificantBits ushr 16)
+    }
+}
