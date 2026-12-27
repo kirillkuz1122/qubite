@@ -59,7 +59,7 @@ class HandTest {
             js("window.__hand = []; addEventListener('qubite:hand', (e) => __hand.push(e.detail)); QubiteAndroid.writeByHand()")
             assertTrue("место для письма не открылось", until(10_000) { on { find(root(it), HandPad::class.java)?.let { pad -> pad.width > 0 } == true } })
             // Сайт поджался над панелью, как над клавиатурой.
-            assertTrue(on { find(root(it), WebView::class.java)!!.height < root(it).height * 4 / 5 })
+            assertTrue("сайт не поджался", until(10_000) { on { find(root(it), WebView::class.java)!!.height < root(it).height * 4 / 5 } })
 
             var clock = SystemClock.uptimeMillis()
             fun pen(points: List<Pair<Float, Float>>) {
