@@ -68,12 +68,15 @@ import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.PenKind
+import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.Typing
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
@@ -106,11 +109,14 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     var pop by remember { mutableStateOf<Pop?>(null) }
     var ask by remember { mutableStateOf<AskState?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    var typing by remember { mutableStateOf<Typing?>(null) }
+    var toText by remember { mutableStateOf<InkView.Cut?>(null) }
 
     LaunchedEffect(view) {
         view.onSelection = { selection = it }
         view.onViewport = { p, z -> page = p; zoom = z }
         view.onNote = { note = it }
+        view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
     }
     LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb() }
@@ -124,7 +130,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         }
     }
 
-    BackHandler(pop != null || ask != null || window != null || selection != null) { if (window != null) window = null else if (pop != null) pop = null else if (ask != null) ask = null else view.select(null) }
+    BackHandler(pop != null || ask != null || window != null || selection != null || typing != null || toText != null) { if (typing != null) typing = null else if (toText != null) toText = null else if (window != null) window = null else if (pop != null) pop = null else if (ask != null) ask = null else view.select(null) }
 
     // У черновика под полосами — сама бумага, у тетради — стол цвета темы.
     SystemBars(if (doc.canvas) settings.darkPaper else c.dark)
@@ -201,6 +207,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                     FloatingPanel {
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             QButton("Спросить", { view.selectionPicture()?.let { ask = AskState(it) } }, kind = ButtonKind.Fill)
+                            if (view.selection?.items?.singleOrNull() is TextBox) QButton("Править", { view.retype() }, kind = ButtonKind.Quiet)
+                            else if (view.selection?.items?.any { it is InkStroke } == true) IconButton(DotIcons.Text, "Печатным текстом", { toText = view.selectionPicture() })
                             Spacer(Modifier.width(4.dp))
                             for (color in InkSettings.PALETTE.take(5)) Swatch(color, false, settings.darkPaper, 30) { view.paintSelection(color) }
                             if (view.outline != null) QButton("Оставить фигурой", { view.keepOutline() })
@@ -218,7 +226,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         ask?.let { state ->
             Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).padding(top = if (wide) 68.dp else 0.dp)) {
-                AskPanel(state, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
+                AskPanel(state, view, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
             }
         }
 
@@ -226,6 +234,9 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         if (message != null) FloatingPanel(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp, start = 16.dp, end = 16.dp)) {
             QText(message, QText.small, c.ink, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
+
+        typing?.let { TextEditor(it, view, settings) { typing = null } }
+        toText?.let { ToText(it, view, wide) { toText = null } }
 
         when (window) {
             Window.More -> Sheet("Рисунок", { window = null }, wide) {
@@ -299,9 +310,10 @@ private fun Tools(settings: InkSettings, pop: Pop?, open: (Pop?) -> Unit, modifi
             fun choose(tool: Tool) { if (settings.tool == tool) tune() else settings.tool = tool }
             IconButton(DotIcons.Eraser, "Ластик", { choose(Tool.Erase) }, chosen = settings.tool == Tool.Erase)
             IconButton(DotIcons.Fill, "Заливка", { choose(Tool.Fill) }, chosen = settings.tool == Tool.Fill)
+            IconButton(DotIcons.Text, "Текст", { settings.tool = Tool.Text; if (pop == Pop.Tool) open(null) }, chosen = settings.tool == Tool.Text)
             IconButton(DotIcons.Lasso, "Лассо", { settings.tool = Tool.Lasso; if (pop == Pop.Tool) open(null) }, chosen = settings.tool == Tool.Lasso)
             Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(c.line))
-            if (settings.tool == Tool.Write || settings.tool == Tool.Fill) {
+            if (settings.tool == Tool.Write || settings.tool == Tool.Fill || settings.tool == Tool.Text) {
                 for (color in InkSettings.PALETTE) Swatch(color, settings.color() == color, settings.darkPaper, 38) { settings.paint(color) }
                 Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(c.line))
             }
@@ -341,7 +353,7 @@ private fun SteadyButton(strength: Float, rope: Boolean, on: Boolean, open: () -
 }
 
 @Composable
-private fun Swatch(color: Int, on: Boolean, dark: Boolean, zone: Int, pick: () -> Unit) {
+fun Swatch(color: Int, on: Boolean, dark: Boolean, zone: Int, pick: () -> Unit) {
     val c = LocalColors.current
     val scale by animateFloatAsState(if (on) 1f else .68f, spring(.44f, 314f), label = "swatch")
     val name = when (color) { 0 -> "Чернила"; InkSettings.PALETTE[1] -> "Оранжевый"; InkSettings.PALETTE[2] -> "Голубой"; InkSettings.PALETTE[3] -> "Зелёный"; InkSettings.PALETTE[4] -> "Красный"; else -> "Жёлтый" }

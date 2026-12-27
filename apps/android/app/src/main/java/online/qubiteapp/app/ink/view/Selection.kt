@@ -3,7 +3,9 @@ package online.qubiteapp.app.ink.view
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.InkItem
+import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
 
@@ -36,6 +38,9 @@ class Lift(val page: DocPage, val items: List<InkItem>, val box: Box) {
         postScale(viewScale, viewScale); postTranslate(ox, oy)
     }
 }
+
+/** Печатают на листе: [item] — правят готовый текст, null — новый. */
+class Typing(val page: DocPage, val item: TextBox?, val frame: Frame)
 
 /** Скопированное щипком или кнопкой: живёт, пока живо приложение, и годится для любого листа и тетради. */
 object InkClipboard {

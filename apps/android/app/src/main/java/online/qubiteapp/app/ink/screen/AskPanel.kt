@@ -1,6 +1,6 @@
 package online.qubiteapp.app.ink.screen
 
-import android.graphics.Bitmap
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,9 +38,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.model.Box as Area
+import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.ApiException
 import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.sync.Think
+import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel
@@ -53,33 +57,57 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Разговор про один обведённый кусок. */
-class AskState(val picture: Bitmap) {
+class AskState(val cut: InkView.Cut) {
     class Turn(val question: String, val answer: String)
     val turns = mutableStateListOf<Turn>()
     var waiting by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
 
-    suspend fun send(api: Api, question: String) {
+    private suspend fun turn(question: String, work: suspend () -> String) {
         if (waiting != null) return
         waiting = question; error = null
-        try {
-            val body = withContext(Dispatchers.Default) {
-                JSONObject().put("request_id", UUID.randomUUID().toString()).put("image", InkSync.base64(InkSync.png(picture))).put("question", question)
-                    .put("history", JSONArray(turns.takeLast(8).map { JSONObject().put("question", it.question).put("answer", it.answer.take(7_900)) }))
-            }
-            val answer = withContext(Dispatchers.IO) { api.send("POST", "/api/v1/ink/ask", body, slow = true).getString("answer") }
-            turns += Turn(question, answer.ifBlank { "Агент промолчал. Спросите иначе." })
-        } catch (problem: ApiException) { error = if (problem.status == 401) "Войдите в Qubite, чтобы спросить агента." else problem.message }
+        try { turns += Turn(question, work().ifBlank { "Агент промолчал. Спросите иначе." }) }
+        catch (problem: ApiException) { error = if (problem.status == 401) "Войдите в Qubite, чтобы спросить агента." else problem.message }
         catch (_: IOException) { error = "Нет связи с Qubite. Рисунок сохранён, спросите, когда появится сеть." }
         finally { waiting = null }
+    }
+
+    suspend fun send(api: Api, question: String) = turn(question) {
+        val body = withContext(Dispatchers.Default) {
+            JSONObject().put("request_id", UUID.randomUUID().toString()).put("image", InkSync.base64(InkSync.png(cut.picture))).put("question", question)
+                .put("history", JSONArray(turns.takeLast(8).map { JSONObject().put("question", it.question).put("answer", it.answer.take(7_900)) }))
+        }
+        withContext(Dispatchers.IO) { api.send("POST", "/api/v1/ink/ask", body, slow = true).getString("answer") }
+    }
+
+    /** Одна подсказка: думать остаётся человеку. Прошлые подсказки модель видит и не повторяется. */
+    suspend fun hint(context: Context) = turn("Подсказка") {
+        val said = turns.filter { it.question == "Подсказка" }.joinToString("\n") { it.answer }
+        Think.ask(context, "hint", listOf(cut.picture), if (said.isEmpty()) "" else "Уже подсказали:\n$said\nПодскажи следующее.").text
+    }
+
+    /** Проверить по шагам: пометки ложатся на лист, здесь — итог. */
+    suspend fun check(context: Context, view: InkView) = turn("Проверь") {
+        val reply = Think.ask(context, "check", listOf(cut.picture))
+        val data = reply.data ?: return@turn reply.text
+        val marks = data.optJSONArray("steps")?.objects().orEmpty().mapNotNull { step ->
+            val b = step.optJSONArray("box")?.takeIf { it.length() == 4 } ?: return@mapNotNull null
+            val a = cut.area; val x = b.getDouble(0).toFloat(); val y = b.getDouble(1).toFloat()
+            InkView.Mark(Area(a.left + x * a.width, a.top + y * a.height, a.left + (x + b.getDouble(2).toFloat()) * a.width, a.top + (y + b.getDouble(3).toFloat()) * a.height),
+                step.optBoolean("ok", true), step.optString("note"))
+        }
+        if (marks.isNotEmpty()) view.mark(cut.page, marks)
+        val wrong = marks.count { !it.ok }
+        listOf(data.optString("summary"), if (marks.isEmpty()) "" else if (wrong == 0) "Пометки на листе — слой «Проверка»." else "Ошибок: $wrong. Они обведены на листе, слой «Проверка».").filter { it.isNotBlank() }.joinToString("\n\n")
     }
 }
 
 @Composable
-fun AskPanel(state: AskState, modifier: Modifier, close: () -> Unit) {
+fun AskPanel(state: AskState, view: InkView, modifier: Modifier, close: () -> Unit) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
-    val api = Api(LocalContext.current)
+    val context = LocalContext.current
+    val api = Api(context)
     var question by remember(state) { mutableStateOf("") }
     val scroll = rememberScrollState()
     LaunchedEffect(state.turns.size, state.waiting) { scroll.animateScrollTo(scroll.maxValue) }
@@ -92,19 +120,28 @@ fun AskPanel(state: AskState, modifier: Modifier, close: () -> Unit) {
                 IconButton(DotIcons.Close, "Закрыть", close)
             }
             val frame = RoundedCornerShape(10.dp)
-            Image(state.picture.asImageBitmap(), "Обведённое", Modifier.fillMaxWidth().heightIn(max = 140.dp).clip(frame).border(1.dp, c.line, frame), contentScale = ContentScale.Fit)
+            Image(state.cut.picture.asImageBitmap(), "Обведённое", Modifier.fillMaxWidth().heightIn(max = 140.dp).clip(frame).border(1.dp, c.line, frame), contentScale = ContentScale.Fit)
             Column(Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (turn in state.turns) {
                     if (turn.question.isNotEmpty()) Asked(turn.question)
                     SelectionContainer { QText(turn.answer, QText.body, c.ink) }
+                    QButton("Вставить на лист", { view.insertText(state.cut.page, state.cut.area, turn.answer); close() }, kind = ButtonKind.Quiet)
                 }
                 state.waiting?.let { if (it.isNotEmpty()) Asked(it); Thinking() }
                 state.error?.let { QText(it, QText.small, c.redInk) }
             }
-            if (state.turns.isEmpty() && state.waiting == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QButton("Реши", { send("Реши по шагам.") }, Modifier.weight(1f), ButtonKind.Plain)
-                QButton("Проверь", { send("Проверь моё решение и укажи на первую ошибку.") }, Modifier.weight(1f), ButtonKind.Plain)
-                QButton("Объясни", { send("Объясни, что здесь происходит.") }, Modifier.weight(1f), ButtonKind.Plain)
+            if (state.waiting == null) {
+                val last = state.turns.lastOrNull()?.question
+                if (last == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QButton("Подсказка", { scope.launch { state.hint(context) } }, Modifier.weight(1f), ButtonKind.Fill)
+                        QButton("Проверь", { scope.launch { state.check(context, view) } }, Modifier.weight(1f), ButtonKind.Plain)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QButton("Реши", { send("Реши по шагам.") }, Modifier.weight(1f), ButtonKind.Plain)
+                        QButton("Объясни", { send("Объясни, что здесь происходит.") }, Modifier.weight(1f), ButtonKind.Plain)
+                    }
+                } else if (last == "Подсказка") QButton("Ещё подсказка", { scope.launch { state.hint(context) } }, Modifier.fillMaxWidth(), ButtonKind.Plain)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 QField(question, { question = it.take(2_000) }, "Свой вопрос", Modifier.weight(1f), action = ImeAction.Send, onAction = { if (question.isNotBlank()) send(question.trim()) })
@@ -124,7 +161,7 @@ private fun Asked(text: String) {
 
 /** Три точки, как `Loader` на сайте. */
 @Composable
-private fun Thinking() {
+fun Thinking() {
     var step by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(260); step = (step + 1) % 3 } }
     val c = LocalColors.current
