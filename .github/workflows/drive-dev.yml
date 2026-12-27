@@ -44,10 +44,6 @@ jobs:
           if ls crates/qubite-server/tests/drive_*.rs 2>/dev/null; then
             cargo test -p qubite-server --locked --test 'drive_*' --test api
           fi
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        if: github.ref == 'refs/heads/drive'
-        with:
-          node-version: 22
       # Контракт сайта — тот же, что у сервера.
       - if: github.ref == 'refs/heads/drive'
         run: |
