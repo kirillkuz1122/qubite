@@ -590,6 +590,91 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/drive-link/{token}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Открыть ссылку. Вход в Qubite не нужен. */
+    post: operations['drive_shared'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/drive-link/{token}/archive': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Папка по ссылке одним ZIP. */
+    get: operations['drive_shared_archive'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/drive-link/{token}/items/{id}/content': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Файл по ссылке: сам или внутри открытой папки. */
+    get: operations['drive_shared_content'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/drive-link/{token}/items/{id}/light': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Лёгкая копия видео по ссылке. */
+    get: operations['drive_shared_light'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/drive-link/{token}/items/{id}/picture': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Картинка файла по ссылке. */
+    get: operations['drive_shared_picture'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/health': {
     parameters: {
       query?: never;
@@ -2136,6 +2221,294 @@ export interface paths {
     put?: never;
     /** Слить обновление Yjs v1, сохранить простой текст и упоминания. */
     post: operations['post_y'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/archive': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Скачать выбранное одним ZIP. */
+    get: operations['drive_archive'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/delete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Удалить из корзины насовсем. Живое этим не удалить — 404. */
+    post: operations['drive_delete'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/folders': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['drive_folder_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/items': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Содержимое папки, корзина, недавнее или найденное. */
+    get: operations['drive_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/items/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['drive_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations['drive_change'];
+    trace?: never;
+  };
+  '/api/v1/drive/items/{id}/content': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Сам файл. Понимает `Range` и `If-None-Match`. */
+    get: operations['drive_content'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/items/{id}/light': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Лёгкая копия видео (MP4 до 720p). Понимает `Range`. */
+    get: operations['drive_light'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/items/{id}/links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Сделать ссылку. */
+    post: operations['drive_link_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/items/{id}/picture': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Картинка файла (WebP). Маленькие берутся из кэша сервера. */
+    get: operations['drive_picture'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Действующие ссылки, новые сверху. */
+    get: operations['drive_links'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/links/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Закрыть ссылку: дальше по ней ничего не открыть. */
+    delete: operations['drive_link_remove'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/move': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Переложить. Тёзка на новом месте — «имя (2)». Всё или ничего. */
+    post: operations['drive_move'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Вернуть из корзины на прежнее место; папки там уже нет — в корень. Тёзка — «имя (2)». */
+    post: operations['drive_restore'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/trash': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** В корзину: папка — вместе с содержимым. Ссылки на удалённое сразу перестают работать. */
+    post: operations['drive_trash'];
+    /** Очистить корзину. */
+    delete: operations['drive_trash_empty'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/uploads': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['drive_uploads'];
+    put?: never;
+    /** Начать загрузку. */
+    post: operations['drive_upload_start'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/uploads/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['drive_upload'];
+    /** Кусок до 16 МБ. Повторить тот же кусок безопасно. */
+    put: operations['drive_upload_chunk'];
+    post?: never;
+    /** Бросить загрузку. */
+    delete: operations['drive_upload_cancel'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/drive/usage': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['drive_usage'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4815,6 +5188,251 @@ export interface components {
     DocVersions: {
       versions: components['schemas']['DocVersionItem'][];
     };
+    /** @description Чего нет в запросе — не меняется. */
+    DriveChange: {
+      name?: string | null;
+      starred?: boolean | null;
+    };
+    /** @description Папка в пути. */
+    DriveCrumb: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    DriveFolderNew: {
+      name: string;
+      /**
+       * Format: uuid
+       * @description Где создать; нет — в корне.
+       */
+      parent_id?: string | null;
+    };
+    /** @description Сразу несколько файлов и папок, от 1 до 1000. */
+    DriveIds: {
+      ids: string[];
+    };
+    /** @description Файл или папка. */
+    DriveItem: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: int64 */
+      duration_ms?: number | null;
+      /** Format: int32 */
+      height?: number | null;
+      /** Format: uuid */
+      id: string;
+      /** @description `folder` или `file`. */
+      kind: string;
+      /** @description Есть большая картинка: показывать её, а не сам файл (HEIC, RAW, TIFF, PDF). */
+      large: boolean;
+      /** @description Лёгкая копия видео: `none` — не нужна, `wait` — готовится, `ready` — играть её. */
+      light: string;
+      /** @description У папки пусто. */
+      mime: string;
+      /**
+       * Format: date-time
+       * @description Дата самого файла, а не загрузки.
+       */
+      modified_at: string;
+      name: string;
+      /**
+       * Format: uuid
+       * @description Папка, в которой лежит; нет — корень Диска. Гостю по ссылке — в пределах ссылки.
+       */
+      parent_id?: string | null;
+      /** @description Маленькая картинка: `ready` — есть, `wait` — готовится, `none` — не будет. */
+      preview: string;
+      /** @description Есть действующая ссылка. Гостю — всегда нет. */
+      shared: boolean;
+      /**
+       * Format: int64
+       * @description Байтов; у папки — 0.
+       */
+      size: number;
+      starred: boolean;
+      /**
+       * Format: date-time
+       * @description Когда снято.
+       */
+      taken_at?: string | null;
+      /** Format: date-time */
+      trashed_at?: string | null;
+      /** Format: int32 */
+      width?: number | null;
+    };
+    DriveLink: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: int64 */
+      downloads: number;
+      /** Format: date-time */
+      expires_at?: string | null;
+      has_password: boolean;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      item_id: string;
+      kind: string;
+      /** @description Имя и вид того, на что она. */
+      name: string;
+      /**
+       * Format: int64
+       * @description Сколько раз открывали и скачивали.
+       */
+      opened: number;
+      /** @description Адрес на сайте — `/d/{token}`. */
+      token: string;
+      /** Format: date-time */
+      used_at?: string | null;
+    };
+    DriveLinkNew: {
+      /**
+       * Format: int32
+       * @description Сколько дней работает, 1–365; нет — пока не закроют.
+       */
+      days?: number | null;
+      /** @description От 4 знаков; нет — без пароля. */
+      password?: string | null;
+    };
+    DriveLinks: {
+      items: components['schemas']['DriveLink'][];
+    };
+    DriveList: {
+      items: components['schemas']['DriveItem'][];
+      /**
+       * Format: int64
+       * @description Есть продолжение: столько строк пропустить (`skip`) в следующем запросе.
+       */
+      next?: number | null;
+      /** @description От корня до открытой папки, она последняя. У корня, поиска и общих списков — пусто. */
+      path: components['schemas']['DriveCrumb'][];
+    };
+    DriveMove: {
+      ids: string[];
+      /**
+       * Format: uuid
+       * @description Куда; нет — в корень.
+       */
+      parent_id?: string | null;
+    };
+    /** @description Один файл или папка и путь к ним. */
+    DriveOne: {
+      item: components['schemas']['DriveItem'];
+      /** @description Папки от корня; сам файл сюда не входит. */
+      path: components['schemas']['DriveCrumb'][];
+    };
+    DriveOpen: {
+      /**
+       * Format: uuid
+       * @description Папка внутри открытой папки; нет — она сама.
+       */
+      folder?: string | null;
+      /** @description Пропуск из прошлого ответа: пароль второй раз не нужен. */
+      pass?: string | null;
+      password?: string | null;
+      /** Format: int64 */
+      skip?: number;
+    };
+    /** @description Файл или папка, открытые по ссылке. */
+    DriveShared: {
+      /** Format: date-time */
+      expires_at?: string | null;
+      /** @description На что ссылка. */
+      item: components['schemas']['DriveItem'];
+      /** @description Содержимое показанной папки; у файла пусто. */
+      items: components['schemas']['DriveItem'][];
+      /**
+       * Format: int64
+       * @description Есть продолжение: столько строк пропустить в следующем запросе.
+       */
+      next?: number | null;
+      /** @description Приложить к адресам файлов (`?pass=`); пусто — ссылка без пароля. */
+      pass: string;
+      /** @description Папки от открытой по ссылке до той, что показана; у файла пусто. */
+      path: components['schemas']['DriveCrumb'][];
+    };
+    /** @enum {string} */
+    DriveSort: 'name' | 'modified' | 'size';
+    /** @description Загрузка: этот же ответ на начало, кусок и вопрос «как дела». */
+    DriveUpload: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      item?: components['schemas']['DriveItem'] | null;
+      message?: string | null;
+      name: string;
+      /**
+       * Format: int64
+       * @description Столько байт уже у сервера: следующий кусок — отсюда.
+       */
+      offset: number;
+      /** Format: uuid */
+      parent_id?: string | null;
+      /** Format: int64 */
+      size: number;
+      state: components['schemas']['DriveUploadState'];
+    };
+    DriveUploadNew: {
+      /** @description Путь внутри неё, если загружают папку: `Лето/2026`. Чего нет — создастся. */
+      folder?: string | null;
+      /**
+       * Format: date-time
+       * @description Дата самого файла.
+       */
+      modified_at?: string | null;
+      name: string;
+      /**
+       * Format: uuid
+       * @description Папка; нет — корень.
+       */
+      parent_id?: string | null;
+      /**
+       * @description Хеш содержимого (hex), если устройство его посчитало: такой файл уже есть — байты не
+       *     нужны, а после загрузки сервер сверит.
+       */
+      sha256?: string | null;
+      /**
+       * Format: int64
+       * @description Размер в байтах, 0 тоже можно.
+       */
+      size: number;
+    };
+    /** @enum {string} */
+    DriveUploadState: 'uploading' | 'checking' | 'done' | 'failed';
+    /** @description Незаконченные загрузки: сайт предлагает их продолжить. */
+    DriveUploads: {
+      items: components['schemas']['DriveUpload'][];
+    };
+    /** @description Сколько занято и сколько осталось, байты. */
+    DriveUsage: {
+      /**
+       * Format: int64
+       * @description Сколько ещё можно положить: меньшее из остатка предела и места на хранилище.
+       */
+      free: number;
+      /** @description Хранилище отвечает. */
+      online: boolean;
+      /**
+       * Format: int64
+       * @description Предел Диска.
+       */
+      quota: number;
+      /** @description Есть свежая вторая копия файлов на другом сервере или диске. */
+      second_copy: boolean;
+      /**
+       * Format: int64
+       * @description То, что занимает только корзина: столько освободится, если её очистить.
+       */
+      trash: number;
+      /**
+       * Format: int64
+       * @description Живые файлы; одинаковое содержимое считается один раз.
+       */
+      used: number;
+    };
+    /** @enum {string} */
+    DriveView: 'folder' | 'recent' | 'starred' | 'shared' | 'trash';
     /** @description Ответ на задание: значение с экрана или запись голоса. */
     EnglishAnswer: {
       /** @description Строка, список (пропуски) или пары (соединить). */
@@ -9147,6 +9765,274 @@ export interface operations {
       };
       /** @description Нет доступа */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_shared: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveOpen'];
+      };
+    };
+    responses: {
+      /** @description Файл или папка */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveShared'];
+        };
+      };
+      /** @description `password_needed`: нужен пароль или он не подошёл */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли, вышел срок или файл удалён */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Слишком много попыток */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_shared_archive: {
+    parameters: {
+      query?: {
+        /** @description Пропуск ссылки с паролем. */
+        pass?: string;
+        /** @description Папка внутри открытой; нет — она сама. */
+        folder?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Архив */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': number[];
+        };
+      };
+      /** @description Нужен пропуск */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли или папки нет */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_shared_content: {
+    parameters: {
+      query?: {
+        /** @description Пропуск ссылки с паролем. */
+        pass?: string;
+        /** @description Скачать, а не показать. */
+        download?: boolean;
+        /** @description Большая картинка, а не маленькая. */
+        large?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+        /** @description ID файла */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Файл */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': number[];
+        };
+      };
+      /** @description Кусок по `Range` */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': number[];
+        };
+      };
+      /** @description Нужен пропуск */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли или файла по ней нет */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_shared_light: {
+    parameters: {
+      query?: {
+        /** @description Пропуск ссылки с паролем. */
+        pass?: string;
+        /** @description Скачать, а не показать. */
+        download?: boolean;
+        /** @description Большая картинка, а не маленькая. */
+        large?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+        /** @description ID файла */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Видео */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'video/mp4': number[];
+        };
+      };
+      /** @description Кусок по `Range` */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'video/mp4': number[];
+        };
+      };
+      /** @description Нужен пропуск */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли или копии нет */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_shared_picture: {
+    parameters: {
+      query?: {
+        /** @description Пропуск ссылки с паролем. */
+        pass?: string;
+        /** @description Скачать, а не показать. */
+        download?: boolean;
+        /** @description Большая картинка, а не маленькая. */
+        large?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Из адреса ссылки */
+        token: string;
+        /** @description ID файла */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Картинка */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/webp': number[];
+        };
+      };
+      /** @description Нужен пропуск */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Ссылку закрыли или картинки нет */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -13741,6 +14627,868 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_archive: {
+    parameters: {
+      query: {
+        /** @description ID файлов и папок через запятую. */
+        ids: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Архив */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': number[];
+        };
+      };
+      /** @description Чего-то из списка нет или оно чужое */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `storage_offline`: хранилище не отвечает */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveIds'];
+      };
+    };
+    responses: {
+      /** @description Удалено */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Чего-то из списка нет в корзине */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_folder_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveFolderNew'];
+      };
+    };
+    responses: {
+      /** @description Новая папка */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveItem'];
+        };
+      };
+      /** @description Плохое имя */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет папки, в которой создавать */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `exists`: такое имя здесь уже есть */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_list: {
+    parameters: {
+      query?: {
+        view?: components['schemas']['DriveView'];
+        /** @description Папка; нет — корень. */
+        parent?: string;
+        /** @description Часть имени: ищет по всему Диску, `view` и `parent` не важны. */
+        q?: string;
+        sort?: components['schemas']['DriveSort'];
+        skip?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Не больше 500 строк */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveList'];
+        };
+      };
+      /** @description Нет такой папки */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID файла или папки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Файл или папка */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveOne'];
+        };
+      };
+      /** @description Нет такого или чужой */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_change: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID файла или папки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveChange'];
+      };
+    };
+    responses: {
+      /** @description Как стало */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveItem'];
+        };
+      };
+      /** @description Плохое имя */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такого или чужой */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `exists`: такое имя здесь уже есть */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_content: {
+    parameters: {
+      query?: {
+        /** @description Скачать, а не показать. */
+        download?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description ID файла */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Файл */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': number[];
+        };
+      };
+      /** @description Кусок по `Range` */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': number[];
+        };
+      };
+      /** @description Не изменился */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет такого файла или чужой */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Такого куска нет */
+      416: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `storage_offline`: хранилище не отвечает */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_light: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID файла */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Видео */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'video/mp4': number[];
+        };
+      };
+      /** @description Кусок по `Range` */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'video/mp4': number[];
+        };
+      };
+      /** @description Копии нет или она ещё готовится */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_link_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID файла или папки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveLinkNew'];
+      };
+    };
+    responses: {
+      /** @description Ссылка */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveLink'];
+        };
+      };
+      /** @description Неверный пароль, срок или ссылок уже 20 */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такого файла или он в корзине */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_picture: {
+    parameters: {
+      query?: {
+        /** @description Большая (до 2560 px); иначе маленькая, до 512. */
+        large?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description ID файла */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Картинка */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/webp': number[];
+        };
+      };
+      /** @description Не изменилась */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Картинки нет или она ещё готовится */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_links: {
+    parameters: {
+      query?: {
+        /** @description Только ссылки на этот файл или папку. */
+        item?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ссылки */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveLinks'];
+        };
+      };
+    };
+  };
+  drive_link_remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID ссылки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Закрыта */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет такой ссылки или чужая */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_move: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveMove'];
+      };
+    };
+    responses: {
+      /** @description Переложено */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Папку нельзя положить в неё саму */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Чего-то из списка нет или оно чужое */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_restore: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveIds'];
+      };
+    };
+    responses: {
+      /** @description Вернули */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Чего-то из списка нет в корзине */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_trash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveIds'];
+      };
+    };
+    responses: {
+      /** @description В корзине на 30 дней */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Чего-то из списка нет или оно чужое */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_trash_empty: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Пусто */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  drive_uploads: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Незаконченные, старые сверху */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveUploads'];
+        };
+      };
+    };
+  };
+  drive_upload_start: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DriveUploadNew'];
+      };
+    };
+    responses: {
+      /** @description `uploading` — слать куски; `done` — такой файл уже был */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveUpload'];
+        };
+      };
+      /** @description Плохое имя, размер или хеш */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой папки */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `storage_offline`: хранилище не отвечает */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `no_space`: не хватает места */
+      507: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_upload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID загрузки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Как дела */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveUpload'];
+        };
+      };
+      /** @description Нет такой загрузки */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_upload_chunk: {
+    parameters: {
+      query: {
+        /** @description С какого байта файла этот кусок. */
+        offset: number;
+      };
+      header?: never;
+      path: {
+        /** @description ID загрузки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/octet-stream': number[];
+      };
+    };
+    responses: {
+      /** @description Принят; `offset` — откуда следующий */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveUpload'];
+        };
+      };
+      /** @description Байтов больше, чем обещали */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет такой загрузки */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `gap`: кусок не с того места — спросить `offset` и продолжить */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `busy`: сейчас пишется слишком много кусков — повторить через секунду */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `storage_offline`: хранилище не отвечает */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `no_space`: место кончилось */
+      507: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_upload_cancel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID загрузки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Забыта */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Нет такой загрузки */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  drive_usage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Место */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveUsage'];
         };
       };
     };

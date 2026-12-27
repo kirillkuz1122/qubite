@@ -109,8 +109,8 @@ describe('подтверждение (Toast)', () => {
 });
 
 describe('значки v2', () => {
-  it('67 значков, как в Figma; новые — закрыть, стрелки, человек, замок, модули, пульт, mind map', () => {
-    expect(ICON_NAMES).toHaveLength(67);
+  it('69 значков, как в Figma; новые — закрыть, стрелки, человек, замок, модули, пульт, mind map, диск, картинка', () => {
+    expect(ICON_NAMES).toHaveLength(69);
     for (const name of [
       'close',
       'forward',
@@ -123,6 +123,8 @@ describe('значки v2', () => {
       'minus',
       'fit',
       'mindmap',
+      'drive',
+      'image',
     ] as const)
       expect(ICON_NAMES).toContain(name);
   });

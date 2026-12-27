@@ -64,6 +64,7 @@ import { PultScreen } from './screens/Pult';
 import { PultSubtitle } from './PultSubtitle';
 import { usePult } from './pult';
 import { DocsScreen } from './screens/Docs';
+import { DriveScreen } from './screens/Drive';
 import { HomeScreen } from './screens/Home';
 import { InboxScreen } from './screens/Inbox';
 import { InkScreen } from './screens/Ink';
@@ -81,7 +82,7 @@ import { installViewportVars } from './viewport';
 import './app.css';
 
 // CAL-001b ограничен подключением раздела в оболочке: общий Command пока не меняем.
-type ShellSectionId = SectionId | 'calendar' | 'english' | 'ink' | 'pult';
+type ShellSectionId = SectionId | 'calendar' | 'drive' | 'english' | 'ink' | 'pult';
 type ShellSection = Omit<Section, 'id' | 'path'> & { id: ShellSectionId; path: string };
 /* «Английский» — отдельный модуль, а не вкладка Агента (DS-013, находка 22, D-914) */
 const ENGLISH: ShellSection = {
@@ -101,6 +102,15 @@ const INK: ShellSection = {
   icon: 'ink',
   who: 'neit',
 };
+/* «Диск» (DRIVE-001): файлы на своём хранилище и ссылки на них */
+const DRIVE: ShellSection = {
+  id: 'drive',
+  path: '/drive',
+  name: 'Диск',
+  title: 'ДИСК',
+  icon: 'drive',
+  who: 'neit',
+};
 /* «Пульт» агентов (HAR-002, AOS-5) — модуль только для владельца (D-949) */
 const PULT: ShellSection = {
   id: 'pult',
@@ -112,7 +122,7 @@ const PULT: ShellSection = {
 };
 const SECTIONS = [...BASE_SECTIONS, PULT].flatMap<ShellSection>((section) =>
   section.id === 'docs'
-    ? [section, INK, ENGLISH]
+    ? [section, INK, DRIVE, ENGLISH]
     : section.id === 'planner'
       ? [
           section,
@@ -138,6 +148,7 @@ const SCREENS: Record<ShellSectionId, () => ReactNode> = {
   pult: () => <PultScreen />,
   agent: () => <AgentScreen />,
   docs: () => <DocsScreen />,
+  drive: () => <DriveScreen />,
   ink: () => <InkScreen />,
   settings: () => <SettingsScreen />,
 };
@@ -222,6 +233,8 @@ function subtitle(
       return 'заметки и документы · доступны без сети';
     case 'ink':
       return 'тетради и черновики с планшета';
+    case 'drive':
+      return 'файлы, папки и ссылки на них';
     case 'settings':
       return 'вид, помощники, голос и аккаунт';
     case 'pult':

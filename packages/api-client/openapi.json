@@ -1846,6 +1846,456 @@
         }
       }
     },
+    "/api/drive-link/{token}": {
+      "post": {
+        "tags": ["drive"],
+        "summary": "Открыть ссылку. Вход в Qubite не нужен.",
+        "operationId": "drive_shared",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Из адреса ссылки",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveOpen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Файл или папка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveShared"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`password_needed`: нужен пароль или он не подошёл",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ссылку закрыли, вышел срок или файл удалён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Слишком много попыток",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/drive-link/{token}/archive": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Папка по ссылке одним ZIP.",
+        "operationId": "drive_shared_archive",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Из адреса ссылки",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pass",
+            "in": "query",
+            "description": "Пропуск ссылки с паролем.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Папка внутри открытой; нет — она сама.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Архив",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нужен пропуск",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ссылку закрыли или папки нет",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/drive-link/{token}/items/{id}/content": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Файл по ссылке: сам или внутри открытой папки.",
+        "operationId": "drive_shared_content",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Из адреса ссылки",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pass",
+            "in": "query",
+            "description": "Пропуск ссылки с паролем.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "Скачать, а не показать.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "large",
+            "in": "query",
+            "description": "Большая картинка, а не маленькая.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файл",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Кусок по `Range`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нужен пропуск",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ссылку закрыли или файла по ней нет",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/drive-link/{token}/items/{id}/light": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Лёгкая копия видео по ссылке.",
+        "operationId": "drive_shared_light",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Из адреса ссылки",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pass",
+            "in": "query",
+            "description": "Пропуск ссылки с паролем.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "Скачать, а не показать.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "large",
+            "in": "query",
+            "description": "Большая картинка, а не маленькая.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Видео",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Кусок по `Range`",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нужен пропуск",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ссылку закрыли или копии нет",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/drive-link/{token}/items/{id}/picture": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Картинка файла по ссылке.",
+        "operationId": "drive_shared_picture",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Из адреса ссылки",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pass",
+            "in": "query",
+            "description": "Пропуск ссылки с паролем.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "Скачать, а не показать.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "large",
+            "in": "query",
+            "description": "Большая картинка, а не маленькая.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Картинка",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нужен пропуск",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ссылку закрыли или картинки нет",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": ["system"],
@@ -7453,6 +7903,1077 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/archive": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Скачать выбранное одним ZIP.",
+        "operationId": "drive_archive",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "ID файлов и папок через запятую.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Архив",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Чего-то из списка нет или оно чужое",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`storage_offline`: хранилище не отвечает",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/delete": {
+      "post": {
+        "tags": ["drive"],
+        "summary": "Удалить из корзины насовсем. Живое этим не удалить — 404.",
+        "operationId": "drive_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Удалено"
+          },
+          "404": {
+            "description": "Чего-то из списка нет в корзине",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/folders": {
+      "post": {
+        "tags": ["drive"],
+        "operationId": "drive_folder_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveFolderNew"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Новая папка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Плохое имя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет папки, в которой создавать",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`exists`: такое имя здесь уже есть",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/items": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Содержимое папки, корзина, недавнее или найденное.",
+        "operationId": "drive_list",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DriveView"
+            }
+          },
+          {
+            "name": "parent",
+            "in": "query",
+            "description": "Папка; нет — корень.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Часть имени: ищет по всему Диску, `view` и `parent` не важны.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DriveSort"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Не больше 500 строк",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой папки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/items/{id}": {
+      "get": {
+        "tags": ["drive"],
+        "operationId": "drive_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла или папки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файл или папка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveOne"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такого или чужой",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["drive"],
+        "operationId": "drive_change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла или папки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Как стало",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Плохое имя",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такого или чужой",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`exists`: такое имя здесь уже есть",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/items/{id}/content": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Сам файл. Понимает `Range` и `If-None-Match`.",
+        "operationId": "drive_content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "Скачать, а не показать.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файл",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Кусок по `Range`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Не изменился"
+          },
+          "404": {
+            "description": "Нет такого файла или чужой",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Такого куска нет",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`storage_offline`: хранилище не отвечает",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/items/{id}/light": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Лёгкая копия видео (MP4 до 720p). Понимает `Range`.",
+        "operationId": "drive_light",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Видео",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Кусок по `Range`",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Копии нет или она ещё готовится",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/items/{id}/links": {
+      "post": {
+        "tags": ["drive"],
+        "summary": "Сделать ссылку.",
+        "operationId": "drive_link_create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла или папки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveLinkNew"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ссылка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный пароль, срок или ссылок уже 20",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такого файла или он в корзине",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/items/{id}/picture": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Картинка файла (WebP). Маленькие берутся из кэша сервера.",
+        "operationId": "drive_picture",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID файла",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "large",
+            "in": "query",
+            "description": "Большая (до 2560 px); иначе маленькая, до 512.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Картинка",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Не изменилась"
+          },
+          "404": {
+            "description": "Картинки нет или она ещё готовится",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/links": {
+      "get": {
+        "tags": ["drive"],
+        "summary": "Действующие ссылки, новые сверху.",
+        "operationId": "drive_links",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "query",
+            "description": "Только ссылки на этот файл или папку.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ссылки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveLinks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/links/{id}": {
+      "delete": {
+        "tags": ["drive"],
+        "summary": "Закрыть ссылку: дальше по ней ничего не открыть.",
+        "operationId": "drive_link_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID ссылки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Закрыта"
+          },
+          "404": {
+            "description": "Нет такой ссылки или чужая",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/move": {
+      "post": {
+        "tags": ["drive"],
+        "summary": "Переложить. Тёзка на новом месте — «имя (2)». Всё или ничего.",
+        "operationId": "drive_move",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Переложено"
+          },
+          "400": {
+            "description": "Папку нельзя положить в неё саму",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Чего-то из списка нет или оно чужое",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/restore": {
+      "post": {
+        "tags": ["drive"],
+        "summary": "Вернуть из корзины на прежнее место; папки там уже нет — в корень. Тёзка — «имя (2)».",
+        "operationId": "drive_restore",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Вернули"
+          },
+          "404": {
+            "description": "Чего-то из списка нет в корзине",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/trash": {
+      "post": {
+        "tags": ["drive"],
+        "summary": "В корзину: папка — вместе с содержимым. Ссылки на удалённое сразу перестают работать.",
+        "operationId": "drive_trash",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "В корзине на 30 дней"
+          },
+          "404": {
+            "description": "Чего-то из списка нет или оно чужое",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["drive"],
+        "summary": "Очистить корзину.",
+        "operationId": "drive_trash_empty",
+        "responses": {
+          "204": {
+            "description": "Пусто"
+          }
+        }
+      }
+    },
+    "/api/v1/drive/uploads": {
+      "get": {
+        "tags": ["drive"],
+        "operationId": "drive_uploads",
+        "responses": {
+          "200": {
+            "description": "Незаконченные, старые сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveUploads"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["drive"],
+        "summary": "Начать загрузку.",
+        "operationId": "drive_upload_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriveUploadNew"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "`uploading` — слать куски; `done` — такой файл уже был",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveUpload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Плохое имя, размер или хеш",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой папки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`storage_offline`: хранилище не отвечает",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`no_space`: не хватает места",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/uploads/{id}": {
+      "get": {
+        "tags": ["drive"],
+        "operationId": "drive_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID загрузки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Как дела",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveUpload"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой загрузки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["drive"],
+        "summary": "Кусок до 16 МБ. Повторить тот же кусок безопасно.",
+        "operationId": "drive_upload_chunk",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID загрузки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "С какого байта файла этот кусок.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Принят; `offset` — откуда следующий",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveUpload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Байтов больше, чем обещали",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой загрузки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`gap`: кусок не с того места — спросить `offset` и продолжить",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`busy`: сейчас пишется слишком много кусков — повторить через секунду",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`storage_offline`: хранилище не отвечает",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`no_space`: место кончилось",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["drive"],
+        "summary": "Бросить загрузку.",
+        "operationId": "drive_upload_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID загрузки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Забыта"
+          },
+          "404": {
+            "description": "Нет такой загрузки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/drive/usage": {
+      "get": {
+        "tags": ["drive"],
+        "operationId": "drive_usage",
+        "responses": {
+          "200": {
+            "description": "Место",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveUsage"
                 }
               }
             }
@@ -15426,6 +16947,503 @@
             }
           }
         }
+      },
+      "DriveChange": {
+        "type": "object",
+        "description": "Чего нет в запросе — не меняется.",
+        "properties": {
+          "name": {
+            "type": ["string", "null"]
+          },
+          "starred": {
+            "type": ["boolean", "null"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveCrumb": {
+        "type": "object",
+        "description": "Папка в пути.",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DriveFolderNew": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Где создать; нет — в корне."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveIds": {
+        "type": "object",
+        "description": "Сразу несколько файлов и папок, от 1 до 1000.",
+        "required": ["ids"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveItem": {
+        "type": "object",
+        "description": "Файл или папка.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "size",
+          "mime",
+          "starred",
+          "modified_at",
+          "created_at",
+          "shared",
+          "preview",
+          "large",
+          "light"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": ["integer", "null"],
+            "format": "int64"
+          },
+          "height": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`folder` или `file`."
+          },
+          "large": {
+            "type": "boolean",
+            "description": "Есть большая картинка: показывать её, а не сам файл (HEIC, RAW, TIFF, PDF)."
+          },
+          "light": {
+            "type": "string",
+            "description": "Лёгкая копия видео: `none` — не нужна, `wait` — готовится, `ready` — играть её."
+          },
+          "mime": {
+            "type": "string",
+            "description": "У папки пусто."
+          },
+          "modified_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Дата самого файла, а не загрузки."
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Папка, в которой лежит; нет — корень Диска. Гостю по ссылке — в пределах ссылки."
+          },
+          "preview": {
+            "type": "string",
+            "description": "Маленькая картинка: `ready` — есть, `wait` — готовится, `none` — не будет."
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Есть действующая ссылка. Гостю — всегда нет."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Байтов; у папки — 0."
+          },
+          "starred": {
+            "type": "boolean"
+          },
+          "taken_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Когда снято."
+          },
+          "trashed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "width": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          }
+        }
+      },
+      "DriveLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "item_id",
+          "name",
+          "kind",
+          "token",
+          "has_password",
+          "created_at",
+          "opened",
+          "downloads"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "downloads": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "has_password": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Имя и вид того, на что она."
+          },
+          "opened": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Сколько раз открывали и скачивали."
+          },
+          "token": {
+            "type": "string",
+            "description": "Адрес на сайте — `/d/{token}`."
+          },
+          "used_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        }
+      },
+      "DriveLinkNew": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Сколько дней работает, 1–365; нет — пока не закроют."
+          },
+          "password": {
+            "type": ["string", "null"],
+            "description": "От 4 знаков; нет — без пароля."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveLinks": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveLink"
+            }
+          }
+        }
+      },
+      "DriveList": {
+        "type": "object",
+        "required": ["path", "items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveItem"
+            }
+          },
+          "next": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Есть продолжение: столько строк пропустить (`skip`) в следующем запросе."
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveCrumb"
+            },
+            "description": "От корня до открытой папки, она последняя. У корня, поиска и общих списков — пусто."
+          }
+        }
+      },
+      "DriveMove": {
+        "type": "object",
+        "required": ["ids"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "parent_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Куда; нет — в корень."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveOne": {
+        "type": "object",
+        "description": "Один файл или папка и путь к ним.",
+        "required": ["item", "path"],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/DriveItem"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveCrumb"
+            },
+            "description": "Папки от корня; сам файл сюда не входит."
+          }
+        }
+      },
+      "DriveOpen": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Папка внутри открытой папки; нет — она сама."
+          },
+          "pass": {
+            "type": ["string", "null"],
+            "description": "Пропуск из прошлого ответа: пароль второй раз не нужен."
+          },
+          "password": {
+            "type": ["string", "null"]
+          },
+          "skip": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveShared": {
+        "type": "object",
+        "description": "Файл или папка, открытые по ссылке.",
+        "required": ["item", "path", "items", "pass"],
+        "properties": {
+          "expires_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "item": {
+            "$ref": "#/components/schemas/DriveItem",
+            "description": "На что ссылка."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveItem"
+            },
+            "description": "Содержимое показанной папки; у файла пусто."
+          },
+          "next": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Есть продолжение: столько строк пропустить в следующем запросе."
+          },
+          "pass": {
+            "type": "string",
+            "description": "Приложить к адресам файлов (`?pass=`); пусто — ссылка без пароля."
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveCrumb"
+            },
+            "description": "Папки от открытой по ссылке до той, что показана; у файла пусто."
+          }
+        }
+      },
+      "DriveSort": {
+        "type": "string",
+        "enum": ["name", "modified", "size"]
+      },
+      "DriveUpload": {
+        "type": "object",
+        "description": "Загрузка: этот же ответ на начало, кусок и вопрос «как дела».",
+        "required": ["id", "name", "size", "offset", "state", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DriveItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": ["string", "null"]
+          },
+          "name": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Столько байт уже у сервера: следующий кусок — отсюда."
+          },
+          "parent_id": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DriveUploadState"
+          }
+        }
+      },
+      "DriveUploadNew": {
+        "type": "object",
+        "required": ["name", "size"],
+        "properties": {
+          "folder": {
+            "type": ["string", "null"],
+            "description": "Путь внутри неё, если загружают папку: `Лето/2026`. Чего нет — создастся."
+          },
+          "modified_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Дата самого файла."
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Папка; нет — корень."
+          },
+          "sha256": {
+            "type": ["string", "null"],
+            "description": "Хеш содержимого (hex), если устройство его посчитало: такой файл уже есть — байты не\nнужны, а после загрузки сервер сверит."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Размер в байтах, 0 тоже можно."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriveUploadState": {
+        "type": "string",
+        "enum": ["uploading", "checking", "done", "failed"]
+      },
+      "DriveUploads": {
+        "type": "object",
+        "description": "Незаконченные загрузки: сайт предлагает их продолжить.",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveUpload"
+            }
+          }
+        }
+      },
+      "DriveUsage": {
+        "type": "object",
+        "description": "Сколько занято и сколько осталось, байты.",
+        "required": ["used", "trash", "quota", "free", "online", "second_copy"],
+        "properties": {
+          "free": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Сколько ещё можно положить: меньшее из остатка предела и места на хранилище."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Хранилище отвечает."
+          },
+          "quota": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Предел Диска."
+          },
+          "second_copy": {
+            "type": "boolean",
+            "description": "Есть свежая вторая копия файлов на другом сервере или диске."
+          },
+          "trash": {
+            "type": "integer",
+            "format": "int64",
+            "description": "То, что занимает только корзина: столько освободится, если её очистить."
+          },
+          "used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Живые файлы; одинаковое содержимое считается один раз."
+          }
+        }
+      },
+      "DriveView": {
+        "type": "string",
+        "enum": ["folder", "recent", "starred", "shared", "trash"]
       },
       "EnglishAnswer": {
         "type": "object",
