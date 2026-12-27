@@ -69,5 +69,9 @@ object DotIcons {
     /** Оси и кривая. */
     val Graph = floatArrayOf(3f, 3f, 1.2f, 3f, 6.5f, 1.2f, 3f, 10f, 1.2f, 3f, 13.5f, 1.2f, 3f, 17f, 1.2f, 6.5f, 17f, 1.2f, 10f, 17f, 1.2f, 13.5f, 17f, 1.2f, 17f, 17f, 1.2f, 6.4f, 12.6f, 1.4f, 9f, 9.4f, 1.4f, 11.8f, 9.6f, 1.4f, 14.2f, 7.2f, 1.4f, 16.6f, 4f, 1.4f)
     val Mic = floatArrayOf(10f, 3f, 1.9f, 10f, 6.4f, 1.9f, 10f, 9.8f, 1.9f, 4.6f, 9f, 1.2f, 5.8f, 12.6f, 1.2f, 10f, 14.2f, 1.2f, 14.2f, 12.6f, 1.2f, 15.4f, 9f, 1.2f, 10f, 17.4f, 1.3f)
+    /** Облачко разговора. */
+    val Talk = floatArrayOf(4f, 4f, 1.3f, 8f, 4f, 1.3f, 12f, 4f, 1.3f, 16f, 4f, 1.3f, 3f, 8f, 1.3f, 17f, 8f, 1.3f, 4f, 12f, 1.3f, 8f, 12f, 1.3f, 12f, 12f, 1.3f, 16f, 12f, 1.3f, 6.4f, 15f, 1.3f, 5f, 17.8f, 1.2f, 7.4f, 8f, 1f, 10f, 8f, 1f, 12.6f, 8f, 1f)
+    val History = floatArrayOf(10f, 3f, 1.4f, 15f, 5f, 1.4f, 17f, 10f, 1.4f, 15f, 15f, 1.4f, 10f, 17f, 1.4f, 5f, 15f, 1.4f, 3f, 10f, 1.4f, 5f, 5f, 1.4f, 10f, 7f, 1.2f, 10f, 10f, 1.2f, 13f, 10f, 1.2f)
+    val Team = floatArrayOf(7f, 6f, 2.2f, 14.5f, 7.5f, 1.7f, 2.5f, 16.5f, 1.3f, 4.3f, 13.3f, 1.3f, 7f, 12f, 1.3f, 9.7f, 13.3f, 1.3f, 11.5f, 16.5f, 1.3f, 14.5f, 12.5f, 1.2f, 17.5f, 15.5f, 1.2f)
     val Pause = floatArrayOf(6.5f, 4f, 1.7f, 6.5f, 8f, 1.7f, 6.5f, 12f, 1.7f, 6.5f, 16f, 1.7f, 13.5f, 4f, 1.7f, 13.5f, 8f, 1.7f, 13.5f, 12f, 1.7f, 13.5f, 16f, 1.7f)
 }

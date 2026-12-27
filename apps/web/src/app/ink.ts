@@ -10,7 +10,7 @@ type ServerItem = components['schemas']['InkItem'];
 export type InkHit = components['schemas']['InkHit'];
 export type InkItem = Pick<
   ServerItem,
-  'id' | 'title' | 'kind' | 'pages' | 'updated_at' | 'folder'
+  'id' | 'title' | 'kind' | 'pages' | 'updated_at' | 'folder' | 'access'
 > & {
   cover: string | null;
   trashed_at: string | null;
@@ -44,6 +44,7 @@ export function shelfListing(
     .map((item) => ({
       ...item,
       folder: item.folder ?? '',
+      access: item.access ?? 'owner',
       trashed_at: item.trashed_at ?? null,
       hits: found.get(item.id) ?? [],
     }))
@@ -109,7 +110,8 @@ export function useInkNotebook(id: string) {
 export type InkAction =
   | { id: string; do: 'rename'; title: string }
   | { id: string; do: 'move'; folder: string }
-  | { id: string; do: 'trash' | 'restore' | 'purge' };
+  /** `leave` — убрать у себя тетрадь, которую открыл другой человек. */
+  | { id: string; do: 'trash' | 'restore' | 'purge' | 'leave' };
 
 /** К чему относится тетрадь. */
 export interface InkBond {
@@ -162,6 +164,7 @@ export const inkBin = () => androidApp()?.inkList === undefined || !!androidApp(
 export function useInkAction() {
   const qc = useQueryClient();
   const { key } = useKey();
+  const me = useMe();
   return useMutation({
     mutationFn: async (action: InkAction) => {
       const { id } = action;
@@ -176,6 +179,11 @@ export function useInkAction() {
       if (action.do === 'purge') {
         const { error } = await api.DELETE('/api/v1/ink/{id}', { params: { path: { id } } });
         if (error) throw new Error(error.message);
+        return;
+      }
+      if (action.do === 'leave') {
+        const path = { id, account: me.data?.id ?? '' };
+        await must(api.DELETE('/api/v1/ink/{id}/members/{account}', { params: { path } }));
         return;
       }
       const body =

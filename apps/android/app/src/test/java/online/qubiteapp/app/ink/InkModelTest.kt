@@ -3,11 +3,15 @@ package online.qubiteapp.app.ink
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import kotlin.math.PI
 import kotlin.math.abs
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Card
@@ -31,6 +35,11 @@ import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Turn
+import online.qubiteapp.app.ink.screen.talks
+import online.qubiteapp.app.ink.screen.whenWas
+import online.qubiteapp.app.ink.sync.Comment
+import online.qubiteapp.app.ink.sync.LiveNote
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -128,7 +137,7 @@ class InkModelTest {
 
     @Test fun notebookRemembersFolderAndTrash() {
         val page = PageInfo.blank(1.0, Paper.Lines, 705f, 1000f)
-        val book = Notebook("0190a000-0000-7000-8000-000000000001", "Физика", false, 5, listOf(page), created = true, placeWaiting = true, folder = "9 класс", trashed = 77, trash = listOf(Gone(page.copy(id = "x", pdfPage = 3), 42)))
+        val book = Notebook("0190a000-0000-7000-8000-000000000001", "Физика", false, 5, listOf(page), created = true, placeWaiting = true, folder = "9 класс", trashed = 77, trash = listOf(Gone(page.copy(id = "x", pdfPage = 3), 42)), access = Access.Comment, seen = 9)
         assertEquals(book, Notebook.fromJson(org.json.JSONObject(book.toJson().toString())))
         assertTrue(!book.shown && book.waiting)
         // Файл прошлой версии: папок и корзины ещё не было.
@@ -177,6 +186,44 @@ class InkModelTest {
         val merged = InkMerge.merge(base, Content(listOf(common, erasedThere, mine)), Content(listOf(common, erasedHere, other), Layer.START + theirs + empty))
         assertEquals(listOf(common, mine, other), merged.items)
         assertEquals(Layer.START + theirs, merged.layers)
+    }
+
+    @Test fun undoKeepsWhatTheOtherPersonDrew() {
+        val a = line(0f, 0f, 10f, 0f); val b = line(0f, 9f, 10f, 9f); val c = line(0f, 20f, 10f, 20f)
+        val mine = line(5f, 5f, 6f, 6f); val theirs = line(50f, 50f, 60f, 60f)
+        val was = Content(listOf(a, b, c)); val now = Content(listOf(a, c, mine))
+        // Пока я стирал одно и рисовал другое, рядом нарисовали своё и стёрли «a».
+        val together = InkMerge.live(now, listOf(theirs), setOf(a.id))
+        val undone = InkMerge.replay(together, now, was)
+        assertEquals("стёртое мной вернулось на своё место, стёртое другим — нет", listOf(b, c, theirs).map { it.id }, undone.items.map { it.id })
+        assertEquals(listOf(c, theirs, mine).map { it.id }.toSet(), InkMerge.replay(undone, was, now).items.map { it.id }.toSet())
+        // Рядом ничего не меняли — возвращается ровно то, что было.
+        assertTrue(InkMerge.replay(now, now, was) === was)
+        // То же сообщение второй раз ничего не удваивает.
+        assertEquals(together.items.map { it.id }, InkMerge.live(together, listOf(theirs), setOf(a.id)).items.map { it.id })
+    }
+
+    @Test fun liveNoteCrossesTheWire() {
+        val drawn = line(1f, 2f, 30f, 40f, place = Place(born = 1_798_300_000_123)); val gone = UUID.randomUUID()
+        val back = checkNotNull(LiveNote.decode(JSONObject(checkNotNull(LiveNote("p1", listOf(drawn), setOf(gone), "Аня").encode()))))
+        assertEquals("p1", back.page); assertEquals("Аня", back.who); assertEquals(setOf(gone), back.gone)
+        assertEquals(drawn.id, back.added.single().id); assertEquals(drawn.place, back.added.single().place)
+        assertNull("мусор — не повод падать", LiveNote.decode(JSONObject("""{"type":"ink","page":"p","add":"!!!"}""")))
+        assertNull(LiveNote.decode(JSONObject("""{"type":"ink"}""")))
+        // Огромная правка сразу не пересылается: придёт обычным обменом.
+        val random = kotlin.random.Random(1)
+        assertNull(LiveNote("p1", List(60) { line(*FloatArray(4_000) { random.nextFloat() * 1000 }) }, emptySet(), "").encode())
+    }
+
+    @Test fun commentsAreGroupedAndDated() {
+        fun one(id: String, parent: String?) = Comment(id, "p", parent, 0f, 0f, "Аня", false, "текст", 0, false)
+        val talks = talks(listOf(one("1", null), one("2", null), one("3", "1"), one("4", "1")))
+        assertEquals(listOf("1" to listOf("3", "4"), "2" to emptyList()), talks.map { it.head.id to it.replies.map { r -> r.id } })
+        val zone = ZoneId.of("Asia/Yekaterinburg"); val today = LocalDate.of(2026, 12, 27)
+        fun at(text: String) = whenWas(OffsetDateTime.parse(text).toInstant().toEpochMilli(), today, zone)
+        assertEquals("сегодня в 1:05", at("2026-12-26T20:05:00Z"))
+        assertEquals("вчера в 23:59", at("2026-12-26T18:59:00Z"))
+        assertEquals("1 декабря, 15:00", at("2026-12-01T10:00:00Z"))
     }
 
     @Test fun layersDecideWhatIsSeenAndFree() {

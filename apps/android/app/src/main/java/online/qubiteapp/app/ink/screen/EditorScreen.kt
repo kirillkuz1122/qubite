@@ -80,6 +80,7 @@ import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.lesson.Lessons
 import online.qubiteapp.app.ink.lesson.Timeline
+import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.Graph
@@ -109,6 +110,7 @@ import online.qubiteapp.app.ink.view.selectionPicture
 import online.qubiteapp.app.ink.view.steady
 import online.qubiteapp.app.ink.view.steadyable
 import online.qubiteapp.app.ink.view.unlockAll
+import online.qubiteapp.app.shell.MainActivity
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
@@ -135,6 +137,7 @@ private sealed interface Window {
     data object Check : Window
     data object Crib : Window
     data object Workbook : Window
+    data object History : Window
     class Crop(val item: Picture) : Window
     class Cells(val item: Table) : Window
     class Blocks(val item: Scheme) : Window
@@ -164,6 +167,14 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     /** Панели спрятаны: виден только лист. */
     var bare by remember { mutableStateOf(false) }
     var loupe by remember { mutableStateOf(false) }
+    // --- вместе ---
+    val people by activity.live.people.collectAsState()
+    val said by activity.comments.all.collectAsState()
+    val waiting = said.count { it.parent == null && !it.done }
+    var commenting by remember { mutableStateOf(false) }
+    var comment by remember { mutableStateOf<String?>(null) }
+    val access = book?.access ?: Access.Owner
+    LaunchedEffect(access) { doc.closed = access < Access.Edit }
     // --- урок ---
     val recording by LessonService.recording.collectAsState()
     val saved by LessonService.changed.collectAsState()
@@ -174,7 +185,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     var writing by remember { mutableStateOf<Timeline?>(null) }
     writing?.let { Writing(view, doc, it) { writing = null } }
     fun listen(lesson: Lesson?, at: Long? = null) {
-        view.finish(); view.select(null); ask = null; pop = null
+        view.finish(); view.select(null); ask = null; pop = null; commenting = false
         val made = LessonPlayer(lesson, lesson?.let { Lessons.sound(store, doc.id, it) }, Timeline(doc.pages.flatMap { it.items }))
         if (made.broken) { note = "Звук этого урока ещё не приехал с другого устройства"; made.release(); return }
         player = made; talk = lesson != null && at == null
@@ -205,7 +216,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         }
     }
 
-    BackHandler(pop != null || ask != null || window != null || selection != null || typing != null || toText != null || bare || loupe || player != null) {
+    BackHandler(pop != null || ask != null || window != null || selection != null || typing != null || toText != null || bare || loupe || player != null || commenting) {
         when {
             typing != null -> typing = null
             toText != null -> toText = null
@@ -215,6 +226,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             selection != null -> view.select(null)
             loupe -> loupe = false
             player != null -> player = null
+            commenting -> commenting = false
             else -> bare = false
         }
     }
@@ -243,18 +255,23 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                     }
                 }
             }
-            if (wide) Tools(settings, pop, { pop = it }, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp), roomy = screenWidth >= 1360.dp, busy = view.rule != null || loupe)
+            if (wide && !doc.closed) Tools(settings, pop, { pop = it }, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp), roomy = screenWidth >= 1360.dp, busy = view.rule != null || loupe)
             FloatingPanel {
-                Row(Modifier.padding(4.dp)) {
-                    IconButton(DotIcons.Mic, "Урок: запись и повтор", { pop = if (pop == Pop.Lesson) null else Pop.Lesson }, chosen = pop == Pop.Lesson || player != null, tint = if (recording != null) c.red else null)
-                    IconButton(DotIcons.Layers, "Слои", { pop = if (pop == Pop.Layers) null else Pop.Layers }, chosen = pop == Pop.Layers)
-                    IconButton(DotIcons.Undo, "Отменить", { view.finish(); view.select(null); doc.undo() }, enabled = doc.canUndo)
-                    IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
+                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (people > 1) Counted(DotIcons.Team, people, "Сейчас в тетради: $people", c.green) {}
+                    if (doc.closed) QText(if (access == Access.Comment) "Можно комментировать" else "Только смотреть", QText.small, c.mute, Modifier.padding(horizontal = 12.dp))
+                    if (waiting > 0 || commenting || access == Access.Comment) Counted(DotIcons.Talk, waiting, "Комментарии", c.orangeInk, commenting) { commenting = !commenting; player = null; ask = null; pop = null }
+                    if (!doc.closed) {
+                        IconButton(DotIcons.Mic, "Урок: запись и повтор", { pop = if (pop == Pop.Lesson) null else Pop.Lesson }, chosen = pop == Pop.Lesson || player != null, tint = if (recording != null) c.red else null)
+                        IconButton(DotIcons.Layers, "Слои", { pop = if (pop == Pop.Layers) null else Pop.Layers }, chosen = pop == Pop.Layers)
+                        IconButton(DotIcons.Undo, "Отменить", { view.finish(); view.select(null); doc.undo() }, enabled = doc.canUndo)
+                        IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
+                    }
                     IconButton(DotIcons.More, "Ещё", { window = Window.More })
                 }
             }
         } else FloatingPanel(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp).graphicsLayer { alpha = .7f }) { IconButton(DotIcons.Eye, "Показать панели", { bare = false }) }
-        if (!wide && !bare && !loupe) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, pop, { pop = it }, roomy = true, busy = view.rule != null) }
+        if (!wide && !bare && !loupe && !doc.closed) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, pop, { pop = it }, roomy = true, busy = view.rule != null) }
 
         for (kind in Pop.entries) AnimatedVisibility(
             pop == kind, Modifier.align(if (!wide) Alignment.BottomCenter else if (kind == Pop.Layers || kind == Pop.Graph || kind == Pop.Lesson) Alignment.TopEnd else Alignment.TopCenter)
@@ -298,6 +315,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 TalkPanel(activity, doc, view, lesson, on, if (wide) Modifier.width(400.dp) else Modifier.fillMaxWidth()) { talk = false }
             }
         }
+        if (commenting) CommentsPanel(activity.comments, activity.live, doc, view, access >= Access.Comment, access == Access.Owner, comment, { comment = it },
+            Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).padding(top = if (wide) 68.dp else 220.dp, bottom = if (wide) 60.dp else 0.dp).then(if (wide) Modifier.width(400.dp) else Modifier.fillMaxWidth())) { commenting = false }
         if (loupe) (doc.pages.getOrNull(page) ?: doc.pages.firstOrNull())?.let { LoupePanel(view, doc, settings, it, Modifier.align(Alignment.BottomCenter)) { loupe = false } }
 
         selection?.let { box ->
@@ -322,7 +341,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         val close = { window = null }
         when (val open = window) {
-            Window.More -> More(activity, store, doc, view, settings, page, wide, ::share, { window = it }, { bare = true; window = null }, close)
+            Window.More -> More(activity, store, doc, view, settings, page, wide, access, ::share, { window = it }, { bare = true; window = null }, { commenting = true; player = null; ask = null; window = null }, close)
+            Window.History -> doc.pages.getOrNull(page)?.let { HistoryPanel(activity, doc, it, wide, { say -> note = say }, close) }
             Window.Pages -> PagesPanel(doc, view, store, page, close)
             Window.Paper -> doc.pages.getOrNull(page)?.let { PaperPanel(activity, doc, it, settings, wide, close) }
             Window.Pen -> PenPanel(settings, wide, { window = Window.Check }, close)
@@ -353,10 +373,22 @@ private fun Rename(title: String, wide: Boolean, save: (String) -> Unit, close: 
 /** «Ещё»: бумага, привычки пера, поделиться. */
 @Composable
 private fun More(
-    activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings, page: Int, wide: Boolean,
-    share: (String, suspend () -> File) -> Unit, open: (Window) -> Unit, hide: () -> Unit, close: () -> Unit,
+    activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings, page: Int, wide: Boolean, access: Access,
+    share: (String, suspend () -> File) -> Unit, open: (Window) -> Unit, hide: () -> Unit, comment: () -> Unit, close: () -> Unit,
 ) = Sheet("Рисунок", close, wide) {
     val c = LocalColors.current
+    val out = @Composable {
+        SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
+        SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
+    }
+    // Всё, что живёт на сервере, появляется, когда тетрадь туда дошла.
+    if (store[doc.id]?.created == true) {
+        if (access >= Access.Comment) SheetRow(DotIcons.Talk, "Комментарии", "К месту на листе: ваши и тех, кому открыто", comment)
+        if (access == Access.Owner) SheetRow(DotIcons.Team, "Открыть другому", "Ссылка: смотреть, комментировать или рисовать вместе", { MainActivity.open(activity, "/ink/${doc.id}?pane=access") })
+        if (access == Access.Owner) SheetRow(DotIcons.Link, "К чему относится", "Предмет, домашка или проект", { MainActivity.open(activity, "/ink/${doc.id}?pane=place") })
+        SheetRow(DotIcons.History, "История листа", "Посмотреть прошлый вид" + (if (doc.closed) "" else " и вернуть его"), { open(Window.History) })
+    }
+    if (doc.closed) { out(); SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист", hide); return@Sheet }
     SheetRow(DotIcons.Paper, "Бумага", if (doc.canvas) "Клетка, цвет, своя основа" else "Клетка, поля, цвет, размер, своя основа", { open(Window.Paper) })
     if (!doc.canvas) SheetRow(DotIcons.Sheets, "Все листы", "Переставить, скопировать, корзина", { open(Window.Pages) })
     SheetRow(DotIcons.Check, "Шпаргалка", "Главное с листа: PDF или лента чекового принтера", { open(Window.Crib) })
@@ -370,8 +402,7 @@ private fun More(
     QSwitch("Зачеркнул — стёрлось", null, settings.scribbleErases) { settings.scribbleErases = it }
     Spacer(Modifier.height(8.dp))
     doc.pages.getOrNull(page)?.let { at -> if (at.items.any { it.place.locked }) SheetRow(DotIcons.Lock, "Открепить всё на листе", null, { close(); view.unlockAll(at) }) }
-    SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
-    SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
+    out()
     QText("Сжать три пальца — скопировать выделенное, развести — вставить. Перо — из открытого проекта Folio (Allient, Apache 2.0).", QText.small, c.dim, Modifier.padding(top = 12.dp))
 }
 
@@ -423,6 +454,17 @@ private fun BoxScope.SelectionBar(
 }
 
 private val BAR = 640.dp
+
+/** Значок с числом: люди рядом, комментарии. */
+@Composable
+private fun Counted(icon: FloatArray, count: Int, label: String, color: Color, on: Boolean = false, open: () -> Unit) {
+    val c = LocalColors.current
+    Row(
+        Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open)
+            .semantics { contentDescription = label; selected = on }.padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) { DotIcon(icon, if (on) c.ink else color); if (count > 0) QText(count.toString(), QText.small, c.ink) }
+}
 
 /** Точка обмена: оранжевая — ещё не на сервере, зелёная — всё видно на компьютере. */
 @Composable

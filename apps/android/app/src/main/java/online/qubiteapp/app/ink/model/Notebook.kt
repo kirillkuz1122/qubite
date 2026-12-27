@@ -29,6 +29,13 @@ data class PageInfo(
     }
 }
 
+/** Что можно в тетради: своя — всё, чужая — сколько разрешил хозяин. По возрастанию. */
+enum class Access(val key: String) {
+    View("view"), Comment("comment"), Edit("edit"), Owner("owner");
+
+    companion object { fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Owner }
+}
+
 /** Лист в корзине: когда его убрали. */
 data class Gone(val page: PageInfo, val time: Long)
 
@@ -51,14 +58,19 @@ data class Notebook(
     val trashed: Long = 0,
     /** Корзина листов. */
     val trash: List<Gone> = emptyList(),
+    /** Чужую тетрадь открыли по ссылке. */
+    val access: Access = Access.Owner,
+    /** Какую версию тетради на сервере уже забрали. */
+    val seen: Long = 0,
 ) {
+    val mine get() = access == Access.Owner
     val waiting get() = !created || placeWaiting || deleted || gone.isNotEmpty() || (pdf && !pdfSent) || newFiles.isNotEmpty() || pages.any { it.waiting }
     /** Лежит на полке, а не в корзине. */
     val shown get() = !deleted && trashed == 0L
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("canvas", canvas).put("updated", updated)
         .put("gone", JSONArray(gone)).put("created", created).put("placeWaiting", placeWaiting).put("deleted", deleted)
-        .put("pdf", pdf).put("pdfSent", pdfSent).put("newFiles", JSONArray(newFiles)).put("folder", folder).put("trashed", trashed)
+        .put("pdf", pdf).put("pdfSent", pdfSent).put("newFiles", JSONArray(newFiles)).put("folder", folder).put("trashed", trashed).put("access", access.key).put("seen", seen)
         .put("trash", JSONArray(trash.map { json(it.page).put("time", it.time) })).put("pages", JSONArray(pages.map(::json)))
 
     companion object {
@@ -77,7 +89,7 @@ data class Notebook(
             // До 0.3 ждало только название.
             o.optBoolean("placeWaiting", o.optBoolean("titleWaiting")), o.getBoolean("deleted"), o.getBoolean("pdf"), o.getBoolean("pdfSent"),
             o.optJSONArray("newFiles")?.strings().orEmpty(), o.optString("folder"), o.optLong("trashed"),
-            o.optJSONArray("trash")?.objects().orEmpty().map { Gone(page(it), it.optLong("time")) },
+            o.optJSONArray("trash")?.objects().orEmpty().map { Gone(page(it), it.optLong("time")) }, Access.of(o.optString("access")), o.optLong("seen"),
         )
     }
 }

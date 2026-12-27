@@ -31,7 +31,9 @@ import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.sync.Comments
 import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.sync.Live
 import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
@@ -46,6 +48,11 @@ class EditorActivity : ComponentActivity() {
     lateinit var doc: InkDocument
         private set
     lateinit var view: InkView
+        private set
+    /** Те, кто сейчас рисует в этой же тетради. */
+    lateinit var live: Live
+        private set
+    lateinit var comments: Comments
         private set
     private var pdf: PdfPages? = null
     var broken by mutableStateOf(false)
@@ -75,6 +82,8 @@ class EditorActivity : ComponentActivity() {
         val app = application as QubiteApp
         doc = InkDocument(store, book.id, app.scope) { InkSync.poke(app, app.scope) }
         view = InkView(this, doc, settings, lifecycleScope)
+        live = Live(this, doc, lifecycleScope, view::near)
+        comments = Comments(this, book.id)
         readTemplates()
         LessonService.rescue(app, book.id)
         setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings) } }
@@ -167,10 +176,19 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!::view.isInitialized) return
+        live.start()
+        // Сколько комментариев ждут ответа — видно на кнопке; нет сети — кнопка просто без числа.
+        if (store[doc.id]?.created == true) lifecycleScope.launch { comments.load() }
+    }
+
     override fun onStop() {
         super.onStop()
         if (!::view.isInitialized) return
         view.finish()
+        live.stop()
         val saved = doc.flush(); val id = doc.id
         // Обложка — сразу и без сети: в списке должен быть виден сам рисунок.
         (application as QubiteApp).scope.launch(Dispatchers.IO) {

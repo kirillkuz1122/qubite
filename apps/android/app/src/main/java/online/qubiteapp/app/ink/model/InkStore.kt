@@ -85,12 +85,17 @@ class InkStore private constructor(private val root: File) {
         catch (error: IOException) { Log.e(TAG, "лист $page не читается", error); null }
     }
 
-    fun save(notebook: String, page: String, content: Content) {
+    /**
+     * Записать лист. [near] — предметы того, кто рисует рядом: они уже общие, на сервер их отправит он сам.
+     * [mine] — здесь есть и своя правка: лист ждёт отправки.
+     */
+    fun save(notebook: String, page: String, content: Content, near: Set<UUID> = emptySet(), mine: Boolean = true) {
         val bytes = InkCodec.encode(content)
         synchronized(lock) {
             if (notebook !in books.value) return
             write(pageFile(notebook, page), bytes)
-            update(notebook) { book -> book.copy(pages = book.pages.map { if (it.id == page) it.copy(edits = it.edits + 1) else it }) }
+            if (near.isNotEmpty()) shared(notebook, page).let { known -> if (!known.containsAll(near)) write(File(dir(notebook), "$page.ids"), (known + near).joinToString("\n").toByteArray()) }
+            if (mine) update(notebook) { book -> book.copy(pages = book.pages.map { if (it.id == page) it.copy(edits = it.edits + 1) else it }) }
         }
     }
 

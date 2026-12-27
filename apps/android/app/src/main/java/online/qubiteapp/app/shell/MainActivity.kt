@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -133,15 +134,29 @@ class MainActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this) { if (hand != null) closeHand("done") else if (web.canGoBack() && !offline) web.goBack() else moveTaskToBack(true) }
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        if (web.url == null) web.loadUrl(Api.SITE + "/home")
+        val path = path(intent)
+        if (path != null && savedInstanceState == null) web.loadUrl(Api.SITE + path) else if (web.url == null) web.loadUrl(Api.SITE + "/home")
         lifecycleScope.launch { update = Updates.check(this@MainActivity) }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
     }
 
+    /** Раздел сайта, который просят открыть: значок раздела, уведомление, рисунок. */
+    private fun path(intent: Intent?) = intent?.getStringExtra(PATH)?.takeIf { it.startsWith("/") && !it.startsWith("//") }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val path = path(intent) ?: return
+        val load = { web.loadUrl(Api.SITE + path) }
+        // Сайт уже открыт — он перейдёт сам, без загрузки заново.
+        if (offline || !ours(web.url?.toUri())) load() else web.evaluateJavascript("window.qubiteGo ? (window.qubiteGo(${JSON(path)}), 1) : 0") { if (it != "1") load() }
+    }
+
     private var bars = Insets.NONE
     /** Высота панели письма: сайт поджимается над ней, как над клавиатурой. */
     private var handHeight = 0
+    /** Звать не из раскладки: просьба пересчитать размеры там теряется. */
     private fun place() {
         (web.layoutParams as FrameLayout.LayoutParams).setMargins(bars.left, bars.top, bars.right, maxOf(bars.bottom, handHeight))
         web.requestLayout()
@@ -357,7 +372,7 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 HandPanel(writing, { closeHand("keyboard") }, {
                     scope.launch { writing.settle(); tellHand(JSONObject().put("text", writing.text).put("send", true)); writing.reset(); cleared++ }
-                }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; place() }.navigationBarsPadding(), cleared)
+                }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; frame.post { place() } }.navigationBarsPadding(), cleared)
             }
         }
         update?.let { news ->
@@ -373,10 +388,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val COVERS = "/__ink/cover/"
+    companion object {
+        private const val PATH = "path"
+        /** Открыть Qubite на странице сайта: `/today`, `/ink/…`. */
+        fun intent(context: Context, path: String): Intent = Intent(context, MainActivity::class.java).putExtra(PATH, path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun open(context: Context, path: String) = context.startActivity(intent(context, path))
+
+        private const val COVERS = "/__ink/cover/"
         /** Сайт старой версии сам аккаунт не назовёт — спросим его же сессией. */
-        const val WHO = "fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.ok ? r.json() : null).then((m) => { const id = m && (m.id || m.account_id || (m.account && m.account.id)); if (id) QubiteAndroid.signedIn(id); }).catch(() => {});" +
+        private const val WHO = "fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.ok ? r.json() : null).then((m) => { const id = m && (m.id || m.account_id || (m.account && m.account.id)); if (id) QubiteAndroid.signedIn(id); }).catch(() => {});" +
             "try { QubiteAndroid.setTheme(document.documentElement.dataset.theme !== 'light'); } catch (e) {}"
     }
 }

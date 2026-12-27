@@ -55,6 +55,7 @@ async function mock(page: Page) {
     links: [] as Link[],
     asked: [] as unknown[],
     written: [] as Record<string, unknown>[],
+    left: '',
   };
   const picture = await draw(page);
   const book = () => ({
@@ -83,7 +84,6 @@ async function mock(page: Page) {
       created_at: '2026-12-26T11:00:00Z',
     } as unknown as Comment;
     state.comments.push(comment);
-    return comment;
   };
   await page.route('**/api/v1/ink**', async (route) => {
     const request = route.request();
@@ -93,8 +93,12 @@ async function mock(page: Page) {
     const json = (data: unknown) => route.fulfill({ json: data });
     if (path === '')
       return json({
-        items: [{ ...book(), pages: 2, cover: null, members: 0, hits: [] }],
+        items: state.left ? [] : [{ ...book(), pages: 2, cover: null, members: 0, hits: [] }],
       });
+    if (path.startsWith(`/${ID}/members/`)) {
+      state.left = path;
+      return route.fulfill({ status: 204 });
+    }
     if (path === '/join') return json({ id: ID, access: 'edit' });
     if (path === `/${ID}`) {
       if (method === 'PATCH') Object.assign(state, body());
@@ -119,8 +123,11 @@ async function mock(page: Page) {
       state.links = [];
       return route.fulfill({ status: 204 });
     }
-    if (path === `/${ID}/comments`)
-      return json(method === 'POST' ? note(body(), 'Кирилл', true) : { items: state.comments });
+    if (path === `/${ID}/comments`) {
+      if (method !== 'POST') return json({ items: state.comments });
+      note(body(), 'Кирилл', true);
+      return route.fulfill({ status: 204 });
+    }
     if (path.startsWith(`/${ID}/comments/`)) {
       const id = path.split('/').pop();
       if (method === 'DELETE') state.comments = state.comments.filter((one) => one.id !== id);
@@ -148,7 +155,8 @@ async function mock(page: Page) {
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
     if (path.endsWith('/comments')) {
       const { name, ...rest } = body;
-      return route.fulfill({ json: note(rest, String(name), false) });
+      note(rest, `${String(name)} (по ссылке)`, false);
+      return route.fulfill({ status: 204 });
     }
     if (body.password !== 'секрет' && body.pass !== 'пропуск')
       return route.fulfill({
@@ -239,6 +247,30 @@ test('комментарий к месту на листе, ответ и «ре
   await fits(page);
 });
 
+test('чужая тетрадь: видно, что она чужая, и её можно убрать у себя', async ({ page }) => {
+  await mockDocs(page);
+  const state = await mock(page);
+  state.access = 'edit';
+  await page.goto('/ink');
+  await expect(page.getByRole('button', { name: /^Физика.*вам открыли/ })).toBeVisible();
+  await page.goto(`/ink/${ID}`);
+  await expect(page.getByText('Это тетрадь другого человека')).toBeVisible();
+  await page.getByRole('article').getByRole('button', { name: 'Ещё' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Открыть другому' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Переименовать' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Убрать у себя' }).click();
+  await expect(page).toHaveURL(/\/ink$/);
+  expect(state.left).toMatch(new RegExp(`^/${ID}/members/.+`));
+});
+
+test('приложение просит сразу открыть доступ', async ({ page }) => {
+  await mockDocs(page);
+  await mock(page);
+  await page.goto(`/ink/${ID}?pane=access`);
+  await expect(page.getByRole('dialog', { name: 'Кому открыто' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/ink/${ID}$`));
+});
+
 test('история листа: вернуть прошлый вид', async ({ page }) => {
   await mockDocs(page);
   const state = await mock(page);
@@ -291,7 +323,7 @@ test('тетрадь по ссылке: пароль, комментарий г�
   await page.getByRole('textbox', { name: 'Комментарий' }).fill('Понятно!');
   await page.getByRole('button', { name: 'Отправить' }).click();
   await expect(page.getByRole('complementary')).toContainText('Понятно!');
-  expect(state.comments.at(-1)?.author).toBe('Аня');
+  expect(state.comments.at(-1)?.author).toBe('Аня (по ссылке)');
   await shot(page, info.project.name, 'po-ssylke');
 
   // Пропуск помнится: перезагрузка пароль не спрашивает.

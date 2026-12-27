@@ -81,6 +81,9 @@ import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.model.tight
 
+/** Метка комментария на листе: [n] — сколько в нём сообщений, [on] — он открыт. */
+class Pin(val id: String, val page: String, val x: Float, val y: Float, val n: Int, val on: Boolean)
+
 /** [loupe] — окно для мелкого письма: тот же лист крупно, двигается только [aimAt], пишут и стирают. */
 @SuppressLint("ViewConstructor")
 class InkView(context: Context, internal val doc: InkDocument, internal val settings: InkSettings, private val scope: CoroutineScope, private val loupe: Boolean = false) : FrameLayout(context) {
@@ -108,6 +111,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onScribed: (Timeline) -> Unit = {}
     /** Идёт повтор или звук урока: пальцем или пером коснулись листа, а не рисуют. */
     var onTouched: ((DocPage, Float, Float) -> Unit)? = null
+    /** Метки комментариев: видны, пока открыт их список. */
+    var pins: List<Pin> = emptyList()
+        set(value) { field = value; postInvalidateOnAnimation() }
+    var onPin: (String) -> Unit = {}
     /** Лупу сдвинули пальцем. */
     var onSlide: () -> Unit = {}
     /** Место листа, которое сейчас в лупе. */
@@ -235,6 +242,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SKY }
     private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF968D82.toInt(); textSize = dp(14f); textAlign = Paint.Align.CENTER; typeface = resources.getFont(online.qubiteapp.app.R.font.fira_code) }
     private val photo = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val number = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B1106.toInt(); textSize = dp(13f); textAlign = Paint.Align.CENTER; typeface = resources.getFont(online.qubiteapp.app.R.font.fira_code) }
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f); color = 0xFFFF7A2F.toInt() }
     private val blot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val frameLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2f); color = SKY }
@@ -480,7 +488,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             canvas.translate(ox(page), oy(page)); canvas.scale(scale, scale)
             slowRenderer.draw(canvas, live, Matrix().apply { setScale(scale, scale); postTranslate(ox(page), oy(page)) })
         } } }
-        if (!doc.canvas && !loupe) addPlace().let { place ->
+        if (!doc.canvas && !loupe && !doc.closed) addPlace().let { place ->
             if (place.top < height) {
                 canvas.drawRoundRect(place, dp(10f), dp(10f), ring.apply { pathEffect = line.pathEffect })
                 canvas.drawText("Новый лист", place.centerX(), place.centerY() + dp(5f), hint)
@@ -503,6 +511,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         tape?.let { t -> page?.let { onSheet(canvas, it) { painter.draw(canvas, t, scale, paperDark(it)) } } }
         drawSelection(canvas)
         drawGuides(canvas)
+        drawPeople(canvas)
         rule?.let { ruler.draw(canvas, onScreen(it), scale, dark, width, height) }
         if (act == Act.Write) rail?.let { ruler.label(canvas, it.label(railX, railY, lastX, lastY, RuleOnScreen.MM * scale), lastX, lastY) }
         if (laser.draw(canvas)) postInvalidateOnAnimation()
@@ -576,6 +585,26 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (settings.symmetry != Symmetry.Sides) canvas.drawLine(if (doc.canvas) 0f else ox(on), y, if (doc.canvas) width.toFloat() else ox(on) + on.info.width * scale, y, line)
         canvas.drawCircle(x, y, dp(5f), dot)
     }
+
+    /** Кто-то рисует рядом: подпись у его последней линии. */
+    private class Guest(val page: String, val place: Box, val until: Long)
+    private val guests = HashMap<String, Guest>()
+    fun near(page: String, place: Box, who: String) { guests[who.ifBlank { "Рядом" }] = Guest(page, place, System.currentTimeMillis() + GUEST_MS); postInvalidateOnAnimation() }
+
+    /** Метки комментариев и подписи тех, кто рисует рядом. */
+    private fun drawPeople(canvas: Canvas) {
+        for (pin in pins) doc.page(pin.page)?.let { page ->
+            val x = ox(page) + pin.x * scale; val y = oy(page) + pin.y * scale; val r = dp(if (pin.on) 16f else 13f)
+            blot.color = PIN; canvas.drawCircle(x, y, r, blot)
+            if (pin.on) canvas.drawCircle(x, y, r + dp(3f), guide)
+            canvas.drawText(pin.n.toString(), x, y + dp(4.5f), number)
+        }
+        if (guests.isEmpty()) return
+        val now = System.currentTimeMillis(); guests.values.removeAll { it.until < now }
+        for ((who, one) in guests) doc.page(one.page)?.let { ruler.label(canvas, who, ox(it) + one.place.cx * scale, oy(it) + one.place.top * scale + dp(24f)) }
+        postInvalidateDelayed(GUEST_MS / 8)
+    }
+    private fun pinAt(x: Float, y: Float) = pins.lastOrNull { pin -> doc.page(pin.page)?.let { hypot(ox(it) + pin.x * scale - x, oy(it) + pin.y * scale - y) < dp(24f) } == true }
 
     /** Страницы PDF рядом с экраном — картинками; далёкие отдают память. */
     private fun prepare() {
@@ -734,7 +763,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val x = e.getX(i); val y = e.getY(i)
             ruling = rule?.let { onScreen(it).holds(x, y) } == true
             val onSelection = selectionBox()?.let { grown(it).contains(x, y) } == true
-            if (!ruling && (settings.fingerDraws || onSelection)) { begin(e, i, finger = true); if (act != Act.None) return }
+            if (!ruling && !doc.closed && (settings.fingerDraws || onSelection)) { begin(e, i, finger = true); if (act != Act.None) return }
             postDelayed(press, PRESS_MS)
             heldFinger = e.getPointerId(i)
         } else if (byFinger && act != Act.None) abort()
@@ -780,7 +809,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
 
     private fun pinching() {
-        if (pinched || pinch <= 0f) return
+        if (pinched || pinch <= 0f || doc.closed) return
         if (abs(span - pinch) > slop) tapMoved = true
         if (span < pinch * .72f) { pinched = true; copyOut() } else if (span > pinch * 1.35f) { pinched = true; paste(focusX, focusY) }
     }
@@ -791,7 +820,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Палец задержали на месте. */
     private val press = Runnable {
         val deed = settings.longPress
-        if (!panning || tapMoved || tapFingers != 1 || ruling || loupe || deed == Deed.Nothing) return@Runnable
+        if (!panning || tapMoved || tapFingers != 1 || ruling || loupe || doc.closed || deed == Deed.Nothing) return@Runnable
         panning = false; tapMoved = true
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         // Пипетка — под пальцем: ведёшь и видишь цвет, отпустил — взял.
@@ -810,9 +839,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             ruling -> if (quick && tapFingers == 1) straighten()
             quick && tapFingers == 2 -> perform(settings.twoFingers)
             quick && tapFingers == 3 -> perform(settings.threeFingers)
+            quick && tapFingers == 1 && pinAt(e.x, e.y) != null -> pinAt(e.x, e.y)?.let { onPin(it.id) }
             quick && tapFingers == 1 && onTouched != null -> pageAt(e.x, e.y)?.let { onTouched?.invoke(it, ux(it, e.x), uy(it, e.y)) }
             quick && tapFingers == 1 -> {
-                if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else {
+                if (doc.closed) {} else if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else {
                     val at = pageAt(e.x, e.y); val content = at?.content
                     if (at == null || !peel(at, ux(at, e.x), uy(at, e.y))) {
                         // Пальцем по картинке или тексту — выделить: лассо для них не нужно.
@@ -894,8 +924,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             if (hypot(x - kx, y - ky) < dp(22f)) { act = Act.Rotate; take(); return }
             if (grown(checkNotNull(selectionBox())).contains(x, y)) { act = Act.Move; take(); return }
         }
+        pinAt(x, y)?.let { act = Act.Ignore; onPin(it.id); return }
         // Во время повтора перо показывает место, а не пишет.
         onTouched?.let { tell -> act = Act.Ignore; pageAt(x, y)?.let { tell(it, ux(it, x), uy(it, y)) }; return }
+        if (doc.closed) { act = Act.Ignore; onNote("Эту тетрадь вам дали только смотреть"); return }
         clicked = 0; kind = settings.pen
         var tool = settings.tool
         if (e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER) tool = Tool.Erase
@@ -916,7 +948,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (!doc.canvas && !loupe && !finger && addPlace().contains(x, y)) { act = Act.Ignore; onAddPage(); return }
         val at = pageAt(x, y)
         when {
-            tool == Tool.Erase -> { act = Act.Erase; erasedFrom.clear(); erase(x, y) }
+            tool == Tool.Erase -> { act = Act.Erase; doc.hold = true; erasedFrom.clear(); erase(x, y) }
             tool == Tool.Lasso -> { act = Act.Lasso; loop.clear(); loop.add(x); loop.add(y) }
             tool == Tool.Laser -> { act = Act.Laser; laser.add(x, y, start = true) }
             tool == Tool.Pick -> { act = Act.Pick; probe(x, y) }
@@ -1489,6 +1521,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         active = null; wetTwins.clear(); slow = null
         rail = null; twins = emptyList(); snapper = null; grip = -1
         lineX = null; lineY = null; hitAt = null; tape = null; sample = null; peeled.clear()
+        doc.hold = false
         postInvalidateOnAnimation()
     }
 
@@ -1498,6 +1531,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         /** Ширина нового текста, единицы листа. */
         const val NEW_TEXT = 520f
         const val SKY = 0xFF3EA9E8.toInt()
+        const val PIN = 0xFFFF8A3D.toInt()
+        /** Сколько видна подпись того, кто рисует рядом. */
+        const val GUEST_MS = 2_400L
         /** Высота места «Новый лист», единицы листа. */
         const val ADD = 120f
         const val PDF_PIXELS = 2_000

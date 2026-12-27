@@ -396,6 +396,14 @@ async fn link_password_guests_and_drawing_together() {
     assert_eq!(list.body["items"][0]["author"], "Анна Петровна (по ссылке)");
     assert_eq!(list.body["items"][0]["mine"], false);
 
+    let path = format!("/api/v1/ink/{id}");
+    me.patch_json(
+        address,
+        &path,
+        json!({ "folder": "Личное", "subject": "Физика" }),
+    )
+    .await;
+
     // Вошедший открывает тетрадь у себя; по этой ссылке рисовать нельзя.
     let joined = other
         .post_json(
@@ -407,6 +415,11 @@ async fn link_password_guests_and_drawing_together() {
     assert_eq!(joined.body["access"], "comment", "{}", joined.body);
     let shelf = other.get(address, "/api/v1/ink").await;
     assert_eq!(shelf.body["items"][0]["access"], "comment");
+    // Как хозяин раскладывает свои тетради, гостю не видно.
+    assert_eq!(shelf.body["items"][0]["folder"], "");
+    let theirs = other.get(address, &path).await;
+    assert_eq!(theirs.body["subject"], "", "{}", theirs.body);
+    assert_eq!(me.get(address, &path).await.body["folder"], "Личное");
     assert_eq!(
         other
             .put_json(address, &sheet_path, page(1, b"QINK-X"))
@@ -415,7 +428,6 @@ async fn link_password_guests_and_drawing_together() {
         403
     );
     // Чужую тетрадь не переименовать и не удалить.
-    let path = format!("/api/v1/ink/{id}");
     assert_eq!(
         other
             .patch_json(address, &path, json!({ "title": "Моё" }))

@@ -271,9 +271,11 @@ function CardMenu({
 
 /** Пункты меню рисунка и их окна: одни и те же у карточки и у открытой тетради. */
 function useInkEdit(
-  item: Pick<InkItem, 'id' | 'title' | 'folder' | 'trashed_at'>,
+  item: Pick<InkItem, 'id' | 'title' | 'folder' | 'trashed_at' | 'access'>,
   folders: string[],
   onChange: () => void,
+  /** Рисунка здесь больше нет: удалён насовсем или убран у себя. */
+  onGone = onChange,
 ) {
   const [title, setTitle] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
@@ -285,47 +287,51 @@ function useInkEdit(
     action.mutate(what, {
       onSuccess: () => {
         said?.();
-        onChange();
+        if (what.do === 'leave' || what.do === 'purge') onGone();
+        else onChange();
       },
       onError: () => toast.show('Не получилось. Попробуйте ещё раз.', { tone: 'bad' }),
     });
   const restore = () => run({ id, do: 'restore' });
-  const items: MenuItem[] = item.trashed_at
-    ? [
-        { label: 'Вернуть', icon: 'undo', onPick: restore },
-        { label: 'Удалить насовсем', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
-      ]
-    : [
-        { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(item.title) },
-        ...(inkBin()
-          ? [
-              {
-                label: item.folder ? 'В другую папку' : 'В папку',
-                icon: 'folder' as const,
-                onPick: () => setFolder(item.folder),
-              },
-              {
-                label: 'В корзину',
-                icon: 'trash' as const,
-                tone: 'bad' as const,
-                onPick: () =>
-                  run({ id, do: 'trash' }, () =>
-                    toast.show(`«${item.title}» в корзине`, {
-                      undo: restore,
-                      undoLabel: 'Вернуть',
-                    }),
-                  ),
-              },
-            ]
-          : [
-              {
-                label: 'Удалить',
-                icon: 'trash' as const,
-                tone: 'bad' as const,
-                onPick: () => setSure(true),
-              },
-            ]),
-      ];
+  const items: MenuItem[] =
+    item.access !== 'owner'
+      ? [{ label: 'Убрать у себя', icon: 'close', onPick: () => run({ id, do: 'leave' }) }]
+      : item.trashed_at
+        ? [
+            { label: 'Вернуть', icon: 'undo', onPick: restore },
+            { label: 'Удалить насовсем', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
+          ]
+        : [
+            { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(item.title) },
+            ...(inkBin()
+              ? [
+                  {
+                    label: item.folder ? 'В другую папку' : 'В папку',
+                    icon: 'folder' as const,
+                    onPick: () => setFolder(item.folder),
+                  },
+                  {
+                    label: 'В корзину',
+                    icon: 'trash' as const,
+                    tone: 'bad' as const,
+                    onPick: () =>
+                      run({ id, do: 'trash' }, () =>
+                        toast.show(`«${item.title}» в корзине`, {
+                          undo: restore,
+                          undoLabel: 'Вернуть',
+                        }),
+                      ),
+                  },
+                ]
+              : [
+                  {
+                    label: 'Удалить',
+                    icon: 'trash' as const,
+                    tone: 'bad' as const,
+                    onPick: () => setSure(true),
+                  },
+                ]),
+          ];
   const sheets = (
     <>
       <TitleSheet
@@ -414,6 +420,7 @@ function Card({ item, onOpen }: { item: InkItem; onOpen: () => void }) {
           ? 'черновик'
           : `${item.pages} ${plural(item.pages, 'лист', 'листа', 'листов')}`}
         {item.folder && ` · ${item.folder}`}
+        {item.access !== 'owner' && ' · вам открыли'}
       </span>
     </Button>
   );
@@ -483,6 +490,16 @@ function Notebook({ id }: { id: string }) {
   const notebook = useInkNotebook(id);
   const others = useInkList('');
   const [pane, setPane] = useState<Pane>(null);
+  // Приложение открывает окно сразу: `/ink/{id}?pane=access`.
+  const asked = useRouterState({
+    select: (state) => (state.location.search as { pane?: string }).pane,
+  });
+  useEffect(() => {
+    if (asked === 'access' || asked === 'place') {
+      setPane(asked);
+      void navigate({ to: '/ink/$id', params: { id }, search: {}, replace: true });
+    }
+  }, [asked, id, navigate]);
   const [talking, setTalking] = useState(false);
   const [saving, setSaving] = useState('');
   const subjects = useInkSubjects(pane === 'place');
@@ -495,9 +512,11 @@ function Notebook({ id }: { id: string }) {
       title: data?.title ?? '',
       folder: data?.folder ?? '',
       trashed_at: data?.trashed_at ?? null,
+      access: data?.access ?? 'owner',
     },
     inkFolders(others.data?.items ?? []),
     () => {},
+    back,
   );
   const pages = data?.pages.filter((page) => page.has_preview) ?? [];
   const endless = data?.kind === 'canvas';
@@ -586,7 +605,7 @@ function Notebook({ id }: { id: string }) {
                 ]
               : []),
             { label: 'История листа', icon: 'history', onPick: () => setPane('history') },
-            ...(mine ? edit.items : []),
+            ...edit.items,
           ]}
         />
       </header>

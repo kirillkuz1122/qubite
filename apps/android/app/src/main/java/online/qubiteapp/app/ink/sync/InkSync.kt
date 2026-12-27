@@ -22,13 +22,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Gone
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkStore
@@ -60,6 +63,9 @@ object InkSync {
     private val lock = Mutex()
     private val current = MutableStateFlow(State.Idle)
     val state: StateFlow<State> = current
+    private val taken = MutableSharedFlow<String>(extraBufferCapacity = 64)
+    /** Сервер принял правки этой тетради. */
+    val pushed: SharedFlow<String> = taken
     private var soon: Job? = null
 
     /** Что-то изменилось: отправить, когда рука отдохнёт. Не вышло сейчас — доделает [Worker], когда будет сеть. */
@@ -100,7 +106,9 @@ object InkSync {
             current.value = State.Busy
             try {
                 var clean = true
-                for (book in store.notebooks.value.values.filter { it.waiting }) clean = try { push(store, api, book.id) } catch (error: ApiException) {
+                for (book in store.notebooks.value.values.filter { it.waiting }) clean = try { push(store, api, book.id).also { taken.tryEmit(book.id) } } catch (error: ApiException) {
+                    // Хозяин оставил в своей тетради только просмотр, а здесь уже рисовали: ниже узнаем и перестанем отправлять.
+                    if (error.status == 403 && !book.mine) continue
                     // Одна тетрадь не должна держать остальные. 404 — её удалили на другом устройстве: правки остаются здесь.
                     if (error.status == 401 || error.status == 403 || error.status == 429 || error.status >= 500) throw error
                     Log.w(TAG, "тетрадь ${book.id}: ${error.status} ${error.code}")
@@ -126,7 +134,8 @@ object InkSync {
         val path = "/api/v1/ink/$id"
         var book = store[id] ?: return true
         if (book.deleted) {
-            if (book.created) api.delete(path)
+            // Чужую тетрадь убирают только у себя.
+            if (book.created) api.delete(if (book.mine) path else "$path/members/${api.account}")
             store.forget(id)
             return true
         }
@@ -159,7 +168,7 @@ object InkSync {
             store.update(id, touch = false) { it.copy(gone = it.gone - page) }
         }
         val waiting = store[id]?.pages.orEmpty().filter { it.waiting }
-        if (waiting.isEmpty()) return true
+        if (waiting.isEmpty() || book.access < Access.Edit) return true
         var clean = true
         val painter = PagePainter { store.file(id, it) }
         val pdf = if (book.pdf && store.pdf(id).exists()) try { PdfPages(store.pdf(id)) } catch (error: IOException) { null } else null
@@ -204,12 +213,14 @@ object InkSync {
             val trashed = if (item.isNull("trashed_at")) 0L else millis(item.getString("trashed_at"))
             // Чужая корзина этому планшету не нужна: вернут — приедет.
             if (mine?.deleted == true || (mine == null && trashed > 0)) continue
+            val access = Access.of(item.optString("access"))
             // Название, папка и корзина — кто изменил последним; здесь изменённое ещё уйдёт на сервер.
-            if (mine != null && !mine.placeWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title"), folder = item.optString("folder"), trashed = trashed) }
+            if (mine != null && !mine.placeWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title"), folder = item.optString("folder"), trashed = trashed, access = access) }
             val updated = millis(item.getString("updated_at"))
-            if (trashed > 0) continue
-            val full = if (mine == null || item.getInt("pages") != mine.pages.size || updated > mine.updated + 1_000 || mine.pages.any { it.revision == 0L }) api.get("/api/v1/ink/$id") else continue
-            if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true, folder = item.optString("folder")))
+            // По номеру версии, а не по времени: часы планшета и сервера расходятся.
+            if (trashed > 0 || mine?.seen == item.getLong("revision")) continue
+            val full = api.get("/api/v1/ink/$id")
+            if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true, folder = item.optString("folder"), access = access))
             if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
             full.optJSONArray("files")?.let { names -> for (i in 0 until names.length()) {
                 val file = store.file(id, names.getString(i)) ?: continue
@@ -229,7 +240,7 @@ object InkSync {
             store.update(id, touch = false) { book ->
                 val (left, gone) = book.pages.partition { it.id in there || it.revision == 0L || it.waiting }
                 val back = book.trash.filter { it.page.id !in there }
-                if (left.isEmpty()) book else book.copy(pages = left, updated = maxOf(book.updated, updated), trash = back + gone.map { Gone(it, System.currentTimeMillis()) })
+                if (left.isEmpty()) book else book.copy(pages = left, updated = maxOf(book.updated, updated), trash = back + gone.map { Gone(it, System.currentTimeMillis()) }, seen = full.getLong("revision"))
             }
             cover(store, id)
         }
@@ -251,7 +262,7 @@ object InkSync {
 
     /** Прочитать почерк на изменившихся листах и отдать текст поиску вместе с местами строк. Не вышло — не беда, попробуем позже. */
     private suspend fun read(context: Context, store: InkStore, api: Api) {
-        val todo = store.notebooks.value.values.filter { it.created && it.shown }
+        val todo = store.notebooks.value.values.filter { it.created && it.shown && it.access >= Access.Edit }
             .flatMap { book -> book.pages.filter { !it.waiting && it.read != it.edits }.map { book.id to it } }
         if (todo.isEmpty()) return
         try {

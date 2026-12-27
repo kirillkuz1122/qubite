@@ -54,12 +54,16 @@ export interface InkShelf {
     /** До 0.3 папок и корзины не было. */
     folder?: string;
     trashed_at?: string | null;
+    /** С 0.5: своя (`owner`) или что разрешил хозяин. */
+    access?: string;
   }[];
 }
 
 declare global {
   interface Window {
     QubiteAndroid?: QubiteAndroid;
+    /** Приложение просит открыть раздел: значок раздела, уведомление, пункт меню рисунка. */
+    qubiteGo?: (href: string) => void;
   }
 }
 
