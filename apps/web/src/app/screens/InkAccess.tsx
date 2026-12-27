@@ -73,9 +73,20 @@ export function InkAccess({
       title="Кому открыто"
     >
       <div className="ink-form">
-        <Segmented label="Что можно" value={access} options={RIGHTS} onChange={setAccess} />
-        <Segmented label="Срок" value={days} options={TERMS} onChange={setDays} />
-        <Switch label="Спрашивать пароль" checked={locked} onChange={setLocked} />
+        <div>
+          <p className="q-field-label">Что можно по ссылке</p>
+          <Segmented label="Что можно" value={access} options={RIGHTS} onChange={setAccess} />
+        </div>
+        <div>
+          <p className="q-field-label">Сколько она действует</p>
+          <Segmented label="Срок" value={days} options={TERMS} onChange={setDays} />
+        </div>
+        <div className="ink-switch">
+          <span>
+            Спрашивать пароль<small>ссылку могут переслать дальше</small>
+          </span>
+          <Switch label="Спрашивать пароль" checked={locked} onChange={setLocked} />
+        </div>
         {locked && (
           <Field
             label="Пароль ссылки"

@@ -198,7 +198,7 @@ class TogetherTest : TabletTest() {
         fun there(id: String) = me.ask("POST", "/api/v1/ink/board", JSONObject().put("ids", JSONArray(listOf(id)))).getJSONArray("cards").getJSONObject(0)
         push(create(project, "planner.project", "Пружины"), create(document, "docs.page", "Закон Гука"),
             create(task, "planner.task", "Решить № 5 про пружину", JSONObject().put("project_id", project).put("due_date", "2027-01-15").put("due_time", "16:00")))
-        val near = store.create("Чертёж маятника", false, Paper.Grid); store.save(near.id, near.pages[0].id, Content(listOf(stroke(circle(500f, 500f, 260f)), stroke(line(200f, 900f, 800f, 1000f))))); InkSync.cover(store, near.id)
+        val near = store.create("Чертёж маятника", false, Paper.Grid); store.save(near.id, near.pages[0].id, Content(listOf(stroke(circle(500f, 500f, 260f)), stroke(circle(500f, 960f, 120f))))); InkSync.cover(store, near.id)
         val book = store.create("Доска", true, Paper.Dots); store.save(book.id, book.pages[0].id, Content(emptyList()))
 
         edit(book.id) {

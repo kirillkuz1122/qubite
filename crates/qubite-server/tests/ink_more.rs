@@ -751,7 +751,11 @@ async fn board_shows_live_cards_from_open_sections() {
         "base_revision": solve["revision"], "fields": { "status": "done" },
     })]);
     let done = me.post_json(address, "/api/v1/sync/push", done).await;
-    assert_eq!(done.body["results"][0]["status"], "applied", "{}", done.body);
+    assert_eq!(
+        done.body["results"][0]["status"], "applied",
+        "{}",
+        done.body
+    );
     let board = me
         .post_json(address, "/api/v1/ink/board", ask.clone())
         .await;
