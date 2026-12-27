@@ -45,7 +45,10 @@ async function mockInk(page: Page) {
     const [id, part] = url.pathname.replace('/api/v1/ink', '').split('/').slice(1);
     if (!id) {
       const q = url.searchParams.get('q')?.toLowerCase() ?? '';
-      const found = items.filter((item) => item.title.toLowerCase().includes(q));
+      const trash = url.searchParams.get('trash') === 'true';
+      const found = items.filter(
+        (item) => item.title.toLowerCase().includes(q) && !!item.trashed_at === trash,
+      );
       return route.fulfill({ json: { items: found } });
     }
     const item = items.find((one) => one.id === id);
@@ -58,8 +61,17 @@ async function mockInk(page: Page) {
       items.splice(items.indexOf(item), 1);
       return route.fulfill({ status: 204 });
     }
-    if (request.method() === 'PATCH')
-      item.title = (request.postDataJSON() as { title: string }).title;
+    if (request.method() === 'PATCH') {
+      const change = request.postDataJSON() as {
+        title?: string;
+        folder?: string;
+        trashed?: boolean;
+      };
+      item.title = change.title ?? item.title;
+      item.folder = change.folder ?? item.folder;
+      if (change.trashed !== undefined)
+        item.trashed_at = change.trashed ? '2026-12-26T12:00:00Z' : null;
+    }
     return route.fulfill({
       json: {
         id: item.id,
@@ -67,6 +79,8 @@ async function mockInk(page: Page) {
         kind: item.kind,
         revision: item.revision,
         updated_at: item.updated_at,
+        folder: item.folder,
+        trashed_at: item.trashed_at,
         pdf: false,
         pages: Array.from({ length: item.cover ? Math.min(item.pages, 3) : 0 }, (_, i) => ({
           id: `00000000-0000-4000-9000-0000000000${item.id.slice(-1)}${i}`,
@@ -121,7 +135,7 @@ for (const width of [1440, 360]) {
       await page.getByRole('searchbox').fill('матан');
       await expect(cards).toHaveCount(1);
       await page.getByRole('searchbox').fill('');
-      await cards.first().getByRole('button').click();
+      await cards.first().getByRole('button').first().click();
       await expect(page).toHaveURL(new RegExp(`/ink/${items[0]!.id}$`));
       await expect(page.getByRole('img', { name: 'Лист 1' })).toBeVisible();
       await fits(page);
@@ -139,20 +153,81 @@ for (const width of [1440, 360]) {
   }
 }
 
-test('переименовать и удалить рисунок', async ({ page }) => {
+test('переименовать, убрать в корзину и вернуть, удалить насовсем', async ({ page }) => {
   await mockDocs(page);
   const items = await mockInk(page);
   await page.goto(`/ink/${items[2]!.id}`);
-  await page.getByRole('article').getByRole('button', { name: 'Ещё' }).click();
+  const more = page.getByRole('article').getByRole('button', { name: 'Ещё' });
+  await more.click();
   await page.getByRole('menuitem', { name: 'Переименовать' }).click();
   await page.getByRole('textbox', { name: 'Название' }).fill('Матанализ');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(page.getByRole('heading', { name: 'Матанализ' })).toBeVisible();
-  await page.getByRole('article').getByRole('button', { name: 'Ещё' }).click();
-  await page.getByRole('menuitem', { name: 'Удалить' }).click();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'В корзину' }).click();
+  await expect(page.getByText('Рисунок в корзине.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'К рисункам' }).click();
+  const cards = page.getByRole('region', { name: 'Рисунки' }).getByRole('listitem');
+  await expect(cards).toHaveCount(3);
+  const folders = page.getByRole('navigation', { name: 'Папки' });
+  await folders.getByRole('button', { name: 'Корзина' }).click();
+  await expect(cards).toHaveCount(1);
+  await page.getByRole('button', { name: 'Ещё: Матанализ' }).click();
+  await page.getByRole('menuitem', { name: 'Вернуть' }).click();
+  await expect(page.getByText('Корзина пуста.')).toBeVisible();
+  await folders.getByRole('button', { name: 'Все' }).click();
+  await expect(cards).toHaveCount(4);
+
+  // Из списка: сразу в корзину, с возможностью вернуть.
+  await page.getByRole('button', { name: 'Ещё: Новая' }).click();
+  await page.getByRole('menuitem', { name: 'В корзину' }).click();
+  await expect(cards).toHaveCount(3);
+  await page.getByRole('button', { name: 'Вернуть' }).click();
+  await expect(cards).toHaveCount(4);
+  await page.getByRole('button', { name: 'Ещё: Новая' }).click();
+  await page.getByRole('menuitem', { name: 'В корзину' }).click();
+  await folders.getByRole('button', { name: 'Корзина' }).click();
+  await page.getByRole('button', { name: 'Ещё: Новая' }).click();
+  await page.getByRole('menuitem', { name: 'Удалить насовсем' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить' }).click();
-  await expect(page).toHaveURL(/\/ink$/);
-  await expect(page.getByText('Матанализ')).toHaveCount(0);
+  await expect(page.getByText('Корзина пуста.')).toBeVisible();
+  expect(items).toHaveLength(3);
+});
+
+test('папки: положить рисунок, открыть папку, достать', async ({ page }) => {
+  await mockDocs(page);
+  const items = await mockInk(page);
+  await page.goto('/ink');
+  const cards = page.getByRole('region', { name: 'Рисунки' }).getByRole('listitem');
+  const folders = page.getByRole('navigation', { name: 'Папки' });
+  await page.getByRole('button', { name: 'Ещё: Матан' }).click();
+  await page.getByRole('menuitem', { name: 'В папку' }).click();
+  await page.getByRole('textbox', { name: 'Новая папка' }).fill('Математика');
+  await page.getByRole('button', { name: 'Положить' }).click();
+  await folders.getByRole('button', { name: 'Математика' }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('Математика');
+  // Готовую папку выбирают одним нажатием.
+  await folders.getByRole('button', { name: 'Все' }).click();
+  await page.getByRole('button', { name: 'Ещё: Черновик по геометрии' }).click();
+  await page.getByRole('menuitem', { name: 'В папку' }).click();
+  await page
+    .getByRole('group', { name: 'Готовые папки' })
+    .getByRole('button', { name: 'Математика' })
+    .click();
+  await folders.getByRole('button', { name: 'Математика' }).click();
+  await expect(cards).toHaveCount(2);
+  await fits(page);
+  // Достали последний — папки больше нет, видно всё.
+  for (const title of ['Матан', 'Черновик по геометрии']) {
+    await page.getByRole('button', { name: `Ещё: ${title}` }).click();
+    await page.getByRole('menuitem', { name: 'В другую папку' }).click();
+    await page.getByRole('textbox', { name: 'Новая папка' }).fill('');
+    await page.getByRole('button', { name: 'Без папки' }).click();
+  }
+  await expect(cards).toHaveCount(4);
+  expect(items.every((item) => item.folder === '')).toBe(true);
 });
 
 test('вставить рисунок через «/» и убрать его из документа', async ({ page }) => {
@@ -223,6 +298,8 @@ test('в приложении раздел остаётся на месте: м�
           pages: 2,
           updated_at: '2026-12-26T10:00:00Z',
           cover: null,
+          folder: '',
+          trashed_at: null as string | null,
         },
       ],
     };
@@ -243,7 +320,15 @@ test('в приложении раздел остаётся на месте: м�
           shelf.items[0]!.title = title;
         },
         deleteInk: () => {
-          shelf.items = [];
+          const item = shelf.items[0]!;
+          if (item.trashed_at) shelf.items = [];
+          else item.trashed_at = '2026-12-26T12:00:00Z';
+        },
+        restoreInk: () => {
+          shelf.items[0]!.trashed_at = null;
+        },
+        moveInk: (_id: string, folder: string) => {
+          shelf.items[0]!.folder = folder;
         },
       },
     });
@@ -271,12 +356,18 @@ test('в приложении раздел остаётся на месте: м�
   await page.getByRole('textbox', { name: 'Название' }).fill('Динамика');
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await page.getByRole('button', { name: 'Ещё: Динамика' }).click();
-  await page.getByRole('menuitem', { name: 'Удалить' }).click();
-  await page
-    .getByRole('dialog', { name: 'Удалить рисунок?' })
-    .getByRole('button', { name: 'Удалить' })
-    .click();
+  await page.getByRole('menuitem', { name: 'В папку' }).click();
+  await page.getByRole('textbox', { name: 'Новая папка' }).fill('Физика');
+  await page.getByRole('button', { name: 'Положить' }).click();
+  await expect(page.getByRole('button', { name: 'Физика', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Ещё: Динамика' }).click();
+  await page.getByRole('menuitem', { name: 'В корзину' }).click();
   await expect(page.getByText('Здесь будут ваши конспекты.')).toBeVisible();
+  await page.getByRole('button', { name: 'Корзина' }).click();
+  await page.getByRole('button', { name: 'Ещё: Динамика' }).click();
+  await page.getByRole('menuitem', { name: 'Вернуть' }).click();
+  await page.getByRole('button', { name: 'Все', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Динамика/ })).toBeVisible();
 });
 
 test('поиск показывает строку, где нашлось, и ведёт к месту на листе', async ({ page }) => {

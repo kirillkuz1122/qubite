@@ -21,7 +21,7 @@ class WebPage(val url: String, val title: String, val note: String, val picture:
         fun url(text: String): HttpUrl? {
             val clean = text.trim().substringBefore(' ')
             if ('.' !in clean) return null
-            return (if ("://" in clean) clean else "https://$clean").toHttpUrlOrNull()?.takeIf { '.' in it.host }
+            return (if ("://" in clean) clean else "https://$clean").toHttpUrlOrNull()?.takeIf { '.' in it.host.trimEnd('.') }
         }
 
         /** Не с главного потока. Страница не открылась — карточка всё равно будет, с одним адресом. */

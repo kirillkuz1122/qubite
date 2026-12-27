@@ -5,9 +5,11 @@ import {
   IconButton,
   Menu,
   Note,
+  type MenuItem,
   Segmented,
   Sheet,
   Swap,
+  useToast,
 } from '@qubite/ui';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -15,11 +17,12 @@ import { androidApp, DRAWING_CLOSED, type InkShelf } from '../android';
 import { plural } from '../data';
 import {
   changedAt,
+  inkBin,
+  inkFolders,
   pagePicture,
-  useDeleteInk,
+  useInkAction,
   useInkList,
   useInkNotebook,
-  useRenameInk,
   type InkHit,
   type InkItem,
 } from '../ink';
@@ -39,9 +42,15 @@ export function InkScreen() {
 function Drawings() {
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
+  const [folder, setFolder] = useState('');
+  const [bin, setBin] = useState(false);
   const navigate = useNavigate();
-  const list = useInkList(query);
-  const items = list.data?.items ?? [];
+  const list = useInkList(query, bin);
+  const all = list.data?.items ?? [];
+  const folders = inkFolders(all);
+  // Папку убрали, пока она была открыта, — показать всё.
+  const place = !bin && folders.includes(folder) ? folder : '';
+  const items = place ? all.filter((item) => item.folder === place) : all;
   const shelf = list.data?.shelf;
   const app = androidApp();
   const { refetch } = list;
@@ -70,6 +79,30 @@ function Drawings() {
         )}
       </div>
       {shelf && SHELF[shelf.state] && <p className="ink-state">{SHELF[shelf.state]}</p>}
+      {inkBin() && (
+        <nav className="ink-folders" aria-label="Папки">
+          {[
+            { label: 'Все', on: !bin && !place, pick: () => (setBin(false), setFolder('')) },
+            ...folders.map((name) => ({
+              label: name,
+              on: place === name,
+              pick: () => (setBin(false), setFolder(name)),
+            })),
+            { label: 'Корзина', on: bin, pick: () => setBin(true) },
+          ].map(({ label, on, pick }) => (
+            <Button
+              key={label}
+              size="sm"
+              variant="quiet"
+              className={on ? 'ink-folder q-on' : 'ink-folder'}
+              aria-pressed={on}
+              onClick={pick}
+            >
+              {label}
+            </Button>
+          ))}
+        </nav>
+      )}
       {list.isError && (
         <Note tone="bad">Не удалось загрузить рисунки. Проверьте связь и обновите страницу.</Note>
       )}
@@ -79,16 +112,20 @@ function Drawings() {
           title={
             query.trim()
               ? 'Ничего не нашлось.'
-              : shelf
-                ? 'Здесь будут ваши конспекты.'
-                : 'Здесь будут рисунки с планшета.'
+              : bin
+                ? 'Корзина пуста.'
+                : shelf
+                  ? 'Здесь будут ваши конспекты.'
+                  : 'Здесь будут рисунки с планшета.'
           }
           hint={
             query.trim()
               ? 'Почерк читается после того, как рисунок дошёл с планшета.'
-              : shelf
-                ? 'Нажмите «Новый рисунок» и пишите стилусом.'
-                : 'Пишите стилусом в приложении Qubite, а смотрите на любом компьютере.'
+              : bin
+                ? 'Удалённые рисунки ждут здесь 30 дней.'
+                : shelf
+                  ? 'Нажмите «Новый рисунок» и пишите стилусом.'
+                  : 'Пишите стилусом в приложении Qubite, а смотрите на любом компьютере.'
           }
         />
       )}
@@ -103,7 +140,7 @@ function Drawings() {
                   : void navigate({ to: '/ink/$id', params: { id: item.id } })
               }
             />
-            {shelf && <CardMenu item={item} onChange={() => void refetch()} />}
+            <CardMenu item={item} folders={folders} onChange={() => void refetch()} />
             <Hits
               item={item}
               onOpen={(hit) => {
@@ -198,11 +235,17 @@ function NewInk({ open, paper, onClose }: { open: boolean; paper: string; onClos
   );
 }
 
-/** Название и удаление прямо на планшете: работает и без сети. */
-function CardMenu({ item, onChange }: { item: InkItem; onChange: () => void }) {
-  const [title, setTitle] = useState<string | null>(null);
-  const [sure, setSure] = useState(false);
-  const app = androidApp();
+/** Название, папка и корзина рисунка. */
+function CardMenu({
+  item,
+  folders,
+  onChange,
+}: {
+  item: InkItem;
+  folders: string[];
+  onChange: () => void;
+}) {
+  const edit = useInkEdit(item, folders, onChange);
   return (
     <>
       <Menu
@@ -210,29 +253,142 @@ function CardMenu({ item, onChange }: { item: InkItem; onChange: () => void }) {
         variant="quiet"
         label={`Ещё: ${item.title}`}
         align="end"
-        items={[
-          { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(item.title) },
-          { label: 'Удалить', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
-        ]}
+        items={edit.items}
       />
+      {edit.sheets}
+    </>
+  );
+}
+
+/** Пункты меню рисунка и их окна: одни и те же у карточки и у открытой тетради. */
+function useInkEdit(
+  item: Pick<InkItem, 'id' | 'title' | 'folder' | 'trashed_at'>,
+  folders: string[],
+  onChange: () => void,
+) {
+  const [title, setTitle] = useState<string | null>(null);
+  const [folder, setFolder] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
+  const action = useInkAction();
+  const toast = useToast();
+  const { id } = item;
+  const run = (what: Parameters<typeof action.mutate>[0], said?: () => void) =>
+    action.mutate(what, {
+      onSuccess: () => {
+        said?.();
+        onChange();
+      },
+      onError: () => toast.show('Не получилось. Попробуйте ещё раз.', { tone: 'bad' }),
+    });
+  const restore = () => run({ id, do: 'restore' });
+  const items: MenuItem[] = item.trashed_at
+    ? [
+        { label: 'Вернуть', icon: 'undo', onPick: restore },
+        { label: 'Удалить насовсем', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
+      ]
+    : [
+        { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(item.title) },
+        ...(inkBin()
+          ? [
+              {
+                label: item.folder ? 'В другую папку' : 'В папку',
+                icon: 'folder' as const,
+                onPick: () => setFolder(item.folder),
+              },
+              {
+                label: 'В корзину',
+                icon: 'trash' as const,
+                tone: 'bad' as const,
+                onPick: () =>
+                  run({ id, do: 'trash' }, () =>
+                    toast.show(`«${item.title}» в корзине`, {
+                      undo: restore,
+                      undoLabel: 'Вернуть',
+                    }),
+                  ),
+              },
+            ]
+          : [
+              {
+                label: 'Удалить',
+                icon: 'trash' as const,
+                tone: 'bad' as const,
+                onPick: () => setSure(true),
+              },
+            ]),
+      ];
+  const sheets = (
+    <>
       <TitleSheet
         title={title}
         onTitle={setTitle}
-        onSave={(next) => {
-          app?.renameInk?.(item.id, next);
-          onChange();
-        }}
+        onSave={(next) => run({ id, do: 'rename', title: next })}
+      />
+      <FolderSheet
+        folder={folder}
+        folders={folders}
+        onFolder={setFolder}
+        onSave={(next) => run({ id, do: 'move', folder: next })}
       />
       <DeleteSheet
         open={sure}
         onClose={() => setSure(false)}
         onDelete={() => {
-          app?.deleteInk?.(item.id);
           setSure(false);
-          onChange();
+          run({ id, do: 'purge' });
         }}
       />
     </>
+  );
+  return { items, sheets };
+}
+
+/** Папка рисунка: выбрать из готовых или назвать новую; `folder === null` — закрыто. */
+function FolderSheet({
+  folder,
+  folders,
+  onFolder,
+  onSave,
+}: {
+  folder: string | null;
+  folders: string[];
+  onFolder: (folder: string | null) => void;
+  onSave: (folder: string) => void;
+}) {
+  const save = (next: string) => {
+    onSave(next.trim());
+    onFolder(null);
+  };
+  return (
+    <Sheet open={folder !== null} onClose={() => onFolder(null)} title="Папка">
+      <form
+        className="ink-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save(folder ?? '');
+        }}
+      >
+        {folders.length > 0 && (
+          <div className="ink-folders" role="group" aria-label="Готовые папки">
+            {folders.map((name) => (
+              <Button key={name} size="sm" onClick={() => save(name)}>
+                {name}
+              </Button>
+            ))}
+          </div>
+        )}
+        <Field
+          label="Новая папка"
+          placeholder="Например, Физика"
+          value={folder ?? ''}
+          maxLength={200}
+          onChange={(event) => onFolder(event.target.value)}
+        />
+        <Button type="submit" variant="fill">
+          {folder?.trim() ? 'Положить' : 'Без папки'}
+        </Button>
+      </form>
+    </Sheet>
   );
 }
 
@@ -248,6 +404,7 @@ function Card({ item, onOpen }: { item: InkItem; onOpen: () => void }) {
         {item.kind === 'canvas'
           ? 'черновик'
           : `${item.pages} ${plural(item.pages, 'лист', 'листа', 'листов')}`}
+        {item.folder && ` · ${item.folder}`}
       </span>
     </Button>
   );
@@ -299,7 +456,7 @@ function DeleteSheet({
   return (
     <Sheet open={open} onClose={onClose} title="Удалить рисунок?">
       <div className="ink-form">
-        <p>Он исчезнет и на планшете, и на сайте.</p>
+        <p>Он исчезнет и на планшете, и на сайте. Вернуть будет нельзя.</p>
         <Button variant="fill" onClick={onDelete}>
           Удалить
         </Button>
@@ -311,12 +468,19 @@ function DeleteSheet({
 function Notebook({ id }: { id: string }) {
   const navigate = useNavigate();
   const notebook = useInkNotebook(id);
-  const rename = useRenameInk(id);
-  const remove = useDeleteInk(id);
-  const [title, setTitle] = useState<string | null>(null);
-  const [sure, setSure] = useState(false);
+  const others = useInkList('');
   const back = () => void navigate({ to: '/ink' });
   const data = notebook.data;
+  const edit = useInkEdit(
+    {
+      id,
+      title: data?.title ?? '',
+      folder: data?.folder ?? '',
+      trashed_at: data?.trashed_at ?? null,
+    },
+    inkFolders(others.data?.items ?? []),
+    () => {},
+  );
   const pages = data?.pages.filter((page) => page.has_preview) ?? [];
   const app = androidApp();
   const spot = useSpot(pages.length > 0);
@@ -331,20 +495,10 @@ function Notebook({ id }: { id: string }) {
             Рисовать
           </Button>
         )}
-        <Menu
-          label="Ещё"
-          align="end"
-          disabled={!data}
-          items={[
-            { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(data?.title ?? '') },
-            { label: 'Удалить', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
-          ]}
-        />
+        <Menu label="Ещё" align="end" disabled={!data} items={edit.items} />
       </header>
       {notebook.isError && <Note tone="bad">Рисунок не найден или нет связи с Qubite.</Note>}
-      {(rename.isError || remove.isError) && (
-        <Note tone="bad">Не получилось сохранить. Попробуйте ещё раз.</Note>
-      )}
+      {data?.trashed_at && <Note>Рисунок в корзине. Вернуть его можно в меню «Ещё».</Note>}
       {data && pages.length === 0 && (
         <Note>Листы ещё не приехали с планшета. Они появятся здесь сами.</Note>
       )}
@@ -387,14 +541,7 @@ function Notebook({ id }: { id: string }) {
         ))}
       </div>
 
-      <TitleSheet title={title} onTitle={setTitle} onSave={(next) => rename.mutate(next)} />
-      <DeleteSheet
-        open={sure}
-        onClose={() => setSure(false)}
-        onDelete={() =>
-          remove.mutate(undefined, { onSuccess: back, onSettled: () => setSure(false) })
-        }
-      />
+      {edit.sheets}
     </article>
   );
 }

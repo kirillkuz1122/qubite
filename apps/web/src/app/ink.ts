@@ -8,8 +8,12 @@ import { androidApp, type InkShelf } from './android';
 type ServerItem = components['schemas']['InkItem'];
 /** Рисунок в списке. `cover` — готовый адрес картинки: с сервера или из приложения. */
 export type InkHit = components['schemas']['InkHit'];
-export type InkItem = Pick<ServerItem, 'id' | 'title' | 'kind' | 'pages' | 'updated_at'> & {
+export type InkItem = Pick<
+  ServerItem,
+  'id' | 'title' | 'kind' | 'pages' | 'updated_at' | 'folder'
+> & {
   cover: string | null;
+  trashed_at: string | null;
   /** Где нашлось: лист и место на нём. Только у поиска. */
   hits?: InkHit[];
 };
@@ -21,6 +25,7 @@ export interface InkListing {
 
 const fromServer = (item: ServerItem): InkItem => ({
   ...item,
+  trashed_at: item.trashed_at ?? null,
   cover: item.cover ? pagePicture(item.id, item.cover.page_id, item.cover.revision) : null,
 });
 
@@ -32,17 +37,31 @@ export function shelfListing(
   shelf: InkShelf,
   query: string,
   found: Map<string, InkHit[]>,
+  trash = false,
 ): InkListing {
   const q = query.trim().toLowerCase();
   const items = shelf.items
+    .map((item) => ({
+      ...item,
+      folder: item.folder ?? '',
+      trashed_at: item.trashed_at ?? null,
+      hits: found.get(item.id) ?? [],
+    }))
+    .filter((item) => (item.trashed_at !== null) === trash)
     .filter((item) => !q || item.title.toLowerCase().includes(q) || found.has(item.id))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-    .map((item) => ({ ...item, hits: found.get(item.id) ?? [] }));
+    .sort((a, b) => (b.trashed_at ?? b.updated_at).localeCompare(a.trashed_at ?? a.updated_at));
   return { items, shelf: { state: shelf.state, paper: shelf.paper } };
 }
 
-async function listInk(q: string): Promise<InkListing> {
-  const server = () => must(api.GET('/api/v1/ink', { params: { query: q ? { q } : {} } }));
+/** Папки списка по алфавиту. */
+export const inkFolders = (items: InkItem[]): string[] =>
+  [...new Set(items.map((item) => item.folder).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, 'ru'),
+  );
+
+async function listInk(q: string, trash: boolean): Promise<InkListing> {
+  const query = { ...(q ? { q } : {}), ...(trash ? { trash } : {}) };
+  const server = () => must(api.GET('/api/v1/ink', { params: { query } }));
   const shelf = androidApp()?.inkList?.();
   if (shelf === undefined) return { items: (await server()).items.map(fromServer) };
   const found = new Map<string, InkHit[]>();
@@ -51,7 +70,7 @@ async function listInk(q: string): Promise<InkListing> {
     const all = await server().catch(() => ({ items: [] }));
     for (const item of all.items) found.set(item.id, item.hits);
   }
-  return shelfListing(JSON.parse(shelf) as InkShelf, q, found);
+  return shelfListing(JSON.parse(shelf) as InkShelf, q, found, trash);
 }
 
 /** Пока вкладка открыта, картинка на экране не старше этого. */
@@ -63,13 +82,13 @@ function useKey() {
   return { key: ['ink', me.data?.id ?? 'guest'] as const, ready: me.isSuccess };
 }
 
-export function useInkList(query: string) {
+export function useInkList(query: string, trash = false) {
   const { key, ready } = useKey();
   const q = query.trim();
   return useQuery({
-    queryKey: [...key, 'list', q],
+    queryKey: [...key, 'list', q, trash],
     enabled: ready,
-    queryFn: () => listInk(q),
+    queryFn: () => listInk(q, trash),
     placeholderData: (previous) => previous,
     refetchInterval: FRESH,
     retry: false,
@@ -87,25 +106,46 @@ export function useInkNotebook(id: string) {
   });
 }
 
-export function useRenameInk(id: string) {
-  const qc = useQueryClient();
-  const { key } = useKey();
-  return useMutation({
-    mutationFn: (title: string) =>
-      must(api.PATCH('/api/v1/ink/{id}', { params: { path: { id } }, body: { title } })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-  });
-}
+export type InkAction =
+  | { id: string; do: 'rename'; title: string }
+  | { id: string; do: 'move'; folder: string }
+  | { id: string; do: 'trash' | 'restore' | 'purge' };
 
-export function useDeleteInk(id: string) {
+/** Корзина есть на сайте и в приложении с версии 0.3; раньше приложение удаляло сразу. */
+export const inkBin = () => androidApp()?.inkList === undefined || !!androidApp()?.restoreInk;
+
+/**
+ * Название, папка и корзина. В приложении — сразу на планшете, оно само расскажет серверу
+ * (и без сети тоже), на сайте — на сервере.
+ */
+export function useInkAction() {
   const qc = useQueryClient();
   const { key } = useKey();
   return useMutation({
-    mutationFn: async () => {
-      const { error } = await api.DELETE('/api/v1/ink/{id}', { params: { path: { id } } });
-      if (error) throw new Error(error.message);
+    mutationFn: async (action: InkAction) => {
+      const { id } = action;
+      const app = androidApp();
+      if (app?.inkList) {
+        if (action.do === 'rename') app.renameInk?.(id, action.title);
+        else if (action.do === 'move') app.moveInk?.(id, action.folder);
+        else if (action.do === 'restore') app.restoreInk?.(id);
+        else app.deleteInk?.(id);
+        return;
+      }
+      if (action.do === 'purge') {
+        const { error } = await api.DELETE('/api/v1/ink/{id}', { params: { path: { id } } });
+        if (error) throw new Error(error.message);
+        return;
+      }
+      const body =
+        action.do === 'rename'
+          ? { title: action.title }
+          : action.do === 'move'
+            ? { folder: action.folder }
+            : { trashed: action.do === 'trash' };
+      await must(api.PATCH('/api/v1/ink/{id}', { params: { path: { id } }, body }));
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: [...key, 'list'] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
   });
 }
 

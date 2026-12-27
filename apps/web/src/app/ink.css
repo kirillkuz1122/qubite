@@ -21,6 +21,26 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* Папки: ряд, который на телефоне прокручивается */
+.ink-folders {
+  display: flex;
+  gap: 4px;
+  margin: 16px 0 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ink-form .ink-folders {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.ink-folder {
+  flex: none;
+}
+.ink-folder.q-on {
+  color: var(--q-ink);
+  background: var(--q-panel-2);
+}
 .ink-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));

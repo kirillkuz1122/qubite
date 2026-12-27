@@ -23,12 +23,18 @@ export interface QubiteAndroid {
   /** Выбрать PDF и сделать из него тетрадь. */
   importInk?(): void;
   renameInk?(id: string, title: string): void;
+  /** В корзину; то, что уже в ней, — насовсем. */
+  deleteInk?(id: string): void;
+  /* С версии 0.3: папки и корзина. */
+  /** Переложить в папку; пустая строка — достать из папки. */
+  moveInk?(id: string, folder: string): void;
+  /** Вернуть из корзины. */
+  restoreInk?(id: string): void;
   /** Открыть под сайтом место для письма от руки; ответ — событие `qubite:hand` (hand.ts). */
   writeByHand?(): void;
   closeHand?(): void;
   /** Прописи «Мой почерк». */
   openCopybook?(): void;
-  deleteInk?(id: string): void;
 }
 
 /** Тетради устройства: они здесь раньше, чем на сервере, и видны без сети. */
@@ -45,6 +51,9 @@ export interface InkShelf {
     updated_at: string;
     /** Адрес обложки: её отдаёт само приложение. */
     cover: string | null;
+    /** До 0.3 папок и корзины не было. */
+    folder?: string;
+    trashed_at?: string | null;
   }[];
 }
 
