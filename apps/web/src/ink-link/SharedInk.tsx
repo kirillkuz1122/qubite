@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { androidApp } from '../app/android';
 import { download, fileName } from '../app/download';
 import { pdfOf } from '../app/ink-pdf';
-import { ACCESS, sharedPicture, useSharedInk } from '../app/ink-share';
-import { TalkPanel, TalkSheet, useTalk } from '../app/screens/InkTalk';
+import { ACCESS, sharedPicture, useInkTalk, useSharedInk } from '../app/ink-share';
+import { TalkPanel, TalkSheet } from '../app/screens/InkTalk';
 import '../app/ink.css';
 import { Fail, say, useMe } from '../auth/client';
 import './shared.css';
@@ -42,7 +42,7 @@ export function SharedInk() {
   }, []);
 
   const guest = me.data?.display_name || name.trim();
-  const state = useTalk({
+  const state = useInkTalk({
     items: data?.comments ?? [],
     ...(data && data.access !== 'view' && data.kind !== 'canvas'
       ? {

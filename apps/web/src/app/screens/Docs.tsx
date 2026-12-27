@@ -818,7 +818,7 @@ function Document({
       .catch(() => setTitleError(true));
   }
 
-  function download(kind: 'md' | 'png' | 'svg') {
+  function save(kind: 'md' | 'png' | 'svg') {
     if (!handle) return;
     setDownloadError(null);
     const name = titleValue.current || title || 'Документ';
@@ -905,9 +905,9 @@ function Document({
               icon="download"
               disabled={!handle}
               items={[
-                { label: 'Список .md', icon: 'list', onPick: () => download('md') },
-                { label: 'Картинка PNG', icon: 'download', onPick: () => download('png') },
-                { label: 'Рисунок SVG', icon: 'download', onPick: () => download('svg') },
+                { label: 'Список .md', icon: 'list', onPick: () => save('md') },
+                { label: 'Картинка PNG', icon: 'download', onPick: () => save('png') },
+                { label: 'Рисунок SVG', icon: 'download', onPick: () => save('svg') },
               ]}
             />
           ) : (

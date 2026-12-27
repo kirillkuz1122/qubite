@@ -9,8 +9,17 @@ type Link = components['schemas']['InkLinkView'];
 
 const ID = '00000000-0000-4000-8000-000000000001';
 const SHEETS = [1, 2].map((n) => `00000000-0000-4000-9000-00000000000${n}`);
-/** Настоящая картинка: PDF собирается из растровых листов, а не из SVG. */
-const png = readFile(resolve('../../docs/design/screens/INK-005/chromium-notebook-1440-light.png'));
+const SHEET = `<body style="margin:0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1414" width="600">
+  <defs><pattern id="g" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#dcdcdc"/></pattern></defs>
+  <rect width="1000" height="1414" fill="#fff"/><rect width="1000" height="1414" fill="url(#g)"/>
+  <g fill="none" stroke="#111" stroke-width="6" stroke-linecap="round">
+  <path d="M120 200q60-90 90 0t90 0 90 0"/><path d="M140 420h320M140 420l40-30M140 420l40 30"/><circle cx="560" cy="420" r="80"/></g></svg>`;
+
+/** Лист «от руки» настоящим PNG: PDF и история собираются из растровых картинок, а не из SVG. */
+async function draw(page: Page) {
+  await page.setContent(SHEET);
+  return page.locator('svg').screenshot();
+}
 
 const pages = SHEETS.map((id, i) => ({
   id,
@@ -47,7 +56,7 @@ async function mock(page: Page) {
     asked: [] as unknown[],
     written: [] as Record<string, unknown>[],
   };
-  const picture = await png;
+  const picture = await draw(page);
   const book = () => ({
     id: ID,
     title: 'Физика',

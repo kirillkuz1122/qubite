@@ -11,7 +11,7 @@ import { usePlanner } from '../planner-context';
 type Target = { id: string; kind: 'planner.task' | 'planner.project'; title: string };
 
 /** Живые проекты и несделанные дела; ищем по началу любого слова. */
-export function inkTargets(
+function inkTargets(
   data: ReturnType<typeof usePlanner>['data'],
   query: string,
   limit = 8,

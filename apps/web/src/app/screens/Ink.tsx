@@ -29,11 +29,11 @@ import {
 } from '../ink';
 import { download, fileName } from '../download';
 import { pdfOf } from '../ink-pdf';
-import { useInkComments } from '../ink-share';
+import { useInkComments, useInkTalk } from '../ink-share';
 import { InkAccess } from './InkAccess';
 import { InkHistory } from './InkHistory';
 import { InkBondLine, InkPlaceSheet } from './InkPlace';
-import { TalkPanel, TalkSheet, useTalk } from './InkTalk';
+import { TalkPanel, TalkSheet } from './InkTalk';
 import '../ink.css';
 
 /** Раздел «Рисование» (INK-005): `/ink` — тетради и черновики, `/ink/{id}` — листы одной тетради. */
@@ -507,7 +507,7 @@ function Notebook({ id }: { id: string }) {
   const comments = useInkComments(id);
   const items = comments.list.data?.items ?? [];
   const waiting = items.filter((one) => !one.parent_id && !one.resolved_at).length;
-  const state = useTalk({
+  const state = useInkTalk({
     items,
     owner: mine,
     // У черновика без краёв картинка обрезана по рисунку: место на ней не совпадёт с листом.

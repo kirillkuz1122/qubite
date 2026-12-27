@@ -2,29 +2,7 @@ import { Button, Field, IconButton, Note } from '@qubite/ui';
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { say } from '../../auth/client';
 import { changedAt } from '../ink';
-import { threads, type InkComment, type InkNote } from '../ink-share';
-
-/** Кто пишет и что ему можно. */
-export interface Talk {
-  items: InkComment[];
-  /** Нет — только читать. */
-  add?: (note: InkNote) => Promise<unknown>;
-  resolve?: (comment: string, resolved: boolean) => void;
-  remove?: (comment: InkComment) => void;
-  /** Хозяин тетради убирает любой комментарий. */
-  owner?: boolean;
-}
-
-type Spot = Pick<InkNote, 'page_id' | 'x' | 'y'>;
-
-/** Комментарии одной тетради: какой открыт и где ставят новый. */
-export function useTalk(talk: Talk) {
-  const [placing, setPlacing] = useState(false);
-  const [spot, setSpot] = useState<Spot | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  return { talk, placing, setPlacing, spot, setSpot, open, setOpen };
-}
-type TalkState = ReturnType<typeof useTalk>;
+import { threads, type InkTalkState } from '../ink-share';
 
 /**
  * Лист с метками комментариев. Пока ставят новый, нажатие на лист выбирает место; в остальное
@@ -36,7 +14,7 @@ export function TalkSheet({
   hidden = false,
   children,
 }: {
-  state: TalkState;
+  state: InkTalkState;
   page: { id: string; width: number; height: number };
   /** Комментарии закрыты или на этой картинке места не отметить. */
   hidden?: boolean;
@@ -89,7 +67,7 @@ export function TalkSheet({
 }
 
 /** Список комментариев: ветки по листам, новый и ответы. */
-export function TalkPanel({ state, pages }: { state: TalkState; pages: { id: string }[] }) {
+export function TalkPanel({ state, pages }: { state: InkTalkState; pages: { id: string }[] }) {
   const { talk, placing, setPlacing, spot, setSpot, open, setOpen } = state;
   const [closed, setClosed] = useState(false);
   const all = threads(talk.items);

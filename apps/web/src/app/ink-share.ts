@@ -1,6 +1,7 @@
 /** «Рисование» вместе (INK-011): доступ по ссылке, комментарии к месту на листе и история листа. */
 import type { components } from '@qubite/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api } from '../api';
 import { Fail, must, useMe } from '../auth/client';
 
@@ -122,6 +123,26 @@ export function threads(items: InkComment[]): InkThread[] {
     .filter((one) => !one.parent_id)
     .map((head) => ({ head, replies: items.filter((one) => one.parent_id === head.id) }));
 }
+
+/** Разговор на листах: кто пишет и что ему можно. */
+export interface InkTalk {
+  items: InkComment[];
+  /** Нет — только читать. */
+  add?: (note: InkNote) => Promise<unknown>;
+  resolve?: (comment: string, resolved: boolean) => void;
+  remove?: (comment: InkComment) => void;
+  /** Хозяин тетради убирает любой комментарий. */
+  owner?: boolean;
+}
+
+/** Комментарии одной тетради: какой открыт и где ставят новый. */
+export function useInkTalk(talk: InkTalk) {
+  const [placing, setPlacing] = useState(false);
+  const [spot, setSpot] = useState<Pick<InkNote, 'page_id' | 'x' | 'y'> | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  return { talk, placing, setPlacing, spot, setSpot, open, setOpen };
+}
+export type InkTalkState = ReturnType<typeof useInkTalk>;
 
 // ---------------------------------------------------------------- по ссылке
 
