@@ -9,7 +9,7 @@
 INSERT INTO modules (id, title, installed, readiness) VALUES ('drive', 'Диск', true, 'beta');
 
 -- Имена по-русски и с числами по величине: «фото 2» раньше «фото 10», регистр не важен.
-CREATE COLLATION drive_names (provider = icu, locale = 'ru-u-kn-true');
+CREATE COLLATION drive_names (provider = icu, locale = 'ru-u-kn');
 
 -- Содержимое. Один и тот же файл хранится один раз, сколько бы раз его ни положили.
 -- Счётчика ссылок нет: содержимое не нужно, когда на него не смотрит ни одна строка
