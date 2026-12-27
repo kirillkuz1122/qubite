@@ -159,7 +159,7 @@ class AskState(val cut: Cut) {
 }
 
 @Composable
-fun AskPanel(state: AskState, view: InkView, size: Float, first: Cut?, onFirst: (Cut?) -> Unit, onGraph: () -> Unit, modifier: Modifier, close: () -> Unit) {
+fun AskPanel(state: AskState, view: InkView, size: Float, first: Cut?, onFirst: (Cut?) -> Unit, onGraph: () -> Unit, onHand: (String) -> Unit, modifier: Modifier, close: () -> Unit) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -181,7 +181,10 @@ fun AskPanel(state: AskState, view: InkView, size: Float, first: Cut?, onFirst: 
                 for (turn in state.turns) {
                     if (turn.question.isNotEmpty()) Asked(turn.question)
                     SelectionContainer { QText(turn.answer, QText.body, c.ink) }
-                    QButton("Вставить на лист", { view.insertText(state.cut.page, state.cut.area, turn.answer); close() }, kind = ButtonKind.Quiet)
+                    Row {
+                        QButton("Вставить на лист", { view.insertText(state.cut.page, state.cut.area, turn.answer); close() }, kind = ButtonKind.Quiet)
+                        QButton("Моим почерком", { onHand(turn.answer) }, kind = ButtonKind.Quiet)
+                    }
                 }
                 state.waiting?.let { if (it.isNotEmpty()) Asked(it); Thinking() }
                 state.error?.let { QText(it, QText.small, c.redInk) }

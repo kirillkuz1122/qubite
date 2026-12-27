@@ -138,6 +138,7 @@ private sealed interface Window {
     class Crop(val item: Picture) : Window
     class Cells(val item: Table) : Window
     class Blocks(val item: Scheme) : Window
+    class Hand(val text: String) : Window
 }
 
 /** Окошко под панелью инструментов. */
@@ -169,6 +170,9 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     val lessons by produceState(emptyList<Lesson>(), saved, books[doc.id]?.newFiles) { value = withContext(Dispatchers.IO) { Lessons.all(store, doc.id) } }
     var player by remember { mutableStateOf<LessonPlayer?>(null) }
     var talk by remember { mutableStateOf(false) }
+    /** Планшет сейчас пишет почерком человека. */
+    var writing by remember { mutableStateOf<Timeline?>(null) }
+    writing?.let { Writing(view, doc, it) { writing = null } }
     fun listen(lesson: Lesson?, at: Long? = null) {
         view.finish(); view.select(null); ask = null; pop = null
         val made = LessonPlayer(lesson, lesson?.let { Lessons.sound(store, doc.id, it) }, Timeline(doc.pages.flatMap { it.items }))
@@ -185,6 +189,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onNote = { note = it }
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
+        view.onScribed = { writing = it }
         view.onDeed = { if (it == Deed.Bare) { bare = !bare; pop = null } }
     }
     LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb() }
@@ -264,7 +269,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 Pop.Colors -> ColorPanel(settings, close)
                 Pop.Shapes -> ShapesPanel(settings, close)
                 Pop.Kit -> KitPanel(settings, view, { loupe = true }, { window = Window.Pen }, close)
-                Pop.Insert -> InsertPanel(activity, view, close)
+                Pop.Insert -> InsertPanel(activity, view, { window = Window.Hand("") }, close)
                 Pop.Graph -> GraphPanel(view, close)
                 Pop.Lesson -> LessonsPane(activity, doc, lessons, { listen(it) }, close)
             }
@@ -303,7 +308,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         ask?.let { state ->
             Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).padding(top = if (wide) 68.dp else 0.dp)) {
-                AskPanel(state, view, settings.textSize, first, { first = it; if (it != null) note = "Теперь обведите второе решение и нажмите «Сравнить с первым»" }, { ask = null; pop = Pop.Graph }, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
+                AskPanel(state, view, settings.textSize, first, { first = it; if (it != null) note = "Теперь обведите второе решение и нажмите «Сравнить с первым»" }, { ask = null; pop = Pop.Graph }, { ask = null; window = Window.Hand(it) }, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
             }
         }
 
@@ -328,6 +333,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             is Window.Crop -> CropPanel(view, open.item, close)
             is Window.Cells -> TablePanel(view, open.item, close)
             is Window.Blocks -> SchemePanel(view, open.item, close)
+            is Window.Hand -> ScribePanel(activity, view, settings, open.text, lessons, wide, close)
             null -> {}
         }
     }
@@ -391,7 +397,7 @@ private fun BoxScope.SelectionBar(
                 else if (one is Graph) QButton("Двигать числа", { pop(Pop.Graph) }, kind = ButtonKind.Fill)
                 else QButton("Спросить", { view.selectionPicture()?.let(ask) }, kind = ButtonKind.Fill)
                 when {
-                    one is TextBox -> QButton("Править", { view.retype() }, kind = ButtonKind.Quiet)
+                    one is TextBox -> { QButton("Править", { view.retype() }, kind = ButtonKind.Quiet); IconButton(DotIcons.Ink, "Моим почерком", { open(Window.Hand(one.text)) }) }
                     one is Table -> QButton("Править", { open(Window.Cells(one)) }, kind = ButtonKind.Quiet)
                     one is Scheme -> QButton("Править", { open(Window.Blocks(one)) }, kind = ButtonKind.Quiet)
                     one is Picture -> IconButton(DotIcons.Crop, "Обрезать", { open(Window.Crop(one)) })

@@ -107,8 +107,9 @@ test('выход не удался — честно говорим и остаё
   await expect(page.getByText(/Выйти не получилось.*Сбой сервера/)).toBeVisible();
   await expect(page).toHaveURL(/\/account$/);
 
-  // А вот «сессии уже нет» — это и есть выход.
+  // А вот «сессии уже нет» — это и есть выход. Нет её и для вопроса «кто вошёл».
   logout = 401;
+  auth.me = null;
   await button.click();
   await expect(page).toHaveURL(/\/$/);
 });

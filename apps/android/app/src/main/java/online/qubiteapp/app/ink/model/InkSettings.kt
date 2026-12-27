@@ -100,6 +100,9 @@ class InkSettings private constructor(context: Context) {
     /** Ширина ленты, единицы листа. */
     var tapeSize by number("tapeSize", 40f)
     var tapeColor by Saved("tapeColor", prefs.getInt("tapeColor", 0xFFE7B96A.toInt())) { k, v -> putInt(k, v) }
+    /** «Моим почерком»: красивый или быстрый и какой высоты строчные буквы, единицы листа. */
+    var scribeNeat by flag("scribe-neat", true)
+    var scribeSize by number("scribe-size", 14f)
     /** Во сколько раз крупнее пишут в лупе. */
     var loupeZoom by number("loupeZoom", 3f)
     /** Симметрия — на время: забытая с прошлого раза только мешала бы. */

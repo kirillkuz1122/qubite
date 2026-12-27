@@ -103,6 +103,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onDeed: (Deed) -> Unit = {}
     /** Перо коснулось (null) или закончило штрих (его рамка). */
     var onPen: (Box?) -> Unit = {}
+    /** Планшет написал текст почерком человека: показать, как появляются буквы. */
+    var onScribed: (Timeline) -> Unit = {}
     /** Идёт повтор или звук урока: пальцем или пером коснулись листа, а не рисуют. */
     var onTouched: ((DocPage, Float, Float) -> Unit)? = null
     /** Лупу сдвинули пальцем. */

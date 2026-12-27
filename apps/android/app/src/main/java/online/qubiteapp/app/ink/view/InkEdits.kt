@@ -7,6 +7,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 import online.qubiteapp.app.ink.engine.PenStabilizer
 import online.qubiteapp.app.ink.engine.Steady
+import online.qubiteapp.app.ink.hand.Glyph
+import online.qubiteapp.app.ink.hand.Note
+import online.qubiteapp.app.ink.hand.Pages
+import online.qubiteapp.app.ink.hand.Scribe
+import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.math.Span
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
@@ -17,6 +22,8 @@ import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Layer
+import online.qubiteapp.app.ink.model.PageStyle
+import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Place
@@ -290,3 +297,48 @@ fun InkView.newScheme() = insert { page, x, y, _, _ ->
         listOf(Scheme.Link("1", "2"), Scheme.Link("2", "3")), settings.textSize, InkStroke.INK_COLOR).copy(place = place(page)))
 }
 fun InkView.rescheme(old: Scheme, new: Scheme) = swap(old, new)
+
+// ------------------------------------------------------------ моим почерком
+
+/**
+ * Написать почерком человека: на этом листе — под тем, что уже есть, дальше — на следующих. Одним шагом отмены, а на экране
+ * буквы появляются по одной ([InkView.onScribed]).
+ */
+fun InkView.writeByHand(notes: List<Note>, glyphs: Map<String, List<Glyph>>, look: Scribe.Look, seed: Int) {
+    finish()
+    val first = pageAt(width / 2f, (height + topInset) / 2f)?.takeIf { it.content != null } ?: doc.pages.firstOrNull { it.content != null } ?: return
+    if (!writable(first)) return
+    val at = doc.pages.indexOf(first); val free = ArrayList<DocPage>()
+    fun place(page: DocPage, top: Float?): Pages.Place {
+        val style = page.content?.style ?: PageStyle.PLAIN; val rule = PagePainter.step(page.info.paper, style)
+        // По линейке — на каждой строке, по клетке — через клетку; крупному почерку нужно больше.
+        var step = when (page.info.paper) { Paper.Lines -> rule; Paper.Blank -> look.height * 2.7f; else -> rule * 2 }
+        while (step < look.height * 1.9f) step += rule
+        if (doc.canvas) { val x = ux(page, width * .12f); val y = uy(page, topInset + (height - topInset) * .2f); return Pages.Place(x, x + minOf(width / scale * .76f, 900f), Math.round(y / rule) * rule.toFloat(), Float.MAX_VALUE, step) }
+        val left = if (style.margin > 0) style.margin + 16f else 46f; val low = page.info.height - 40f
+        val from = maxOf(top ?: 0f, if (page.info.paper == Paper.Lines) rule * 2 else 46f)
+        return Pages.Place(left, page.info.width - 36f, Math.ceil((from + look.height * 1.5f) / rule.toDouble()).toFloat() * rule - rule * .12f, low, step)
+    }
+    val used = first.items.box()?.bottom
+    val heads = Scribe(glyphs, look.copy(height = look.height * 1.25f, color = if (look.color == InkStroke.INK_COLOR) 0xFF1F5FBF.toInt() else look.color), seed + 1)
+    val laid = Pages(Scribe(glyphs, look, seed), heads, look.height).lay(notes) { n ->
+        if (n == 0) free += first else {
+            // Следующий чистый лист, а нет — новый такой же.
+            val next = doc.pages.getOrNull(doc.pages.indexOf(free.last()) + 1)?.takeIf { it.content != null && it.items.isEmpty() && it.info.pdfPage == null }
+            free += next ?: doc.addPage(doc.pages.indexOf(free.last()), settings.paper)
+        }
+        place(free[n], if (n == 0) used?.plus(12f) else null)
+    }
+    // Время — как если бы писали подряд: по нему и появляются буквы.
+    var clock = System.currentTimeMillis(); val show = ArrayList<InkItem>()
+    val changes = laid.mapIndexed { i, strokes ->
+        val page = free[i]; val layer = page.layer
+        val ready = strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock)) }
+        show += ready; page to checkNotNull(page.content).let { it.with(it.items + ready) }
+    }
+    if (show.isEmpty()) return
+    select(null)
+    doc.edit(changes)
+    if (at >= 0 && !doc.canvas && used != null && used > first.info.height * .7f) showPage(at)
+    onScribed(Timeline(show, quiet = 120))
+}

@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -83,7 +85,10 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
     LaunchedEffect(typing) { focus.requestFocus() }
     // Закрыли любым способом — напечатанное остаётся.
     DisposableEffect(typing) { onDispose { finish() } }
-    val (x, y, scale) = view.spot(typing.page, typing.frame)
+    // Клавиатура закрыла место — лист подъезжает.
+    val keys = WindowInsets.ime.getBottom(density); var moved by remember { mutableIntStateOf(0) }
+    LaunchedEffect(keys, typing) { if (keys > 0) { view.keepVisible(typing.page, typing.frame.box, keys + with(density) { 72.dp.roundToPx() }); moved++ } }
+    val (x, y, scale) = remember(moved, typing) { view.spot(typing.page, typing.frame) }
     Box(Modifier.fillMaxSize()) {
         BasicTextField(
             text, { text = it },

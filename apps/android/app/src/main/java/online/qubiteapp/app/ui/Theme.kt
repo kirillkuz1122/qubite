@@ -6,6 +6,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -73,9 +76,11 @@ object QText {
 object ThemeChoice {
     private const val KEY = "dark"
     private fun prefs(context: Context) = context.getSharedPreferences("look", Context.MODE_PRIVATE)
+    /** Тему сменили, пока приложение открыто: панели поверх сайта перекрашиваются сразу. */
+    private var fresh by mutableStateOf<Boolean?>(null)
     /** null — сайт ещё не открывали: как в системе. */
-    fun dark(context: Context): Boolean? = prefs(context).run { if (contains(KEY)) getBoolean(KEY, true) else null }
-    fun save(context: Context, dark: Boolean) = prefs(context).edit().putBoolean(KEY, dark).apply()
+    fun dark(context: Context): Boolean? = fresh ?: prefs(context).run { if (contains(KEY)) getBoolean(KEY, true) else null }
+    fun save(context: Context, dark: Boolean) { fresh = dark; prefs(context).edit().putBoolean(KEY, dark).apply() }
 }
 
 /** Значки системных полос: светлые на тёмном и наоборот. Тему выбирает сайт, система о ней не знает. */

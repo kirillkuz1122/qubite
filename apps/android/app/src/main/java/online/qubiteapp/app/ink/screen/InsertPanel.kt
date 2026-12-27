@@ -65,7 +65,7 @@ private enum class Step { Menu, Graph, Table, Link, Library }
 
 /** «Вставить»: фото, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
 @Composable
-fun InsertPanel(activity: EditorActivity, view: InkView, close: () -> Unit) {
+fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, close: () -> Unit) {
     var step by remember { mutableStateOf(Step.Menu) }
     val title = when (step) { Step.Menu -> "Вставить"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки" }
     Pane(title, { if (step == Step.Menu) close() else step = Step.Menu }) {
@@ -73,6 +73,7 @@ fun InsertPanel(activity: EditorActivity, view: InkView, close: () -> Unit) {
             Step.Menu -> {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })
                 SheetRow(DotIcons.Camera, "Снять камерой", "Доска, страница учебника, опыт", { close(); activity.takePhoto() })
+                SheetRow(DotIcons.Ink, "Моим почерком", "Планшет напишет ваш текст или конспект по теме", { close(); scribe() })
                 SheetRow(DotIcons.Graph, "График по формуле", "Числа в ней можно двигать", { step = Step.Graph })
                 SheetRow(DotIcons.Group, "Схема", "Блоки и стрелки, которые тянутся следом", { close(); view.newScheme() })
                 SheetRow(DotIcons.Table, "Таблица", "Писать в клетках от руки или печатать", { step = Step.Table })
