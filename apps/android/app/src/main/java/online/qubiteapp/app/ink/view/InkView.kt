@@ -789,7 +789,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val x = e.getX(i); val y = e.getY(i)
             ruling = rule?.let { onScreen(it).holds(x, y) } == true
             val onSelection = selectionBox()?.let { grown(it).contains(x, y) } == true
-            swipe = if (swipes != null && !ruling && !onSelection && swipable(x)) Swipe.Maybe else Swipe.No
+            val rim = dp(if (settings.fingerDraws) 24f else 48f)
+            fromEdge = x < rim || x > width - rim
+            // Рисуют пальцем или лист без краёв — панель тянут только от края экрана.
+            swipe = if (swipes != null && !ruling && !onSelection && (fromEdge || !settings.fingerDraws && !doc.canvas)) Swipe.Maybe else Swipe.No
             if (swipe == Swipe.No && !ruling && !doc.closed && (settings.fingerDraws || onSelection)) { begin(e, i, finger = true); if (act != Act.None) return }
             postDelayed(press, PRESS_MS)
             heldFinger = e.getPointerId(i)
@@ -804,10 +807,11 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (e.pointerCount >= 3) { pinch = span; calm() }
     }
 
-    /** У края и там, где листу некуда ехать вбок, палец вбок тянет панель; рисуют пальцем — только у самого края. */
-    private fun swipable(x: Float): Boolean {
-        val edge = dp(if (settings.fingerDraws) 24f else 48f)
-        return x < edge || x > width - edge || !settings.fingerDraws && !doc.canvas && doc.widest * scale + dp(32f) <= room
+    private var fromEdge = false
+    /** Листу ещё есть куда ехать в эту сторону: тогда палец двигает его, а не панель (D-1140). */
+    private fun rides(right: Boolean): Boolean {
+        val half = doc.widest * scale / 2; val pad = dp(16f)
+        return half * 2 + pad * 2 > room && if (right) tx < half + pad - 1 else tx > room - half - pad + 1
     }
     private fun dropSwipe(velocity: Float) { if (swipe == Swipe.Yes) swipes?.end(velocity); swipe = Swipe.No }
 
@@ -830,7 +834,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val dx = e.x - downX; val dy = e.y - downY
             if (hypot(dx, dy) < dp(10f)) return // ещё не ясно, куда ведут
             tapMoved = true; removeCallbacks(press)
-            swipe = if (abs(dy) <= abs(dx) * SLOPE && swipes?.start(dx > 0) == true) Swipe.Yes else Swipe.No
+            swipe = if (abs(dy) <= abs(dx) * SLOPE && (fromEdge || !rides(dx > 0)) && swipes?.start(dx > 0) == true) Swipe.Yes else Swipe.No
             aim(e) // лист поедет отсюда, без рывка
         }
         if (swipe == Swipe.Yes) { swipes?.move(e.x - downX); return }

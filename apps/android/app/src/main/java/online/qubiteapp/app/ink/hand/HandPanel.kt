@@ -39,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.sync.Handwriting
 import online.qubiteapp.app.ink.sync.Think
@@ -69,10 +70,13 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
     val text get() = phrases.map { it.text }.filter { it.isNotEmpty() }.joinToString(" ")
     private fun tell() { reading = phrases.any { it.reading }; out(text) }
 
-    /** Перо коснулось в [at] долях ширины. true — началась новая фраза, место надо очистить. */
-    fun touched(at: Float): Boolean {
-        val time = System.currentTimeMillis()
-        val fresh = now.strokes.isNotEmpty() && time - lastPen > PAUSE_MS && at < .35f
+    /**
+     * Перо коснулось. true — началась новая фраза, место надо очистить: после паузы пишут снова поверх прежнего начала.
+     * Правее или строкой ниже — это всё та же фраза, как бы долго ни думали.
+     */
+    fun touched(x: Float, y: Float): Boolean {
+        val time = System.currentTimeMillis(); val old = now.strokes.box()
+        val fresh = old != null && time - lastPen > PAUSE_MS && x < old.left + old.width * .15f && y > old.top - old.height * .3f && y < old.bottom
         lastPen = time
         if (fresh) { phrases += Phrase(); variants = emptyList() }
         return fresh
@@ -167,7 +171,7 @@ fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, 
         }
         AndroidView(
             { ctx -> HandPad(ctx, { c.ink.toArgb() }, { c.line2.toArgb() }).also { view ->
-                view.onTouch = { at -> if (writing.touched(at)) view.clear() }
+                view.onTouch = { x, y -> if (writing.touched(x, y)) view.clear() }
                 view.onChange = writing::changed
                 pad = view
             } },

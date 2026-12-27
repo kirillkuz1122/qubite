@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,6 +37,27 @@ abstract class TabletTest {
         settings.darkPaper = false; settings.paint(InkStroke.INK_COLOR)
         settings.symmetry = Symmetry.None; settings.snaps = true; settings.snapsToGrid = false; settings.penButton = Deed.Eraser; settings.longPress = Deed.Pick
         settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo
+    }
+
+    /** Что сейчас на экране: по надписи или подписи для чтения вслух. */
+    protected fun node(label: String): AccessibilityNodeInfo? {
+        fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (n == null) return null
+            if (n.isVisibleToUser && (n.text?.toString() == label || n.contentDescription?.toString() == label)) return n
+            for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
+            return null
+        }
+        return find(tools.uiAutomation.rootInActiveWindow)
+    }
+    protected fun see(label: String, limit: Long = 10_000): AccessibilityNodeInfo? {
+        val end = SystemClock.uptimeMillis() + limit
+        while (true) { node(label)?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
+    }
+    /** Нажать кнопку на экране. */
+    protected fun press(label: String) {
+        var n = see(label) ?: throw AssertionError("нет «$label»")
+        while (!n.isClickable) n = n.parent ?: throw AssertionError("«$label» не нажимается")
+        n.performAction(AccessibilityNodeInfo.ACTION_CLICK); tools.waitForIdleSync(); SystemClock.sleep(600)
     }
 
     protected inner class Desk(val scenario: ActivityScenario<EditorActivity>) {

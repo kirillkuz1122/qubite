@@ -124,9 +124,9 @@ val LocalGrip = compositionLocalOf<Modifier> { Modifier }
 
 /** Что под окном: темнеет вместе с его ходом, нажатие закрывает. */
 @Composable
-private fun Veil(glide: Glide, close: () -> Unit) {
+private fun Veil(glide: Glide, modifier: Modifier = Modifier, close: () -> Unit) {
     val leave by rememberUpdatedState(close)
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = glide.at.coerceIn(0f, 1f) }.background(LocalColors.current.veil).pointerInput(Unit) { detectTapGestures { leave() } })
+    Box(modifier.fillMaxSize().graphicsLayer { alpha = glide.at.coerceIn(0f, 1f) }.background(LocalColors.current.veil).pointerInput(Unit) { detectTapGestures { leave() } })
 }
 
 @Composable
@@ -171,7 +171,7 @@ private fun Window(onClose: () -> Unit, wide: Boolean, modifier: Modifier, big: 
     val glide = rememberGlide(); val c = LocalColors.current
     BackHandler(LocalPresence.current.open) { onClose() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        Veil(glide, onClose)
+        Veil(glide, close = onClose)
         val high = maxHeight
         // Большому окну по краям нужен воздух: видно, что под ним.
         val box = if (big) Modifier.fillMaxSize().safeDrawingPadding().padding(if (wide) 24.dp else 8.dp) else Modifier.fillMaxSize().imePadding().then(if (wide) Modifier.safeDrawingPadding().padding(24.dp) else Modifier)
@@ -212,7 +212,7 @@ fun BoxScope.SidePanel(onClose: () -> Unit, wide: Boolean, from: From = From.Rig
 fun BoxScope.Drawer(glide: Glide, from: From, veiled: Boolean, content: @Composable ColumnScope.() -> Unit) {
     if (!glide.seen) return
     BackHandler(glide.goal == 1f) { glide.to(0f) }
-    if (veiled) Veil(glide) { glide.to(0f) }
+    if (veiled) Veil(glide, Modifier.swipedAway(glide, from) {}) { glide.to(0f) }
     Side(glide, from, SIDE, {}, content)
 }
 

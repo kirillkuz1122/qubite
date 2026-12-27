@@ -86,7 +86,13 @@ class SideMenus(scope: CoroutineScope, width: Float, first: SideTab, /** Ско�
 
     override fun start(right: Boolean): Boolean {
         // Тот же палец сначала задвигает открытое.
-        val next = when { right && this.right.goal == 1f -> this.right; !right && left.goal == 1f -> left; right -> left; free -> this.right; else -> return false }
+        val next = when {
+            right && this.right.goal == 1f -> this.right
+            !right && left.goal == 1f -> left
+            right && left.goal == 0f -> left
+            !right && free && this.right.goal == 0f -> this.right
+            else -> return false
+        }
         if (next.goal == 0f) onShow()
         moving = next; next.grab()
         return true
