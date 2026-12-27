@@ -31,6 +31,7 @@ import online.qubiteapp.app.ink.model.Layer
 import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.toLayer
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel

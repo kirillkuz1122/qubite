@@ -14,13 +14,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
+import online.qubiteapp.app.ink.model.Framed
+import online.qubiteapp.app.ink.model.Gone
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkMerge
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Layer
 import online.qubiteapp.app.ink.model.PageInfo
+import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.box
 
@@ -55,6 +59,15 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
     val canvas = book.canvas
     /** Файл тетради: картинка, шаблон, звук. */
     fun file(name: String) = store.file(id, name)
+    /** Куда класть новые файлы; потом — [attached]. */
+    val files get() = store.files(id)
+    /** Файл появился: он уйдёт на сервер вместе с листами. */
+    fun attached(name: String) { store.update(id) { it.copy(newFiles = it.newFiles - name + name) }; onSaved() }
+    /** Предметы пришли из другой тетради: их картинки нужны и здесь. */
+    fun borrow(items: List<InkItem>, from: String) {
+        if (from == id || from.isEmpty()) return
+        for (name in items.filterIsInstance<Framed>().flatMap { it.files }) if (store.lend(from, id, name)) attached(name)
+    }
     var pages: List<DocPage> = book.pages.map(::DocPage)
         private set
     private val undone = ArrayDeque<Step>()
@@ -66,8 +79,11 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
     /** Растёт при каждой правке содержимого: панель слоёв перечитывает его. */
     var version by mutableIntStateOf(0); private set
     var saving by mutableStateOf(false); private set
-    /** Лист поменялся: перерисовать эти места (в единицах листа); null — весь. */
-    var onChange: (DocPage?, List<Box>?) -> Unit = { _, _ -> }
+    /** Кому сказать, что лист поменялся: какие места перерисовать (в единицах листа); null — весь. */
+    private val watchers = ArrayList<(DocPage?, List<Box>?) -> Unit>()
+    fun watch(who: (DocPage?, List<Box>?) -> Unit) { watchers += who }
+    fun unwatch(who: (DocPage?, List<Box>?) -> Unit) { watchers -= who }
+    private fun onChange(page: DocPage?, places: List<Box>?) = watchers.toList().forEach { it(page, places) }
     private val writing = Mutex()
     private val dirty = LinkedHashSet<String>()
     private var saveJob: Job? = null
@@ -154,29 +170,83 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         onSaved()
     }
 
-    fun addPage(after: Int = pages.lastIndex, paper: Paper): DocPage {
-        val before = pages.getOrNull(after); val next = pages.getOrNull(after + 1)
-        val position = when { before == null -> 1.0; next == null -> before.info.position + 1; else -> (before.info.position + next.info.position) / 2 }
-        val page = DocPage(PageInfo.blank(position, paper, before?.info?.width ?: PageInfo.WIDTH, before?.info?.height ?: PageInfo.HEIGHT))
-        page.content = Content()
-        pages = pages.toMutableList().apply { add(after + 1, page) }
-        store.update(id) { it.copy(pages = (it.pages + page.info).sortedBy { p -> p.position }) }
-        pagesChanged(); onSaved()
+    /** Место между листами [after] и следующим. */
+    private fun between(after: Int): Double {
+        val before = pages.getOrNull(after)?.info?.position; val next = pages.getOrNull(after + 1)?.info?.position
+        return when { before == null -> if (next == null) 1.0 else next - 1; next == null -> before + 1; else -> (before + next) / 2 }
+    }
+
+    /** Новый лист — такой же, как соседний: размер, разлиновка, цвет. [paper] — если соседа нет или это страница PDF. */
+    fun addPage(after: Int = pages.lastIndex, paper: Paper = Paper.Grid, content: Content? = null): DocPage {
+        val near = pages.getOrNull(after)?.takeIf { it.info.pdfPage == null }
+        val size = pages.getOrNull(after)?.info
+        val page = DocPage(PageInfo.blank(between(after), near?.info?.paper ?: paper, size?.width ?: PageInfo.WIDTH, size?.height ?: PageInfo.HEIGHT))
+        page.content = content ?: Content(style = near?.content?.style?.takeIf { Copybook.sheet(it.template) < 0 } ?: PageStyle.PLAIN)
+        insert(after + 1, page)
+        // Чистый обычный лист записывать незачем: пустой файл — то же самое.
+        page.content?.let { if (it.items.isNotEmpty() || it.style != PageStyle.PLAIN) put(page, it, it) }
         return page
     }
 
-    fun removePage(page: DocPage) {
-        if (pages.size < 2) return
-        pages = pages - page
-        dirty -= page.info.id
-        store.update(id) { it.copy(pages = it.pages.filterNot { p -> p.id == page.info.id }, gone = it.gone + page.info.id) }
+    private fun insert(at: Int, page: DocPage) {
+        pages = pages.toMutableList().apply { add(at, page) }
+        store.update(id) { it.copy(pages = (it.pages + page.info).sortedBy { p -> p.position }) }
         pagesChanged(); onSaved()
     }
 
-    fun setPaper(page: DocPage, paper: Paper) {
-        page.info = page.info.copy(paper = paper)
-        store.update(id) { it.copy(pages = it.pages.map { p -> if (p.id == page.info.id) p.copy(paper = paper, edits = p.edits + 1) else p }) }
-        onChange(page, null); onSaved()
+    fun copyPage(page: DocPage) {
+        val at = pages.indexOf(page); val content = page.content ?: return
+        if (at < 0) return
+        val copy = DocPage(page.info.copy(id = UUID.randomUUID().toString(), position = between(at), revision = 0, edits = 1, sent = 0, read = 0))
+        copy.content = content.with(content.items.map { it.at(it.place) }); copy.picture = page.picture
+        insert(at + 1, copy)
+        copy.content?.let { put(copy, it, it) }
+    }
+
+    /** Лист — в корзину: вернуть можно 30 дней. */
+    fun removePage(page: DocPage) {
+        if (pages.size < 2) return
+        scope.launch(Dispatchers.Main.immediate) {
+            save() // последние штрихи тоже должны вернуться
+            if (page !in pages) return@launch
+            pages = pages - page
+            store.update(id) { book ->
+                val info = book.pages.firstOrNull { it.id == page.info.id } ?: page.info
+                book.copy(pages = book.pages.filterNot { it.id == info.id }, gone = book.gone + info.id, trash = book.trash + Gone(info, System.currentTimeMillis()))
+            }
+            pagesChanged(); onSaved()
+        }
+    }
+
+    fun restorePage(gone: Gone) {
+        val page = DocPage(gone.page.copy(edits = gone.page.edits + 1))
+        store.update(id) { it.copy(pages = (it.pages + page.info).sortedBy { p -> p.position }, gone = it.gone - page.info.id, trash = it.trash.filterNot { one -> one.page.id == page.info.id }) }
+        pages = (pages + page).sortedBy { it.info.position }
+        pagesChanged(); onSaved()
+        scope.launch(Dispatchers.Main.immediate) { read(page) }
+    }
+
+    /** Поставить лист на место [to] в нынешнем порядке. */
+    fun movePage(page: String, to: Int) {
+        val from = pages.indexOfFirst { it.info.id == page }
+        if (from < 0 || to !in pages.indices || from == to) return
+        val one = pages[from]
+        pages = pages - one
+        val position = between(to - 1)
+        pages = pages.toMutableList().apply { add(to, one) }
+        // Между соседями больше не помещается дробь: пронумеровать заново.
+        val tight = listOfNotNull(pages.getOrNull(to - 1), pages.getOrNull(to + 1)).any { kotlin.math.abs(it.info.position - position) < 1e-7 }
+        if (tight) pages.forEachIndexed { i, p -> shape(p) { it.copy(position = i + 1.0) } } else shape(one) { it.copy(position = position) }
+        pagesChanged(); onSaved()
+    }
+
+    /** Размер и разлиновка листа. */
+    fun reshape(page: DocPage, change: (PageInfo) -> PageInfo) {
+        shape(page, change)
+        pagesChanged(); onSaved()
+    }
+    private fun shape(page: DocPage, change: (PageInfo) -> PageInfo) {
+        store.update(id) { book -> book.copy(pages = book.pages.map { p -> if (p.id == page.info.id) change(p).copy(edits = p.edits + 1).also { page.info = it } else p }.sortedBy { it.position }) }
     }
 
     private fun pagesChanged() { layout(); pagesVersion++; onChange(null, null) }
@@ -189,8 +259,10 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
             pagesChanged(); return
         }
         val local = page.content ?: return
+        val moved = page.info.position != info.position || page.info.width != info.width || page.info.height != info.height
         page.info = info
         page.content = if (info.id in dirty) InkMerge.merge(before, local, content) else content
+        if (moved) { pages = pages.sortedBy { it.info.position }; pagesChanged() }
         // Старые шаги отмены вернули бы лист без чужих штрихов.
         done.removeAll { step -> step.edits.any { it.page == info.id } }; undone.removeAll { step -> step.edits.any { it.page == info.id } }
         canUndo = done.isNotEmpty(); canRedo = undone.isNotEmpty()

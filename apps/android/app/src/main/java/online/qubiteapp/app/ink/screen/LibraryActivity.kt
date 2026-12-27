@@ -14,7 +14,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -33,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -153,6 +159,8 @@ class LibraryActivity : ComponentActivity() {
         var found by remember { mutableStateOf<Set<String>>(emptySet()) }
         var adding by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Notebook?>(null) }
+        var folder by remember { mutableStateOf("") }
+        var bin by remember { mutableStateOf(false) }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::importPdf) }
 
         // Названия ищем здесь, рукописный текст — на сервере.
@@ -167,7 +175,13 @@ class LibraryActivity : ComponentActivity() {
             }
         }
         val q = query.trim().lowercase()
-        val shown = books.values.filter { !it.deleted && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }.sortedByDescending { it.updated }
+        val alive = books.values.filter { !it.deleted }
+        val binned = alive.count { it.trashed > 0 }
+        val folders = alive.filter { it.shown && it.folder.isNotEmpty() }.map { it.folder }.distinct().sorted()
+        if (bin && binned == 0) bin = false
+        if (folder.isNotEmpty() && folder !in folders) folder = ""
+        val shown = alive.filter { (it.trashed > 0) == bin && (bin || folder.isEmpty() || it.folder == folder) && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }
+            .sortedByDescending { if (bin) it.trashed else it.updated }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
             val wide = maxWidth >= 700.dp
@@ -193,6 +207,11 @@ class LibraryActivity : ComponentActivity() {
                     QButton("Новый рисунок", { adding = true }, kind = ButtonKind.Fill)
                 }
                 problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 12.dp)) }
+                if (folders.isNotEmpty() || binned > 0) Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Все", !bin && folder.isEmpty()) { bin = false; folder = "" }
+                    for (one in folders) Chip(one, !bin && folder == one) { bin = false; folder = one }
+                    if (binned > 0) Chip("Корзина: $binned", bin) { bin = true }
+                }
                 if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         DotIcon(DotIcons.Ink, c.orange, 56.dp)
@@ -203,7 +222,7 @@ class LibraryActivity : ComponentActivity() {
                     GridCells.Adaptive(if (wide) 190.dp else 148.dp), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 24.dp, bottom = 40.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) { items(shown, key = { it.id }) { Cover(it, { EditorActivity.open(this@LibraryActivity, it.id) }, { chosen = it }) } }
+                ) { items(shown, key = { it.id }) { Cover(it, { if (it.trashed > 0) chosen = it else EditorActivity.open(this@LibraryActivity, it.id) }, { chosen = it }) } }
             }
 
             if (adding) Sheet("Новый рисунок", { adding = false }, wide) {
@@ -216,20 +235,44 @@ class LibraryActivity : ComponentActivity() {
             }
             chosen?.let { book ->
                 var name by remember(book.id) { mutableStateOf(book.title) }
+                var place by remember(book.id) { mutableStateOf(book.folder) }
                 var sure by remember(book.id) { mutableStateOf(false) }
-                fun rename() { Shelf.rename(this@LibraryActivity, book.id, name); chosen = null }
-                Sheet("Рисунок", { chosen = null }, wide) {
-                    QField(name, { name = it }, "Название", Modifier.fillMaxWidth(), onAction = ::rename)
+                fun save() {
+                    Shelf.rename(this@LibraryActivity, book.id, name)
+                    if (place.trim() != book.folder) Shelf.move(this@LibraryActivity, book.id, place)
+                    chosen = null
+                }
+                if (book.trashed > 0) Sheet("В корзине", { chosen = null }, wide) {
+                    QText("«${book.title}» ждёт здесь 30 дней, потом удалится сам.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QButton("Вернуть", { Shelf.restore(this@LibraryActivity, book.id); chosen = null }, kind = ButtonKind.Fill)
+                        QButton(if (sure) "Точно насовсем?" else "Удалить насовсем", { if (!sure) sure = true else { Shelf.delete(this@LibraryActivity, book.id); chosen = null } })
+                    }
+                } else Sheet("Рисунок", { chosen = null }, wide) {
+                    QField(name, { name = it }, "Название", Modifier.fillMaxWidth(), onAction = ::save)
+                    Spacer(Modifier.height(8.dp))
+                    QField(place, { place = it }, "Папка: без папки", Modifier.fillMaxWidth(), onAction = ::save)
+                    if (folders.isNotEmpty()) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (one in folders) Chip(one, place == one) { place = if (place == one) "" else one }
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QButton("Сохранить", ::rename, kind = ButtonKind.Fill)
-                        QButton(if (sure) "Точно удалить?" else "Удалить", {
-                            if (!sure) sure = true else { Shelf.delete(this@LibraryActivity, book.id); chosen = null }
-                        })
+                        QButton("Сохранить", ::save, kind = ButtonKind.Fill)
+                        QButton("В корзину", { Shelf.delete(this@LibraryActivity, book.id); chosen = null })
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun Chip(text: String, on: Boolean, pick: () -> Unit) {
+        val c = LocalColors.current; val shape = RoundedCornerShape(10.dp)
+        Box(
+            Modifier.heightIn(min = 40.dp).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
+                .clickable(role = Role.Tab, onClick = pick).semantics { selected = on }.padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
     }
 
     @OptIn(ExperimentalFoundationApi::class)
@@ -241,7 +284,7 @@ class LibraryActivity : ComponentActivity() {
         val picture by produceState<ImageBitmap?>(null, book.id, covers) {
             value = withContext(Dispatchers.IO) { store.cover(book.id).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
         }
-        Column(Modifier.clip(shape).combinedClickable(onLongClick = more, onLongClickLabel = "Название и удаление", onClick = open).semantics { contentDescription = book.title }) {
+        Column(Modifier.clip(shape).combinedClickable(onLongClick = more, onLongClickLabel = "Название, папка и корзина", onClick = open).semantics { contentDescription = book.title }) {
             Box(Modifier.fillMaxWidth().aspectRatio(.78f).clip(shape).background(Color(0xFFFFFCF6)).border(1.dp, c.line, shape), contentAlignment = Alignment.Center) {
                 val image = picture
                 if (image != null) Image(image, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = if (book.canvas) ContentScale.Fit else ContentScale.Crop)
@@ -250,9 +293,9 @@ class LibraryActivity : ComponentActivity() {
             Row(Modifier.padding(top = 8.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     QText(book.title, QText.ui, c.ink, maxLines = 1)
-                    QText(whenChanged(book) + if (book.canvas) " · черновик" else " · ${book.pages.size} л.", QText.micro, c.dim, maxLines = 1)
+                    QText(whenChanged(book) + (if (book.canvas) " · черновик" else " · ${book.pages.size} л.") + if (book.folder.isEmpty()) "" else " · ${book.folder}", QText.micro, c.dim, maxLines = 1)
                 }
-                IconButton(DotIcons.More, "Название и удаление", more)
+                IconButton(DotIcons.More, "Название, папка и корзина", more)
             }
         }
     }

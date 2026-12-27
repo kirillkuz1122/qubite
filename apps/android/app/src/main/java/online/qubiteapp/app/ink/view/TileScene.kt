@@ -23,8 +23,11 @@ class Placed(val shot: PageShot, val left: Float, val top: Float) {
     val box get() = Box(left, top, left + shot.info.width, top + shot.info.height)
 }
 
-/** Всё, что надо показать, в один момент времени. [version] растёт с каждой правкой, [skip] — предметы, которые сейчас в руке. */
-class Scenery(val version: Long, val pages: List<Placed>, val desk: Int, val edges: Boolean, val skip: Set<UUID>)
+/**
+ * Всё, что надо показать, в один момент времени. [version] растёт с каждой правкой, [skip] — предметы, которые сейчас в руке или
+ * ещё не написаны (повтор), [ghost] — показать бледно: при прослушивании урока это написанное позже.
+ */
+class Scenery(val version: Long, val pages: List<Placed>, val desk: Int, val edges: Boolean, val skip: Set<UUID>, val ghost: Set<UUID> = emptySet())
 
 /** Куда смотрим: пиксель = единица × [scale] + сдвиг. [calm] — масштаб больше не меняется, можно рисовать начисто. */
 class Look(val scale: Float, val tx: Float, val ty: Float, val width: Int, val height: Int, val calm: Boolean)
@@ -246,13 +249,16 @@ class TileScene(private val files: (String) -> File?, private val ready: () -> U
         for (page in job.scenery.pages) {
             val area = Box(left - page.left, top - page.top, left - page.left + side, top - page.top + side)
             if (job.scenery.edges && !Box(0f, 0f, page.shot.info.width, page.shot.info.height).touches(area)) continue
-            painter.page(canvas, page.shot, scale, (page.left - left) * scale, (page.top - top) * scale, area, job.scenery.edges, job.scenery.skip)
+            painter.page(canvas, page.shot, scale, (page.left - left) * scale, (page.top - top) * scale, area, job.scenery.edges, job.scenery.skip, job.scenery.ghost)
         }
         // В видеопамять — тоже здесь, а не в кадре. Не вышло — кадр загрузит сам.
         val ready = picture.copy(Bitmap.Config.HARDWARE, false) ?: return picture
         picture.recycle()
         return ready
     }
+
+    /** Всё, что видно, нарисовано начисто. */
+    val still: Boolean get() = synchronized(lock) { running == 0 && next(take = false) == null }
 
     fun close() = synchronized(lock) {
         closed = true

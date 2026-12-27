@@ -1,5 +1,6 @@
 package online.qubiteapp.app.ink.view
 
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.SpannableStringBuilder
@@ -19,15 +20,28 @@ import online.qubiteapp.app.ink.model.TextBox
 object RichText {
     /** Раскладываем крупнее, чем рисуем: на мелком кегле буквы вставали бы по целым точкам. */
     const val SCALE = 4f
-    private val layouts = LruCache<UUID, StaticLayout>(400)
+    /** Кусок текста предмета: у таблицы их столько, сколько клеток. */
+    private data class Key(val item: UUID, val part: Int)
+    private val layouts = LruCache<Key, StaticLayout>(800)
 
-    fun layout(item: TextBox): StaticLayout = layouts[item.id] ?: build(item.text, item.size, item.frame.width, item.center).also { layouts.put(item.id, it) }
+    fun layout(item: TextBox): StaticLayout = part(item.id, 0) { build(item.text, item.size, item.frame.width, item.center) }
+    /** Раскладка куска [n] предмета [id]; предметы не меняются, поэтому считать её второй раз не нужно. */
+    fun part(id: UUID, n: Int, make: () -> StaticLayout): StaticLayout = Key(id, n).let { key -> layouts[key] ?: make().also { layouts.put(key, it) } }
 
     fun build(text: String, size: Float, width: Float, center: Boolean): StaticLayout {
         val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG or TextPaint.SUBPIXEL_TEXT_FLAG or TextPaint.LINEAR_TEXT_FLAG).apply { textSize = size * SCALE; typeface = Typeface.SANS_SERIF }
         val rich = parse(text, size * SCALE)
         return StaticLayout.Builder.obtain(rich, 0, rich.length, paint, ceil(width * SCALE).toInt().coerceAtLeast(1))
             .setAlignment(if (center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.18f).setIncludePad(false).build()
+    }
+
+    /** Готовую раскладку — левым верхним углом в точке; холст в единицах листа. */
+    fun draw(canvas: Canvas, layout: StaticLayout, x: Float, y: Float, color: Int) {
+        val saved = canvas.save()
+        canvas.translate(x, y); canvas.scale(1 / SCALE, 1 / SCALE)
+        // Одну раскладку рисуют несколько потоков, а кисть у неё общая: по очереди.
+        synchronized(layout) { layout.paint.color = color; layout.draw(canvas) }
+        canvas.restoreToCount(saved)
     }
 
     /** Высота текста в единицах листа при такой ширине. */

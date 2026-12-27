@@ -7,6 +7,10 @@
     <!-- Голос в Command и Английском: спрашивается при первом нажатии на микрофон. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Запись урока: идёт и с погашенным экраном, поэтому с уведомлением. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Маршрут до места дела: спрашивается, когда сайт просит геолокацию. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -61,6 +65,12 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:exported="false"
             android:windowSoftInputMode="adjustNothing" />
+
+        <service
+            android:name=".ink.lesson.LessonService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

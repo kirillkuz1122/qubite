@@ -28,10 +28,14 @@ object InkCodec {
     private const val MAX_POINTS = 10_000_000
     private const val MAX_BYTES = 64 * 1024 * 1024
 
+    // Виды от 3 — предметы в рамке, их номера у [Framed].
     private const val STROKE = 1
     private const val AREA = 2
     private const val TEXT = 3
     private const val PICTURE = 4
+
+    /** Дальше — виды из более новых версий: внутри может быть что угодно. */
+    private const val LAST_FRAMED = Framed.SCHEME
 
     // Флаги предмета и штриха.
     private const val LOCKED = 1
@@ -57,7 +61,7 @@ object InkCodec {
                 val type = when (item) {
                     is InkStroke -> { one.place(item); one.stroke(item); STROKE }
                     is Area -> { one.place(item); one.area(item); AREA }
-                    is Framed -> { one.place(item); one.write(item.toJson().put("frame", item.frame.toJson()).toString().toByteArray()); when (item) { is TextBox -> TEXT; is Picture -> PICTURE } }
+                    is Framed -> { one.place(item); one.write(item.toJson().put("frame", item.frame.toJson()).toString().toByteArray()); item.kind }
                     is Foreign -> { one.write(item.bytes); item.type }
                 }
                 out.writeByte(type); out.varint(box.size()); box.writeTo(out)
@@ -87,8 +91,7 @@ object InkCodec {
                 when (type) {
                     STROKE -> one.stroke(id, place, limit)
                     AREA -> one.area(id, place, limit)
-                    TEXT, PICTURE -> framed(type, one.readBytes(), id, place)
-                    else -> Foreign(type, body, id, place)
+                    else -> framed(type, one.readBytes(), id, place) ?: Foreign(type, body, id, place)
                 }
             }
             return Content(items, layers.ifEmpty { Layer.START }, style)
@@ -178,10 +181,8 @@ object InkCodec {
         return Area(color, opacity, rings, id, place)
     }
 
-    private fun framed(type: Int, bytes: ByteArray, id: UUID, place: Place): Framed = try {
-        val o = json(bytes); val frame = Frame.of(o.getJSONArray("frame"))
-        when (type) { TEXT -> TextBox.of(o, frame, place, id); else -> Picture.of(o, frame, place, id) }
-    } catch (error: JSONException) { throw IOException("предмет повреждён", error) }
+    private fun framed(type: Int, bytes: ByteArray, id: UUID, place: Place): Framed? =
+        if (type !in Framed.TEXT..LAST_FRAMED) null else try { Framed.of(type, json(bytes), place, id) } catch (error: JSONException) { throw IOException("предмет повреждён", error) }
 
     private fun json(bytes: ByteArray) = try { JSONObject(String(bytes)) } catch (error: JSONException) { throw IOException("страница повреждена", error) }
 

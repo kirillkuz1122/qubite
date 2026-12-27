@@ -172,6 +172,22 @@ describe('Menu', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('внизу экрана открывается вверх: там строка Command', () => {
+    render(<Menu label="Ещё" items={[{ label: 'Первый', onPick: vi.fn() }]} />);
+    const button = screen.getByRole('button', { name: 'Ещё' });
+    const at = (top: number) =>
+      vi
+        .spyOn(button.parentElement!, 'getBoundingClientRect')
+        .mockReturnValue({ top, bottom: top + 44 } as DOMRect);
+    at(80);
+    fireEvent.click(button);
+    expect(screen.getByRole('menu').parentElement?.className).not.toContain('q-pop-up');
+    fireEvent.click(button);
+    at(innerHeight - 100);
+    fireEvent.click(button);
+    expect(screen.getByRole('menu').parentElement?.className).toContain('q-pop-up');
+  });
+
   it('Escape закрывает, стрелки ходят по доступным пунктам по кругу', () => {
     render(
       <Menu

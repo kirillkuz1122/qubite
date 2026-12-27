@@ -26,6 +26,7 @@ object Shelf {
             store.notebooks.value.values.filter { !it.deleted }.map { book ->
                 val cover = store.cover(book.id)
                 JSONObject().put("id", book.id).put("title", book.title).put("kind", if (book.canvas) "canvas" else "pages").put("pages", book.pages.size)
+                    .put("folder", book.folder).put("trashed_at", if (book.trashed > 0) Instant.ofEpochMilli(book.trashed).toString() else JSONObject.NULL)
                     .put("updated_at", Instant.ofEpochMilli(book.updated).toString())
                     .put("cover", if (cover.exists()) "/__ink/cover/${book.id}?v=${cover.lastModified()}" else JSONObject.NULL)
             },
@@ -38,15 +39,29 @@ object Shelf {
         EditorActivity.open(context, InkStore.of(context).create(if (canvas) "Черновик, $day" else "Тетрадь, $day", canvas, paper).id)
     }
 
+    private fun clean(text: String) = text.trim().replace(Regex("\\s+"), " ").take(200)
+
     fun rename(context: Context, id: String, name: String) {
-        val title = name.trim().replace(Regex("\\s+"), " ").take(200)
+        val title = clean(name)
         if (title.isEmpty() || title == InkStore.of(context)[id]?.title) return
-        InkStore.of(context).update(id) { it.copy(title = title, titleWaiting = true) }
+        InkStore.of(context).update(id, touch = false) { it.copy(title = title, placeWaiting = true) }
         send(context)
     }
 
+    /** Переложить в папку; пусто — достать из папки. */
+    fun move(context: Context, id: String, folder: String) {
+        InkStore.of(context).update(id, touch = false) { it.copy(folder = clean(folder), placeWaiting = true) }
+        send(context)
+    }
+
+    /** В корзину, а из корзины — насовсем. */
     fun delete(context: Context, id: String) {
-        InkStore.of(context).update(id) { it.copy(deleted = true) }
+        InkStore.of(context).update(id, touch = false) { if (it.trashed > 0) it.copy(deleted = true) else it.copy(trashed = System.currentTimeMillis(), placeWaiting = true) }
+        send(context)
+    }
+
+    fun restore(context: Context, id: String) {
+        InkStore.of(context).update(id, touch = false) { it.copy(trashed = 0, placeWaiting = true) }
         send(context)
     }
 

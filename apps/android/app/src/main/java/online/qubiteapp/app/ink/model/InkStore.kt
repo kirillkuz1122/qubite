@@ -35,11 +35,26 @@ class InkStore private constructor(private val root: File) {
 
     init {
         root.mkdirs()
-        books.value = root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { dir ->
+        books.value = root.listFiles().orEmpty().filter { it.isDirectory && it.name != BASES }.mapNotNull { dir ->
             try { Notebook.fromJson(JSONObject(File(dir, META).readText())) }
             catch (error: Exception) { Log.w(TAG, "тетрадь ${dir.name} не читается", error); null }
         }.associateBy { it.id }
+        sweep(System.currentTimeMillis())
     }
+
+    /** Корзина ждёт 30 дней; на сервере она чистится сама. */
+    private fun sweep(now: Long) {
+        for (book in books.value.values.toList()) {
+            if (book.trashed > 0 && now - book.trashed > Notebook.KEEP_MS && !book.waiting) { forget(book.id); continue }
+            val old = book.trash.filter { now - it.time > Notebook.KEEP_MS }
+            if (old.isEmpty()) continue
+            for (one in old) { pageFile(book.id, one.page.id).delete(); File(dir(book.id), "${one.page.id}.ids").delete() }
+            update(book.id, touch = false) { it.copy(trash = it.trash - old.toSet()) }
+        }
+    }
+
+    /** Свои основы листов: картинки из файлов, общие для всех тетрадей. */
+    val bases = File(root, BASES)
 
     operator fun get(id: String): Notebook? = books.value[id]
 
@@ -112,6 +127,13 @@ class InkStore private constructor(private val root: File) {
     /** Картинка, звук или шаблон тетради. Имена даём сами: `<uuid>.<тип>`. */
     fun file(notebook: String, name: String): File? = if (FILE.matches(name)) File(files(notebook), name) else null
     fun files(notebook: String) = File(dir(notebook), "files")
+    /** Скопировать файл из тетради в тетрадь; false — он там уже есть или его нет и здесь. */
+    fun lend(from: String, to: String, name: String): Boolean {
+        val source = file(from, name)?.takeIf { it.exists() } ?: return false; val target = file(to, name) ?: return false
+        if (target.exists()) return false
+        files(to).mkdirs(); source.copyTo(target)
+        return true
+    }
 
     private fun ids(content: Content) = content.items.joinToString("\n") { it.id.toString() }.toByteArray()
 
@@ -145,6 +167,7 @@ class InkStore private constructor(private val root: File) {
     companion object {
         private const val TAG = "QubiteInk"
         private const val META = "meta.json"
+        private const val BASES = "bases"
         private val FILE = Regex("[0-9a-f-]{36}\\.[a-z0-9]{1,5}")
         /** До первого входа рисунки лежат здесь, потом достаются вошедшему. */
         private const val NOBODY = "local"

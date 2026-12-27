@@ -29,43 +29,58 @@ data class PageInfo(
     }
 }
 
+/** Лист в корзине: когда его убрали. */
+data class Gone(val page: PageInfo, val time: Long)
+
 data class Notebook(
     val id: String, val title: String, val canvas: Boolean, val updated: Long, val pages: List<PageInfo>,
     /** Листы, удалённые здесь, но ещё не на сервере. */
     val gone: List<String> = emptyList(),
     /** Тетрадь уже есть на сервере. */
     val created: Boolean = false,
-    val titleWaiting: Boolean = false,
+    /** Название, папка или корзина поменялись здесь, а сервер ещё не знает. */
+    val placeWaiting: Boolean = false,
+    /** Удалить насовсем. */
     val deleted: Boolean = false,
     val pdf: Boolean = false,
     val pdfSent: Boolean = false,
     /** Файлы тетради, которые ещё не на сервере. */
     val newFiles: List<String> = emptyList(),
+    val folder: String = "",
+    /** Когда тетрадь убрали в корзину; 0 — она не там. */
+    val trashed: Long = 0,
+    /** Корзина листов. */
+    val trash: List<Gone> = emptyList(),
 ) {
-    val waiting get() = !created || titleWaiting || deleted || gone.isNotEmpty() || (pdf && !pdfSent) || newFiles.isNotEmpty() || pages.any { it.waiting }
+    val waiting get() = !created || placeWaiting || deleted || gone.isNotEmpty() || (pdf && !pdfSent) || newFiles.isNotEmpty() || pages.any { it.waiting }
+    /** Лежит на полке, а не в корзине. */
+    val shown get() = !deleted && trashed == 0L
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("canvas", canvas).put("updated", updated)
-        .put("gone", JSONArray(gone)).put("created", created).put("titleWaiting", titleWaiting).put("deleted", deleted)
-        .put("pdf", pdf).put("pdfSent", pdfSent).put("newFiles", JSONArray(newFiles))
-        .put("pages", JSONArray(pages.map {
-            JSONObject().put("id", it.id).put("position", it.position).put("width", it.width.toDouble()).put("height", it.height.toDouble())
-                .put("paper", it.paper.key).put("pdfPage", it.pdfPage ?: JSONObject.NULL).put("revision", it.revision)
-                .put("edits", it.edits).put("sent", it.sent).put("read", it.read)
-        }))
+        .put("gone", JSONArray(gone)).put("created", created).put("placeWaiting", placeWaiting).put("deleted", deleted)
+        .put("pdf", pdf).put("pdfSent", pdfSent).put("newFiles", JSONArray(newFiles)).put("folder", folder).put("trashed", trashed)
+        .put("trash", JSONArray(trash.map { json(it.page).put("time", it.time) })).put("pages", JSONArray(pages.map(::json)))
 
     companion object {
+        /** Сколько корзина ждёт, мс: столько же, сколько на сервере. */
+        const val KEEP_MS = 30L * 24 * 60 * 60 * 1000
+
+        private fun json(page: PageInfo) = JSONObject().put("id", page.id).put("position", page.position).put("width", page.width.toDouble()).put("height", page.height.toDouble())
+            .put("paper", page.paper.key).put("pdfPage", page.pdfPage ?: JSONObject.NULL).put("revision", page.revision)
+            .put("edits", page.edits).put("sent", page.sent).put("read", page.read)
+        private fun page(o: JSONObject) = PageInfo(o.getString("id"), o.getDouble("position"), o.getDouble("width").toFloat(), o.getDouble("height").toFloat(),
+            Paper.of(o.getString("paper")), if (o.isNull("pdfPage")) null else o.getInt("pdfPage"), o.getLong("revision"), o.getLong("edits"), o.getLong("sent"), o.optLong("read"))
+
         fun fromJson(o: JSONObject): Notebook = Notebook(
-            o.getString("id"), o.getString("title"), o.getBoolean("canvas"), o.getLong("updated"),
-            o.getJSONArray("pages").objects().map {
-                PageInfo(it.getString("id"), it.getDouble("position"), it.getDouble("width").toFloat(), it.getDouble("height").toFloat(),
-                    Paper.of(it.getString("paper")), if (it.isNull("pdfPage")) null else it.getInt("pdfPage"),
-                    it.getLong("revision"), it.getLong("edits"), it.getLong("sent"), it.optLong("read"))
-            },
-            o.getJSONArray("gone").let { a -> List(a.length()) { a.getString(it) } },
-            o.getBoolean("created"), o.getBoolean("titleWaiting"), o.getBoolean("deleted"), o.getBoolean("pdf"), o.getBoolean("pdfSent"),
-            o.optJSONArray("newFiles")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
+            o.getString("id"), o.getString("title"), o.getBoolean("canvas"), o.getLong("updated"), o.getJSONArray("pages").objects().map(::page),
+            o.getJSONArray("gone").strings(), o.getBoolean("created"),
+            // До 0.3 ждало только название.
+            o.optBoolean("placeWaiting", o.optBoolean("titleWaiting")), o.getBoolean("deleted"), o.getBoolean("pdf"), o.getBoolean("pdfSent"),
+            o.optJSONArray("newFiles")?.strings().orEmpty(), o.optString("folder"), o.optLong("trashed"),
+            o.optJSONArray("trash")?.objects().orEmpty().map { Gone(page(it), it.optLong("time")) },
         )
     }
 }
 
 fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
+fun JSONArray.strings(): List<String> = List(length()) { getString(it) }

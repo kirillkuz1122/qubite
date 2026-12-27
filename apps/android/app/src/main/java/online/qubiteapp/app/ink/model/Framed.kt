@@ -4,6 +4,7 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import online.qubiteapp.app.ink.math.Span
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,23 +41,54 @@ data class Frame(val cx: Float, val cy: Float, val width: Float, val height: Flo
 }
 
 /**
- * Предмет в рамке: картинка, текст, таблица, карточка, график. В файле — JSON ([toJson]), поэтому новое поле старое
+ * Предмет в рамке: картинка, текст, таблица, карточка, лента, график, схема. В файле — JSON ([toJson]), поэтому новое поле старое
  * приложение просто не заметит.
  */
 sealed class Framed : InkItem() {
     abstract val frame: Frame
+    /** Вид в файле страницы: номера не менять. */
+    abstract val kind: Int
     final override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { frame.box }
     /** Та же вещь, но другая рамка, место или ID. Пустые аргументы — как было. */
     abstract fun copy(frame: Frame = this.frame, place: Place = this.place, id: UUID = UUID.randomUUID()): Framed
     abstract fun toJson(): JSONObject
     final override fun at(place: Place) = copy(place = place)
     override fun turned(turn: Turn): Framed = copy(frame = frame.turned(turn))
+    /** Файлы тетради, без которых предмет не показать. */
+    open val files: List<String> get() = emptyList()
+
+    companion object {
+        const val TEXT = 3
+        const val PICTURE = 4
+        const val TABLE = 5
+        const val CARD = 6
+        const val TAPE = 7
+        const val GRAPH = 8
+        const val SCHEME = 9
+
+        /** null — вид из более новой версии приложения. */
+        fun of(kind: Int, o: JSONObject, place: Place, id: UUID): Framed? {
+            val frame = Frame.of(o.getJSONArray("frame"))
+            return when (kind) {
+                TEXT -> TextBox.of(o, frame, place, id)
+                PICTURE -> Picture.of(o, frame, place, id)
+                TABLE -> Table.of(o, frame, place, id)
+                CARD -> Card.of(o, frame, place, id)
+                TAPE -> Tape(o.getInt("color"), o.optBoolean("open"), frame, place, id)
+                GRAPH -> Graph.of(o, frame, place, id)
+                SCHEME -> Scheme.of(o, frame, place, id)
+                else -> null
+            }
+        }
+    }
 }
 
 /** Картинка из файла тетради. [crop] — какая часть видна, в долях 0…1. */
 class Picture(
     val file: String, override val frame: Frame, val crop: Box = WHOLE, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
 ) : Framed() {
+    override val kind get() = PICTURE
+    override val files get() = listOf(file)
     override fun copy(frame: Frame, place: Place, id: UUID) = Picture(file, frame, crop, place, id)
     fun cropped(frame: Frame, crop: Box) = Picture(file, frame, crop, place)
     override fun toJson(): JSONObject = JSONObject().put("file", file).put("crop", JSONArray(listOf(crop.left, crop.top, crop.right, crop.bottom).map { it.toDouble() }))
@@ -75,6 +107,7 @@ class TextBox(
     val text: String, val size: Float, val color: Int, override val frame: Frame, val center: Boolean = false,
     override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
 ) : Framed() {
+    override val kind get() = TEXT
     override fun copy(frame: Frame, place: Place, id: UUID) = TextBox(text, size, color, frame, center, place, id)
     fun with(text: String = this.text, size: Float = this.size, color: Int = this.color, center: Boolean = this.center, frame: Frame = this.frame) =
         TextBox(text, size, color, frame, center, place)
@@ -87,5 +120,114 @@ class TextBox(
         const val SIZE = 18f
         fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) =
             TextBox(o.getString("text"), o.getDouble("size").toFloat(), o.getInt("color"), frame, o.optBoolean("center"), place, id)
+    }
+}
+
+/**
+ * Таблица. [widths] и [heights] — доли рамки, [size] — кегль, [head] — первая строка — заголовок. Пустые клетки — место для
+ * письма от руки.
+ */
+class Table(
+    val cells: List<List<String>>, val widths: List<Float>, val heights: List<Float>, val size: Float, val color: Int, val head: Boolean,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    override val kind get() = TABLE
+    val rows get() = cells.size
+    val columns get() = widths.size
+    override fun copy(frame: Frame, place: Place, id: UUID) = Table(cells, widths, heights, size, color, head, frame, place, id)
+    override fun turned(turn: Turn) = Table(cells, widths, heights, size * turn.scale, color, head, frame.turned(turn), place)
+    fun painted(color: Int) = Table(cells, widths, heights, size, color, head, frame, place)
+    override fun toJson(): JSONObject = JSONObject().put("cells", JSONArray(cells.map { JSONArray(it) })).put("widths", JSONArray(widths.map { it.toDouble() }))
+        .put("heights", JSONArray(heights.map { it.toDouble() })).put("size", size.toDouble()).put("color", color).put("head", head)
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID): Table {
+            fun JSONArray.floats() = List(length()) { getDouble(it).toFloat() }
+            val widths = o.getJSONArray("widths").floats(); val heights = o.getJSONArray("heights").floats()
+            val cells = o.getJSONArray("cells").let { all -> List(all.length()) { r -> all.getJSONArray(r).let { row -> List(widths.size) { c -> row.optString(c) } } } }
+            if (cells.isEmpty() || widths.isEmpty() || heights.size != cells.size) throw org.json.JSONException("таблица не сходится")
+            return Table(cells, widths, heights, o.getDouble("size").toFloat(), o.getInt("color"), o.optBoolean("head"), frame, place, id)
+        }
+    }
+}
+
+/** Ссылка или видео карточкой. [picture] — картинка из файлов тетради, [film] — видео по этой ссылке. */
+class Card(
+    val url: String, val title: String, val note: String, val picture: String, val film: Boolean,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    override val kind get() = CARD
+    override val files get() = if (picture.isEmpty()) emptyList() else listOf(picture)
+    override fun copy(frame: Frame, place: Place, id: UUID) = Card(url, title, note, picture, film, frame, place, id)
+    override fun toJson(): JSONObject = JSONObject().put("url", url).put("title", title).put("note", note).put("picture", picture).put("film", film)
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) =
+            Card(o.getString("url"), o.optString("title"), o.optString("note"), o.optString("picture"), o.optBoolean("film"), frame, place, id)
+    }
+}
+
+/** Лента поверх написанного: закрывает ответ. Коснулся — открылась ([open]), ещё раз — закрылась. */
+class Tape(
+    val color: Int, val open: Boolean, override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    override val kind get() = TAPE
+    override fun copy(frame: Frame, place: Place, id: UUID) = Tape(color, open, frame, place, id)
+    fun opened(open: Boolean) = Tape(color, open, frame, place)
+    fun painted(color: Int) = Tape(color, open, frame, place)
+    override fun toJson(): JSONObject = JSONObject().put("color", color).put("open", open)
+}
+
+/** График: сами формулы, а не картинка, поэтому числа в них можно двигать. */
+class Graph(
+    val curves: List<Curve>, val params: List<Param>, val span: Span,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    /** [text] — запись формулы, [x] — от какой буквы график. */
+    data class Curve(val text: String, val color: Int, val x: String = "x")
+    data class Param(val name: String, val value: Double, val from: Double, val to: Double)
+
+    val values: Map<String, Double> get() = params.associate { it.name to it.value }
+    override val kind get() = GRAPH
+    override fun copy(frame: Frame, place: Place, id: UUID) = Graph(curves, params, span, frame, place, id)
+    fun with(curves: List<Curve> = this.curves, params: List<Param> = this.params, span: Span = this.span) = Graph(curves, params, span, frame, place)
+    override fun toJson(): JSONObject = JSONObject()
+        .put("curves", JSONArray(curves.map { JSONObject().put("text", it.text).put("color", it.color).put("x", it.x) }))
+        .put("params", JSONArray(params.map { JSONObject().put("name", it.name).put("value", it.value).put("from", it.from).put("to", it.to) }))
+        .put("span", JSONArray(listOf(span.x0, span.x1, span.y0, span.y1)))
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID): Graph {
+            val s = o.getJSONArray("span")
+            return Graph(o.getJSONArray("curves").objects().map { Curve(it.getString("text"), it.getInt("color"), it.optString("x").ifEmpty { "x" }) },
+                o.getJSONArray("params").objects().map { Param(it.getString("name"), it.getDouble("value"), it.getDouble("from"), it.getDouble("to")) },
+                Span(s.getDouble(0), s.getDouble(1), s.getDouble(2), s.getDouble(3)), frame, place, id)
+        }
+    }
+}
+
+/** Схема: блоки и связи между ними. Блок подвинули — стрелки тянутся следом, потому что связь помнит блоки, а не точки. */
+class Scheme(
+    val nodes: List<Node>, val links: List<Link>, val size: Float, val color: Int,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    enum class Shape(val key: String, val title: String) { Rect("rect", "Прямоугольник"), Round("round", "Скруглённый"), Diamond("diamond", "Ромб"), Circle("circle", "Круг"), Text("text", "Подпись"); companion object { fun of(key: String) = entries.firstOrNull { it.key == key } ?: Rect } }
+    /** [box] — в долях рамки схемы. */
+    data class Node(val id: String, val text: String, val shape: Shape, val box: Box)
+    data class Link(val from: String, val to: String, val text: String = "", val arrow: Boolean = true)
+
+    override val kind get() = SCHEME
+    override fun copy(frame: Frame, place: Place, id: UUID) = Scheme(nodes, links, size, color, frame, place, id)
+    override fun turned(turn: Turn) = Scheme(nodes, links, size * turn.scale, color, frame.turned(turn), place)
+    fun painted(color: Int) = Scheme(nodes, links, size, color, frame, place)
+    override fun toJson(): JSONObject = JSONObject().put("size", size.toDouble()).put("color", color)
+        .put("nodes", JSONArray(nodes.map { JSONObject().put("id", it.id).put("text", it.text).put("shape", it.shape.key).put("box", JSONArray(listOf(it.box.left, it.box.top, it.box.right, it.box.bottom).map { v -> v.toDouble() })) }))
+        .put("links", JSONArray(links.map { JSONObject().put("from", it.from).put("to", it.to).put("text", it.text).put("arrow", it.arrow) }))
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) = Scheme(
+            o.getJSONArray("nodes").objects().map { n -> val b = n.getJSONArray("box"); Node(n.getString("id"), n.optString("text"), Shape.of(n.optString("shape")), Box(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat())) },
+            o.getJSONArray("links").objects().map { Link(it.getString("from"), it.getString("to"), it.optString("text"), it.optBoolean("arrow", true)) },
+            o.getDouble("size").toFloat(), o.getInt("color"), frame, place, id)
     }
 }

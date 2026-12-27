@@ -119,8 +119,23 @@ class InkStroke(
         return with(size = size * turn.scale, points = copy, raw = hand, zoom = zoom / turn.scale)
     }
 
-    companion object { const val STRIDE = 4; const val INK_COLOR = 0 }
+    /** Каждая точка — на новое место: отражение и другие преобразования, которых нет у [Turn]. */
+    fun mapped(x: (Float, Float) -> Float, y: (Float, Float) -> Float): InkStroke {
+        val copy = points.copyOf()
+        for (i in copy.indices step STRIDE) { copy[i] = x(points[i], points[i + 1]); copy[i + 1] = y(points[i], points[i + 1]) }
+        return with(points = copy, raw = raw?.let { r -> FloatArray(r.size) { i -> if (i % 2 == 0) x(r[i], r[i + 1]) else y(r[i - 1], r[i]) } })
+    }
+
+    companion object {
+        const val STRIDE = 4; const val INK_COLOR = 0
+        /** Ровная фигура по вершинам [xy] (x, y, x, y…): нажим один на всю линию. */
+        fun figure(pen: PenKind, color: Int, size: Float, xy: FloatArray, place: Place, opacity: Float = 1f) =
+            InkStroke(pen, color, size, FloatArray(xy.size / 2 * STRIDE) { val i = it / STRIDE; when (it % STRIDE) { 0 -> xy[i * 2]; 1 -> xy[i * 2 + 1]; 2 -> .5f; else -> i * 4f } }, shape = true, place = place, opacity = opacity)
+    }
 }
+
+/** Рамка без учёта толщины линии: по ней фигуры ровняются друг с другом. */
+val InkItem.tight: Box get() = if (this is InkStroke) bounds.grown(-size) else bounds
 
 /** Заливка: область внутри контуров [rings] (x, y, x, y…); контур внутри контура — дырка. */
 class Area(

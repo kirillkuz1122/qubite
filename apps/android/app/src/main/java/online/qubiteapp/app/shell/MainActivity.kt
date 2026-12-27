@@ -317,7 +317,11 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun createInk(kind: String, paper: String) = ui { Shelf.create(this@MainActivity, kind == "canvas", Paper.of(paper)) }
         @JavascriptInterface fun importInk() = ui { pdf.launch(arrayOf("application/pdf")) }
         @JavascriptInterface fun renameInk(id: String, title: String) = ui { Shelf.rename(this@MainActivity, id, title) }
+        /** В корзину; то, что уже в ней, — насовсем. */
         @JavascriptInterface fun deleteInk(id: String) = ui { Shelf.delete(this@MainActivity, id) }
+        @JavascriptInterface fun restoreInk(id: String) = ui { Shelf.restore(this@MainActivity, id) }
+        /** Папка; пустая строка — достать из папки. */
+        @JavascriptInterface fun moveInk(id: String, folder: String) = ui { Shelf.move(this@MainActivity, id, folder) }
         /** Поля сайта коснулись стилусом: открыть под сайтом место для письма. Написанное уходит событием `qubite:hand`. */
         @JavascriptInterface fun writeByHand() = ui { openHand() }
         @JavascriptInterface fun closeHand() = ui { closeHand("done", tell = false) }

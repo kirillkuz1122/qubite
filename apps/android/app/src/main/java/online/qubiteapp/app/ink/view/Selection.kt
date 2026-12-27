@@ -46,6 +46,9 @@ class Typing(val page: DocPage, val item: TextBox?, val frame: Frame) { var clos
 object InkClipboard {
     var items: List<InkItem> = emptyList()
         private set
+    /** Из какой тетради: у картинок там лежат файлы. */
+    var from = ""
+        private set
     val box get() = items.box()
-    fun put(next: List<InkItem>) { items = next }
+    fun put(next: List<InkItem>, notebook: String) { items = next; from = notebook }
 }

@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -55,8 +57,10 @@ import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.sync.Think
+import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.Typing
+import online.qubiteapp.app.ink.view.insertText
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel
@@ -81,7 +85,10 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
     LaunchedEffect(typing) { focus.requestFocus() }
     // Закрыли любым способом — напечатанное остаётся.
     DisposableEffect(typing) { onDispose { finish() } }
-    val (x, y, scale) = view.spot(typing.page, typing.frame)
+    // Клавиатура закрыла место — лист подъезжает.
+    val keys = WindowInsets.ime.getBottom(density); var moved by remember { mutableIntStateOf(0) }
+    LaunchedEffect(keys, typing) { if (keys > 0) { view.keepVisible(typing.page, typing.frame.box, keys + with(density) { 72.dp.roundToPx() }); moved++ } }
+    val (x, y, scale) = remember(moved, typing) { view.spot(typing.page, typing.frame) }
     Box(Modifier.fillMaxSize()) {
         BasicTextField(
             text, { text = it },
@@ -108,7 +115,7 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
 
 /** Рукопись — печатным текстом: прочитать, поправить глазами и положить на лист или скопировать. */
 @Composable
-fun ToText(cut: InkView.Cut, view: InkView, wide: Boolean, close: () -> Unit) {
+fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
     val c = LocalColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
