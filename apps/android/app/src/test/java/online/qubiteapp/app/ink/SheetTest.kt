@@ -147,7 +147,8 @@ class SheetTest {
 
         /** Одно случайное действие; [busy] — человек ещё рисует. */
         fun act(random: Random, busy: Boolean, want: Wanted) {
-            sheet.fade(time++)
+            // Полсекунды на действие: за минуту без подтверждения чужое уходит с экрана.
+            time += 500; sheet.fade(time)
             val can = ArrayList<String>()
             if (busy) { can += listOf("add", "erase", "undo"); if (!sheet.dirty && news.isEmpty() && step == null) can += "open" }
             if (sheet.dirty && step == null) repeat(3) { can += "begin" }

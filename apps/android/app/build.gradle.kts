@@ -54,7 +54,11 @@ android {
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     // Обычные тесты идут без Android: журнал (Log) там молчит, а не падает.
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // В журнале проверки — что именно не сошлось, а не только номер строки.
+        unitTests.all { it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
+    }
     // Весь интерфейс на русском: переводов нет намеренно.
     lint { disable += setOf("MissingTranslation", "SetTextI18n") }
 }
