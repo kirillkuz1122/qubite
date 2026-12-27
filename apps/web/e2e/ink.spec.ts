@@ -23,6 +23,11 @@ const notebook = (n: number, over: Partial<Item>): Item => ({
   updated_at: '2026-12-23T09:00:00Z',
   pages: 3,
   cover: { page_id: `00000000-0000-4000-9000-00000000000${n}`, revision: 2 },
+  folder: '',
+  subject: '',
+  access: 'owner',
+  members: 0,
+  hits: [],
   ...over,
 });
 

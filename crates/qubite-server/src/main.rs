@@ -907,6 +907,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         chatgpt,
     );
     let trash = qubite_server::inbox::spawn_trash_cleanup(db.pool().clone(), args.inbox_trash_days);
+    let ink_trash = qubite_server::ink::spawn_trash_cleanup(db.pool().clone());
     // Напоминания английского (ENG-002): раз в день в выбранное время, не в тишину.
     let english_remind = qubite_english::remind::spawn(db.pool().clone());
     // Напоминания и доставка — задачи очереди jobs (PLAN-004), без отдельного процесса.
@@ -940,6 +941,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         .await?;
     maintenance.abort();
     trash.abort();
+    ink_trash.abort();
     english_remind.abort();
     let _ = stop_jobs.send(true);
     let _ = tokio::time::timeout(Duration::from_secs(10), jobs).await;
