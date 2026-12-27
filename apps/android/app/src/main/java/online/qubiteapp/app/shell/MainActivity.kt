@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
     private var bars = Insets.NONE
     /** Высота панели письма: сайт поджимается над ней, как над клавиатурой. */
     private var handHeight = 0
+    /** Звать не из раскладки: просьба пересчитать размеры там теряется. */
     private fun place() {
         (web.layoutParams as FrameLayout.LayoutParams).setMargins(bars.left, bars.top, bars.right, maxOf(bars.bottom, handHeight))
         web.requestLayout()
@@ -357,7 +358,7 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 HandPanel(writing, { closeHand("keyboard") }, {
                     scope.launch { writing.settle(); tellHand(JSONObject().put("text", writing.text).put("send", true)); writing.reset(); cleared++ }
-                }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; place() }.navigationBarsPadding(), cleared)
+                }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; frame.post { place() } }.navigationBarsPadding(), cleared)
             }
         }
         update?.let { news ->
