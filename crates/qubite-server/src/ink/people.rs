@@ -435,13 +435,15 @@ pub struct PassQuery {
     ))]
 pub async fn shared_preview(
     State(state): State<AppState>,
-    Path((token, page)): Path<(String, Uuid)>,
+    Path((token, page)): Path<(String, String)>,
     Query(query): Query<PassQuery>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
+    // Сначала ссылка: по чужому адресу не видно даже, что с запросом не так.
     let mut conn = connection(&state).await?;
     let link = link_of(&mut conn, &token).await?;
     enter(&state, &link, &token, None, query.pass.as_deref()).await?;
+    let page = Uuid::parse_str(&page).map_err(|_| not_found())?;
     picture(&mut conn, link.notebook_id, page, &headers).await
 }
 
@@ -698,14 +700,14 @@ pub async fn shared_comment(
     Query(query): Query<PassQuery>,
     input: Result<Json<InkCommentNew>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
+    let mut conn = connection(&state).await?;
+    let link = link_of(&mut conn, &token).await?;
+    enter(&state, &link, &token, None, query.pass.as_deref()).await?;
     let Json(input) = input.map_err(|_| invalid("Нужны id, page_id, x, y, name и body"))?;
     let name = label(input.name.as_deref().unwrap_or_default(), 40, "Имя")?;
     if name.is_empty() {
         return Err(invalid("Как вас подписать?"));
     }
-    let mut conn = connection(&state).await?;
-    let link = link_of(&mut conn, &token).await?;
-    enter(&state, &link, &token, None, query.pass.as_deref()).await?;
     if InkAccess::of(&link.access) < InkAccess::Comment {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
