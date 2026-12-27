@@ -200,7 +200,9 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
   test.describe('ПК', () => {
     test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: true });
 
-    test('край и уведомления не захватывают жесты, а окно смахивается пальцем', async ({ page }, info) => {
+    test('край и уведомления не захватывают жесты, а окно смахивается пальцем', async ({
+      page,
+    }, info) => {
       const server = await mockSync(page);
       server.notices.push(notice(1));
       await page.goto('/home');

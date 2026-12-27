@@ -672,7 +672,7 @@ async fn tablet_learns_reminders_in_advance() {
     let first = &ahead["items"][0];
     assert_eq!(first["title"], "Созвон");
     assert_eq!(first["object_id"], json!(call));
-    assert_eq!(first["why"], "за 15 минут до срока");
+    assert_eq!(first["why"], "за 15 мин до срока");
     assert_eq!(
         first["body"],
         format!("в {}", local(3)["due_time"].as_str().unwrap())

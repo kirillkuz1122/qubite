@@ -187,7 +187,7 @@ class TogetherTest : TabletTest() {
         assumeTrue("нет сервера рядом", server())
         val me = Person("kirill@qubite.test"); enter(me)
         val store = InkStore.of(app); val book = store.create("Оптика", false, Paper.Grid)
-        store.save(book.id, book.pages[0].id, Content(listOf(stroke(circle(300f, 400f, 90f)), stroke(line(200f, 700f, 700f, 760f))))); sync(); InkSync.cover(store, book.id)
+        store.save(book.id, book.pages[0].id, Content(listOf(stroke(circle(300f, 400f, 90f)), stroke(circle(600f, 700f, 140f))))); sync(); InkSync.cover(store, book.id)
         ActivityScenario.launch<MainActivity>(MainActivity.intent(app, "/ink")).use { scenario ->
             fun find(v: View): WebView? = v as? WebView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
             fun js(code: String): String { val done = CountDownLatch(1); var out = ""; scenario.onActivity { find(it.window.decorView)!!.evaluateJavascript(code) { v -> out = v; done.countDown() } }; done.await(10, TimeUnit.SECONDS); return out }
