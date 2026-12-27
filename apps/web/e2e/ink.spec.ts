@@ -170,13 +170,13 @@ test('переименовать, убрать в корзину и вернут
   await page.getByRole('button', { name: 'К рисункам' }).click();
   const cards = page.getByRole('region', { name: 'Рисунки' }).getByRole('listitem');
   await expect(cards).toHaveCount(3);
-  const folders = page.getByRole('navigation', { name: 'Папки' });
-  await folders.getByRole('button', { name: 'Корзина' }).click();
+  const folders = page.getByRole('radiogroup', { name: 'Папки' });
+  await folders.getByRole('radio', { name: /^Корзина/ }).click();
   await expect(cards).toHaveCount(1);
   await page.getByRole('button', { name: 'Ещё: Матанализ' }).click();
   await page.getByRole('menuitem', { name: 'Вернуть' }).click();
   await expect(page.getByText('Корзина пуста.')).toBeVisible();
-  await folders.getByRole('button', { name: 'Все' }).click();
+  await folders.getByRole('radio', { name: /^Все/ }).click();
   await expect(cards).toHaveCount(4);
 
   // Из списка: сразу в корзину, с возможностью вернуть.
@@ -187,7 +187,7 @@ test('переименовать, убрать в корзину и вернут
   await expect(cards).toHaveCount(4);
   await page.getByRole('button', { name: 'Ещё: Новая' }).click();
   await page.getByRole('menuitem', { name: 'В корзину' }).click();
-  await folders.getByRole('button', { name: 'Корзина' }).click();
+  await folders.getByRole('radio', { name: /^Корзина/ }).click();
   await page.getByRole('button', { name: 'Ещё: Новая' }).click();
   await page.getByRole('menuitem', { name: 'Удалить насовсем' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить' }).click();
@@ -200,23 +200,23 @@ test('папки: положить рисунок, открыть папку, д
   const items = await mockInk(page);
   await page.goto('/ink');
   const cards = page.getByRole('region', { name: 'Рисунки' }).getByRole('listitem');
-  const folders = page.getByRole('navigation', { name: 'Папки' });
+  const folders = page.getByRole('radiogroup', { name: 'Папки' });
   await page.getByRole('button', { name: 'Ещё: Матан' }).click();
   await page.getByRole('menuitem', { name: 'В папку' }).click();
   await page.getByRole('textbox', { name: 'Новая папка' }).fill('Математика');
   await page.getByRole('button', { name: 'Положить' }).click();
-  await folders.getByRole('button', { name: 'Математика' }).click();
+  await folders.getByRole('radio', { name: /^Математика/ }).click();
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText('Математика');
   // Готовую папку выбирают одним нажатием.
-  await folders.getByRole('button', { name: 'Все' }).click();
+  await folders.getByRole('radio', { name: /^Все/ }).click();
   await page.getByRole('button', { name: 'Ещё: Черновик по геометрии' }).click();
   await page.getByRole('menuitem', { name: 'В папку' }).click();
   await page
     .getByRole('group', { name: 'Готовые папки' })
     .getByRole('button', { name: 'Математика' })
     .click();
-  await folders.getByRole('button', { name: 'Математика' }).click();
+  await folders.getByRole('radio', { name: /^Математика/ }).click();
   await expect(cards).toHaveCount(2);
   await fits(page);
   // Достали последний — папки больше нет, видно всё.
@@ -359,14 +359,14 @@ test('в приложении раздел остаётся на месте: м�
   await page.getByRole('menuitem', { name: 'В папку' }).click();
   await page.getByRole('textbox', { name: 'Новая папка' }).fill('Физика');
   await page.getByRole('button', { name: 'Положить' }).click();
-  await expect(page.getByRole('button', { name: 'Физика', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^Физика/ })).toBeVisible();
   await page.getByRole('button', { name: 'Ещё: Динамика' }).click();
   await page.getByRole('menuitem', { name: 'В корзину' }).click();
   await expect(page.getByText('Здесь будут ваши конспекты.')).toBeVisible();
-  await page.getByRole('button', { name: 'Корзина' }).click();
+  await page.getByRole('radio', { name: 'Корзина' }).click();
   await page.getByRole('button', { name: 'Ещё: Динамика' }).click();
   await page.getByRole('menuitem', { name: 'Вернуть' }).click();
-  await page.getByRole('button', { name: 'Все', exact: true }).click();
+  await page.getByRole('radio', { name: 'Все' }).click();
   await expect(page.getByRole('button', { name: /^Динамика/ })).toBeVisible();
 });
 
