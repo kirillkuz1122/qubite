@@ -29,7 +29,8 @@ import online.qubiteapp.app.ui.QubiteTheme
 /** Открытая тетрадь или черновик. */
 class EditorActivity : ComponentActivity() {
     private lateinit var store: InkStore
-    private lateinit var doc: InkDocument
+    lateinit var doc: InkDocument
+        private set
     lateinit var view: InkView
         private set
     private var pdf: PdfPages? = null
@@ -61,7 +62,7 @@ class EditorActivity : ComponentActivity() {
         }
         lifecycleScope.launch { doc.load(0); broken = doc.pages.any { it.broken } }
         lifecycleScope.launch { store.outsideChanges.collect { change ->
-            if (change.notebook == book.id) store[book.id]?.pages?.firstOrNull { it.id == change.page }?.let { doc.receive(it, change.before, change.strokes) }
+            if (change.notebook == book.id) store[book.id]?.pages?.firstOrNull { it.id == change.page }?.let { doc.receive(it, change.before, change.content) }
         } }
     }
 
@@ -98,6 +99,7 @@ class EditorActivity : ComponentActivity() {
 
     companion object {
         private const val ID = "id"
-        fun open(context: Context, id: String) = context.startActivity(Intent(context, EditorActivity::class.java).putExtra(ID, id))
+        fun intent(context: Context, id: String): Intent = Intent(context, EditorActivity::class.java).putExtra(ID, id)
+        fun open(context: Context, id: String) = context.startActivity(intent(context, id))
     }
 }

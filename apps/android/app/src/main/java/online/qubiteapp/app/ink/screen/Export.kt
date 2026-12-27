@@ -5,17 +5,15 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
-import androidx.ink.strokes.Stroke
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.view.PagePainter
+import online.qubiteapp.app.ink.view.PageShot
 import online.qubiteapp.app.ink.view.PdfPages
 
 /** Поделиться рисунком: PDF всей тетради или картинка листа. */
@@ -27,14 +25,13 @@ object Export {
         try {
             source.use {
                 book.pages.forEachIndexed { i, page ->
-                    val strokes = store.strokes(id, page.id) ?: return@forEachIndexed
-                    val area = if (book.canvas) (strokes.box() ?: Box(0f, 0f, page.width, page.height)).grown(40f) else Box(0f, 0f, page.width, page.height)
+                    val content = store.content(id, page.id) ?: return@forEachIndexed
+                    val area = if (book.canvas) (content.items.box() ?: Box(0f, 0f, page.width, page.height)).grown(40f) else Box(0f, 0f, page.width, page.height)
                     // A4 в точках PDF — 595: столько же занимает лист шириной 1000.
                     val scale = .595f
                     val sheet = document.startPage(PdfDocument.PageInfo.Builder((area.width * scale).toInt().coerceAtLeast(1), (area.height * scale).toInt().coerceAtLeast(1), i + 1).create())
-                    val meshes = HashMap<UUID, Stroke>()
-                    painter.page(sheet.canvas, page.paper, page.width, page.height, page.pdfPage?.let { source?.picture(it, 1_800) }, strokes,
-                        { meshes.getOrPut(it.id) { Brushes.mesh(it, false) } }, scale, -area.left * scale, -area.top * scale, area, dark = false, edges = !book.canvas)
+                    val shot = PageShot(page, content, page.pdfPage?.let { source?.picture(it, 1_800) }, dark = false)
+                    painter.page(sheet.canvas, shot, scale, -area.left * scale, -area.top * scale, area, edges = !book.canvas)
                     document.finishPage(sheet)
                 }
             }
@@ -45,9 +42,9 @@ object Export {
     suspend fun picture(context: Context, store: InkStore, id: String, pageId: String): File = withContext(Dispatchers.IO) {
         val book = store[id] ?: throw IOException("Рисунок не найден")
         val page = book.pages.first { it.id == pageId }
-        val strokes = store.strokes(id, pageId) ?: throw IOException("Лист не читается")
+        val content = store.content(id, pageId) ?: throw IOException("Лист не читается")
         val background = page.pdfPage?.let { index -> PdfPages(store.pdf(id)).use { it.picture(index, 2_000) } }
-        val picture = PagePainter().picture(page, strokes, background, book.canvas, 2_400)
+        val picture = PagePainter().picture(page, content, background, book.canvas, 2_400)
         file(context, book.title, "png").also { out -> out.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 

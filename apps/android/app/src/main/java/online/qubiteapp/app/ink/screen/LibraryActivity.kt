@@ -75,11 +75,14 @@ import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.sync.Shelf
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
+import online.qubiteapp.app.ui.DotTitle
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.NarrowPitch
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
@@ -88,6 +91,7 @@ import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.SystemBars
+import online.qubiteapp.app.ui.WidePitch
 
 /** «Рисование»: все тетради и черновики. Работает и без сети. */
 class LibraryActivity : ComponentActivity() {
@@ -119,11 +123,7 @@ class LibraryActivity : ComponentActivity() {
         }
     }
 
-    private fun create(canvas: Boolean, paper: Paper) {
-        settings.paper = paper
-        val day = LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")))
-        EditorActivity.open(this, store.create(if (canvas) "Черновик, $day" else "Тетрадь, $day", canvas, paper).id)
-    }
+    private fun create(canvas: Boolean, paper: Paper) = Shelf.create(this, canvas, paper)
 
     private fun importPdf(uri: Uri) {
         importing = true
@@ -172,11 +172,10 @@ class LibraryActivity : ComponentActivity() {
         BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
             val wide = maxWidth >= 700.dp
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = if (wide) 40.dp else 16.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DotTitle("РИСОВАНИЕ", c.ink, if (wide) WidePitch else NarrowPitch)
+                    Spacer(Modifier.weight(1f))
                     IconButton(DotIcons.Back, "Назад в Qubite", { finish() })
-                    Spacer(Modifier.width(8.dp))
-                    QText("РИСОВАНИЕ", QText.dots, c.ink, Modifier.weight(1f), maxLines = 1)
-                    IconButton(DotIcons.Plus, "Новый рисунок", { adding = true }, fill = true)
                 }
                 QText(
                     when {
@@ -187,9 +186,12 @@ class LibraryActivity : ComponentActivity() {
                         sync == InkSync.State.Error -> "часть рисунков ещё не отправлена, попробую снова"
                         else -> "тетради и черновики · видны на компьютере"
                     },
-                    QText.small, c.mute, Modifier.padding(start = 52.dp, bottom = 16.dp),
+                    QText.small, c.mute, Modifier.padding(top = 10.dp, bottom = 20.dp),
                 )
-                QField(query, { query = it }, "Поиск по названию и почерку", Modifier.widthIn(max = 460.dp).fillMaxWidth(), action = ImeAction.Search)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QField(query, { query = it }, "Поиск по названию и почерку", Modifier.weight(1f, fill = false).widthIn(max = 460.dp).fillMaxWidth(), action = ImeAction.Search)
+                    QButton("Новый рисунок", { adding = true }, kind = ButtonKind.Fill)
+                }
                 problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 12.dp)) }
                 if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -215,21 +217,14 @@ class LibraryActivity : ComponentActivity() {
             chosen?.let { book ->
                 var name by remember(book.id) { mutableStateOf(book.title) }
                 var sure by remember(book.id) { mutableStateOf(false) }
-                fun rename() {
-                    val title = name.trim().replace(Regex("\\s+"), " ").take(200)
-                    if (title.isNotEmpty() && title != book.title) { store.update(book.id) { it.copy(title = title, titleWaiting = true) }; InkSync.poke(this@LibraryActivity, (application as QubiteApp).scope, 300) }
-                    chosen = null
-                }
+                fun rename() { Shelf.rename(this@LibraryActivity, book.id, name); chosen = null }
                 Sheet("Рисунок", { chosen = null }, wide) {
                     QField(name, { name = it }, "Название", Modifier.fillMaxWidth(), onAction = ::rename)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         QButton("Сохранить", ::rename, kind = ButtonKind.Fill)
                         QButton(if (sure) "Точно удалить?" else "Удалить", {
-                            if (!sure) sure = true else {
-                                store.update(book.id) { it.copy(deleted = true) }
-                                InkSync.poke(this@LibraryActivity, (application as QubiteApp).scope, 300); chosen = null
-                            }
+                            if (!sure) sure = true else { Shelf.delete(this@LibraryActivity, book.id); chosen = null }
                         })
                     }
                 }

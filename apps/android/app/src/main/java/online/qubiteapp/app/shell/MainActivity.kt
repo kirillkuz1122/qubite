@@ -63,10 +63,12 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.screen.LibraryActivity
 import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.sync.Shelf
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.LocalColors
@@ -96,6 +98,11 @@ class MainActivity : ComponentActivity() {
     private val place = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { ok ->
         askedPlace?.let { (origin, answer) -> answer.invoke(origin, ok.values.any { it }, false) }
         askedPlace = null
+    }
+
+    /** PDF из раздела «Рисование»: тетрадь из него делает экран рисования. */
+    private val pdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) startActivity(Intent(this, LibraryActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -174,6 +181,9 @@ class MainActivity : ComponentActivity() {
 
     private fun ours(uri: Uri?) = uri?.scheme == "https" && uri.host == Api.SITE.toUri().host
 
+    /** Открыт наш сайт, а не страница входа через другой сервис: мост отвечает только ему. */
+    @Volatile private var home = false
+
     private inner class Client : WebViewClient() {
         private var failed = false
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -181,7 +191,15 @@ class MainActivity : ComponentActivity() {
             if (ours(request.url) || request.isRedirect || !ours(view.url?.toUri())) return request.url.scheme !in setOf("http", "https") && outside(request.url)
             return outside(request.url)
         }
-        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { failed = false }
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { failed = false; home = ours(url?.toUri()) }
+        /** Обложки рисунков лежат на планшете: сайт берёт их отсюда, без сервера и без сети. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val path = request.url.path.orEmpty()
+            if (!ours(request.url) || !path.startsWith(COVERS)) return null
+            val file = try { InkStore.of(this@MainActivity).cover(path.removePrefix(COVERS)) } catch (_: IllegalArgumentException) { null }
+            return if (file?.exists() == true) WebResourceResponse("image/webp", null, 200, "OK", mapOf("Cache-Control" to "private, max-age=86400"), file.inputStream())
+                else WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArray(0).inputStream())
+        }
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) { failed = true; offline = true }
         }
@@ -257,6 +275,12 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun version(): String = online.qubiteapp.app.BuildConfig.VERSION_NAME
         @JavascriptInterface fun openDrawing() = ui { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }
         @JavascriptInterface fun openInk(id: String) = ui { EditorActivity.open(this@MainActivity, id) }
+        /** Тетради для раздела сайта. Зовут не с главного потока. */
+        @JavascriptInterface fun inkList(): String = if (!home) "{}" else Shelf.json(this@MainActivity)
+        @JavascriptInterface fun createInk(kind: String, paper: String) = ui { Shelf.create(this@MainActivity, kind == "canvas", Paper.of(paper)) }
+        @JavascriptInterface fun importInk() = ui { pdf.launch(arrayOf("application/pdf")) }
+        @JavascriptInterface fun renameInk(id: String, title: String) = ui { Shelf.rename(this@MainActivity, id, title) }
+        @JavascriptInterface fun deleteInk(id: String) = ui { Shelf.delete(this@MainActivity, id) }
         /** Новый рисунок для документа: ID даёт сайт, чтобы сразу поставить блок. */
         @JavascriptInterface fun newInk(id: String, title: String, canvas: Boolean) = ui {
             val uuid = try { java.util.UUID.fromString(id).toString() } catch (_: IllegalArgumentException) { return@ui }
@@ -297,6 +321,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val COVERS = "/__ink/cover/"
         /** Сайт старой версии сам аккаунт не назовёт — спросим его же сессией. */
         const val WHO = "fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.ok ? r.json() : null).then((m) => { const id = m && (m.id || m.account_id || (m.account && m.account.id)); if (id) QubiteAndroid.signedIn(id); }).catch(() => {});" +
             "try { QubiteAndroid.setTheme(document.documentElement.dataset.theme !== 'light'); } catch (e) {}"

@@ -32,16 +32,18 @@ object Brushes {
     fun visible(color: Int, darkPaper: Boolean) = if (color != InkStroke.INK_COLOR) color else if (darkPaper) LIGHT_INK else DARK_INK
 
     /** Маркер просвечивает: под ним должно быть видно текст. */
-    fun ink(pen: PenKind, color: Int, darkPaper: Boolean): Int {
-        val solid = visible(color, darkPaper)
-        return if (pen == PenKind.Highlighter) solid and 0xFFFFFF or (0x66 shl 24) else solid
-    }
+    fun ink(pen: PenKind, color: Int, darkPaper: Boolean, opacity: Float = 1f): Int =
+        faded(visible(color, darkPaper), if (pen == PenKind.Highlighter) .4f * opacity else opacity)
+    fun faded(color: Int, opacity: Float) = if (opacity >= 1f) color else color and 0xFFFFFF or ((opacity.coerceIn(0f, 1f) * (color ushr 24)).toInt() shl 24)
+
+    /** Два слоя карандаша: насколько просвечивает каждый. */
+    val PENCIL_COATS = listOf(.55f, .42f)
 
     private data class Key(val pen: PenKind, val color: Int, val size: Float)
     private val brushes = object : LruCache<Key, Brush>(64) {}
 
-    fun of(pen: PenKind, color: Int, size: Float, darkPaper: Boolean): Brush {
-        val key = Key(pen, ink(pen, color, darkPaper), size)
+    fun of(pen: PenKind, color: Int, size: Float, darkPaper: Boolean, opacity: Float = 1f): Brush {
+        val key = Key(pen, ink(pen, color, darkPaper, opacity), size)
         return brushes[key] ?: Brush.createWithColorIntArgb(
             family = if (pen == PenKind.Highlighter) StockBrushes.highlighter(version = StockBrushes.HighlighterVersion.V1) else families.getValue(pen),
             colorIntArgb = key.color, size = size.coerceAtLeast(.1f), epsilon = .1f,
@@ -68,18 +70,18 @@ object Brushes {
                     BrushCoat(
                         tip = BrushTip(scaleX = 1.1f, scaleY = .72f, rotationDegrees = -22f, behaviors = listOf(
                             pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f, 1.25f), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .35f, .9f))),
-                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(.55f)))),
+                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[0])))),
                     BrushCoat(
                         tip = BrushTip(scaleX = .53f, scaleY = .42f, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
                             pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f, 1.45f), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .3f, 1f))),
-                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(.42f)))),
+                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[1])))),
                 ), inputModel = model, developerComment = "Qubite: карандаш"),
         )
     }
 
     /**
-     * Рисует готовые штрихи. Контуром, а не android.graphics.Mesh: на ранних сборках Android 14 сетка роняет
-     * приложение внутри hwui (нашли в Folio на MNP1095).
+     * Рисует живой штрих там, где нет быстрого слоя. Контуром, а не android.graphics.Mesh: на ранних сборках Android 14 сетка
+     * роняет приложение внутри hwui (нашли в Folio на MNP1095).
      */
     @SuppressLint("RestrictedApi")
     fun renderer(): CanvasStrokeRenderer = CanvasStrokeRenderer.create(forcePathRendering = true)
@@ -87,8 +89,8 @@ object Brushes {
     fun MutableStrokeInputBatch.point(x: Float, y: Float, pressure: Float, millis: Long) =
         add(InputToolType.STYLUS, x, y, millis, pressure = pressure)
 
-    /** Готовая геометрия штриха: ~0,4 мс, строится один раз. */
-    fun mesh(stroke: InkStroke, darkPaper: Boolean): Stroke {
+    /** Геометрия штриха: ~0,4 мс. Цвет здесь не важен: из неё берут только контур ([InkShapes]). */
+    fun mesh(stroke: InkStroke): Stroke {
         val inputs = MutableStrokeInputBatch()
         var time = -1L
         for (i in 0 until stroke.count) {
@@ -96,6 +98,6 @@ object Brushes {
             time = maxOf(time + 1, stroke.time(i).toLong())
             inputs.point(stroke.x(i), stroke.y(i), stroke.pressure(i), time)
         }
-        return Stroke(of(stroke.pen, stroke.color, stroke.size, darkPaper), inputs)
+        return Stroke(of(stroke.pen, stroke.color, stroke.size, darkPaper = false), inputs)
     }
 }

@@ -13,6 +13,32 @@ export interface QubiteAndroid {
   signedIn(account: string): void;
   /** Сохранить файл в «Загрузки»; содержимое — base64. */
   save(name: string, type: string, data: string): void;
+  /* С версии 0.2 раздел «Рисование» — страница сайта, а планшет даёт ей свои тетради (D-1163). */
+  /** Тетради на устройстве: {@link InkShelf} строкой JSON. */
+  inkList?(): string;
+  /** Новая тетрадь (`pages`) или черновик (`canvas`) на этой бумаге — и сразу открыть. */
+  createInk?(kind: string, paper: string): void;
+  /** Выбрать PDF и сделать из него тетрадь. */
+  importInk?(): void;
+  renameInk?(id: string, title: string): void;
+  deleteInk?(id: string): void;
+}
+
+/** Тетради устройства: они здесь раньше, чем на сервере, и видны без сети. */
+export interface InkShelf {
+  /** Обмен с сервером: idle — всё отправлено. */
+  state: 'idle' | 'busy' | 'offline' | 'signed_out' | 'error';
+  /** Бумага прошлой тетради. */
+  paper: string;
+  items: {
+    id: string;
+    title: string;
+    kind: 'pages' | 'canvas';
+    pages: number;
+    updated_at: string;
+    /** Адрес обложки: её отдаёт само приложение. */
+    cover: string | null;
+  }[];
 }
 
 declare global {

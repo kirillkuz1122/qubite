@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Notebook
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
@@ -156,16 +157,16 @@ object InkSync {
         repeat(3) {
             val book = store[id] ?: return true
             val info = book.pages.firstOrNull { it.id == pageId } ?: return true
-            val strokes = store.strokes(id, pageId) ?: return false
+            val content = store.content(id, pageId) ?: return false
             val background = info.pdfPage?.let { pdf?.picture(it, PICTURE) }
-            val picture = painter.picture(info, strokes, background, book.canvas, PICTURE)
+            val picture = painter.picture(info, content, background, book.canvas, PICTURE)
             if (info.id == book.pages.first().id) store.saveCover(id, shrink(picture))
             val body = JSONObject().put("base_revision", info.revision).put("position", info.position)
                 .put("width", info.width.toDouble()).put("height", info.height.toDouble()).put("paper", info.paper.key)
-                .put("pdf_page", info.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(strokes))).put("preview", base64(webp(picture)))
+                .put("pdf_page", info.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content))).put("preview", base64(webp(picture)))
             try {
                 val revision = api.send("PUT", path, body, slow = true).getLong("revision")
-                store.sent(id, pageId, info.edits, revision, strokes)
+                store.sent(id, pageId, info.edits, revision, content)
                 return true
             } catch (error: ApiException) {
                 if (error.status != 409) throw error
@@ -214,9 +215,9 @@ object InkSync {
     fun cover(store: InkStore, id: String) {
         val book = store[id] ?: return
         val page = book.pages.firstOrNull() ?: return
-        val strokes = store.strokes(id, page.id) ?: return
+        val content = store.content(id, page.id) ?: return
         val background = page.pdfPage?.let { index -> try { PdfPages(store.pdf(id)).use { it.picture(index, COVER) } } catch (_: IOException) { null } }
-        store.saveCover(id, PagePainter().picture(page, strokes, background, book.canvas, COVER))
+        store.saveCover(id, PagePainter().picture(page, content, background, book.canvas, COVER))
     }
 
     /** Прочитать почерк на изменившихся листах и отдать текст поиску. Не вышло (нет моделей) — не беда, попробуем позже. */
@@ -227,14 +228,14 @@ object InkSync {
         try {
             Handwriting.open().use { reader ->
                 for ((id, page) in todo) {
-                    val strokes = store.strokes(id, page.id) ?: continue
-                    val text = reader.read(strokes)
+                    val content = store.content(id, page.id) ?: continue
+                    val text = reader.read(content.items.filterIsInstance<InkStroke>())
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
                         .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
-                        .put("pdf_page", page.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(strokes))).put("text", text.take(200_000))
+                        .put("pdf_page", page.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content))).put("text", text.take(200_000))
                     val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
                         catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
-                    store.sent(id, page.id, page.edits, revision, strokes)
+                    store.sent(id, page.id, page.edits, revision, content)
                     store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
                 }
             }
