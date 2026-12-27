@@ -7,6 +7,8 @@ import online.qubiteapp.app.shell.BellItem
 import online.qubiteapp.app.shell.BellPlan
 import online.qubiteapp.app.shell.Outbox
 import online.qubiteapp.app.shell.PhoneInbox
+import online.qubiteapp.app.shell.Updates
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,5 +57,16 @@ class ShellTest {
         val ids = List(50) { Outbox.id(now + it) }
         assertTrue(ids.all { it.version() == 7 && it.variant() == 2 }); assertEquals(ids.map(UUID::toString), ids.map(UUID::toString).sorted())
         assertEquals(now, ids[0].mostSignificantBits ushr 16)
+    }
+
+    /** Среди выпусков репозитория берётся самый новый APK, а черновики и чужие метки — мимо. */
+    @Test fun newestReleaseIsFound() {
+        fun release(tag: String, draft: Boolean = false, file: String = "qubite.apk") = JSONObject().put("tag_name", tag).put("draft", draft)
+            .put("assets", JSONArray().put(JSONObject().put("name", file).put("size", 14_121_797).put("digest", "sha256:" + "ab".repeat(32)).put("browser_download_url", "https://github.com/$tag/$file")))
+        val list = JSONArray(listOf(release("android-v0.2.23"), release("qubite-v2.0.99"), release("android-v0.2.40", draft = true), release("android-v0.2.21"), release("android-v0.2.31", file = "notes.txt")))
+        val found = Updates.newest(list)!!
+        assertEquals("0.2.23" to 23, found.name to found.number); assertEquals("https://github.com/android-v0.2.23/qubite.apk", found.url)
+        assertEquals(14_121_797L, found.size); assertEquals("ab".repeat(32), found.sha256)
+        assertNull(Updates.newest(JSONArray()))
     }
 }

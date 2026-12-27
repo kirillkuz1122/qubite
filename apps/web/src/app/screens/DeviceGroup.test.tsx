@@ -2,7 +2,7 @@ import { LookProvider } from '@qubite/ui';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { DEVICE_CHANGED, type DeviceState, type QubiteAndroid } from '../android';
+import { DEVICE_CHANGED, type AppUpdate, type DeviceState, type QubiteAndroid } from '../android';
 import { DeviceGroup } from './DeviceGroup';
 
 afterEach(() => {
@@ -24,6 +24,8 @@ const app = (state: DeviceState) => {
     openPhoneInbox: vi.fn(),
     pinSection: vi.fn(),
     pinWidget: vi.fn(),
+    checkUpdate: vi.fn(),
+    installUpdate: vi.fn(),
   };
   window.QubiteAndroid = bridge as unknown as QubiteAndroid;
   return bridge;
@@ -51,6 +53,38 @@ it('включает уведомления, выносит раздел и ви
   act(() => void window.dispatchEvent(new Event(DEVICE_CHANGED)));
   expect(screen.getByText(/Android запретил/)).toBeInTheDocument();
   expect(screen.getByText(/ещё не дал доступ/)).toBeInTheDocument();
+});
+
+it('обновляет приложение одной кнопкой и показывает ход', () => {
+  const quiet = { version: '0.2.21', latest: null, step: 'quiet', part: 0, problem: null } as const;
+  const state: DeviceState = {
+    notices: 'on',
+    phone: { apps: 0, allowed: false },
+    pins: false,
+    app: quiet,
+  };
+  const bridge = app(state);
+  const change = (next: AppUpdate) => {
+    state.app = next;
+    act(() => void window.dispatchEvent(new Event(DEVICE_CHANGED)));
+  };
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+  expect(bridge.checkUpdate).toHaveBeenCalled();
+
+  change({ ...quiet, latest: '0.2.30', step: 'found' });
+  expect(screen.getByText('стоит 0.2.21, вышла 0.2.30')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Обновить' }));
+  expect(bridge.installUpdate).toHaveBeenCalled();
+
+  change({ ...quiet, latest: '0.2.30', step: 'loading', part: 0.456 });
+  expect(screen.getByText('скачиваю 0.2.30: 46%')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Обновить' })).toBeNull();
+
+  // Связь пропала: видно почему, и можно нажать ещё раз.
+  change({ ...quiet, latest: '0.2.30', step: 'found', problem: 'Не скачалось: проверьте связь' });
+  expect(screen.getByText('Не скачалось: проверьте связь')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Обновить' })).toBeEnabled();
 });
 
 it('рабочий стол не принимает значки — кнопок нет', () => {

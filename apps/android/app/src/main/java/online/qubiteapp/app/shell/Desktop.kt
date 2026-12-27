@@ -71,4 +71,4 @@ class NoteWidget : AppWidgetProvider() {
 fun deviceState(context: Context): String = JSONObject()
     .put("notices", if (!Notices.wanted(context)) "off" else if (Notices.allowed(context)) "on" else "denied")
     .put("phone", JSONObject().put("apps", PhoneInbox.chosen(context).size).put("allowed", PhoneInbox.allowed(context)))
-    .put("pins", ShortcutManagerCompat.isRequestPinShortcutSupported(context)).toString()
+    .put("pins", ShortcutManagerCompat.isRequestPinShortcutSupported(context)).put("app", Updates.state.value.toJson()).toString()

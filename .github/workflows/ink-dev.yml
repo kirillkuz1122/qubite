@@ -123,6 +123,8 @@ jobs:
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -Pabi=x86_64
           mkdir -p "$GITHUB_WORKSPACE/checks"
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$GITHUB_WORKSPACE/checks/"
+          ./gradlew --no-daemon :app:assembleDebug -Pabi=x86_64 -PversionCode=2 -PversionName=0.1.2
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/checks/app-debug-next.apk"
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -143,8 +145,9 @@ jobs:
             python3 apps/android/ci/canvas.py checks; echo $? > canvas.code
             mkdir -p shots && mv shots canvas-shots
             adb shell "setprop debug.qubite.site ''"
+            python3 apps/android/ci/update.py checks; echo $? > update.code
             python3 apps/android/ci/tablet.py checks/app-debug.apk; echo $? > tablet.code
-            test "$(cat canvas.code)$(cat tablet.code)" = 00
+            test "$(cat canvas.code)$(cat update.code)$(cat tablet.code)" = 000
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

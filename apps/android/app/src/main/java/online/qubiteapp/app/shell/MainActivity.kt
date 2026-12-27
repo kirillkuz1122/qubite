@@ -45,10 +45,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.style.TextAlign
@@ -83,6 +89,7 @@ import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.Keep
+import online.qubiteapp.app.ui.Loader
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.Notice
 import online.qubiteapp.app.ui.QButton
@@ -98,7 +105,8 @@ class MainActivity : ComponentActivity() {
     private var offline by mutableStateOf(false)
     /** Растёт после отправки: место для письма пора очистить. */
     private var cleared by mutableIntStateOf(0)
-    private var update by mutableStateOf<Updates.Update?>(null)
+    /** «Позже»: до следующего запуска не напоминать. */
+    private var later by mutableStateOf(false)
     private var pickFiles: ValueCallback<Array<Uri>>? = null
     private var askedByPage: PermissionRequest? = null
     private var askedPlace: Pair<String, GeolocationPermissions.Callback>? = null
@@ -155,7 +163,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         val path = path(intent)
         if (path != null && savedInstanceState == null) web.loadUrl(SITE + path) else if (web.url == null) web.loadUrl(SITE + "/home")
-        lifecycleScope.launch { update = Updates.check(this@MainActivity) }
+        // Настройки показывают ход обновления.
+        lifecycleScope.launch { Updates.state.collect { tellDevice() } }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
     }
@@ -211,6 +220,7 @@ class MainActivity : ComponentActivity() {
         if (ours(web.url?.toUri())) web.evaluateJavascript("window.dispatchEvent(new Event('qubite:drawing'))", null)
         InkSync.poke(this, (application as QubiteApp).scope, wait = 1_500)
         // Могли что-то разрешить в настройках Android; колокольчик на экране — системные уведомления не нужны.
+        lifecycleScope.launch { Updates.check(applicationContext) }
         tellDevice(); Notices.watching = true; Notices.soon(this); Outbox.later(this)
     }
     override fun onPause() {
@@ -382,6 +392,9 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun openPhoneInbox() = ui { startActivity(Intent(this@MainActivity, PhoneInboxActivity::class.java)) }
         @JavascriptInterface fun pinSection(path: String) = ui { Section.of(path)?.pin(this@MainActivity) }
         @JavascriptInterface fun pinWidget() = ui { NoteWidget.pin(this@MainActivity) }
+        /** Есть ли новая версия приложения; ответ — событие `qubite:device`. */
+        @JavascriptInterface fun checkUpdate() = ui { lifecycleScope.launch { Updates.check(applicationContext, asked = true) } }
+        @JavascriptInterface fun installUpdate() = ui { Updates.install(application as QubiteApp) }
         @JavascriptInterface fun save(name: String, type: String, data: String) = ui { saveFile(name, type, data) }
     }
 
@@ -418,15 +431,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            Keep(update.takeIf { !offering }) { news ->
-                Notice({ update = null }) {
-                    FloatingPanel {
-                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QText("Есть Qubite ${news.name}", QText.ui, c.ink, Modifier.weight(1f, fill = false))
-                            QButton("Позже", { update = null }, kind = ButtonKind.Quiet)
-                            QButton("Скачать", { outside(news.url.toUri()); update = null }, kind = ButtonKind.Fill)
-                        }
-                    }
+            val news by Updates.state.collectAsState()
+            Keep(!later && !offering && news.update != null) { Notice({ later = true }) { UpdateCard(news, { Updates.install(application as QubiteApp) }) { later = true } } }
+        }
+    }
+
+    /** «Вышла новая версия»: обновить отсюда же, с ходом скачивания. */
+    @Composable
+    private fun UpdateCard(now: Updates.State, install: () -> Unit, close: () -> Unit) {
+        val c = LocalColors.current; val name = now.update?.name.orEmpty()
+        FloatingPanel {
+            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QText(
+                        now.problem ?: when (now.step) { Updates.Step.Loading -> "Скачиваю Qubite $name"; Updates.Step.Installing -> "Ставлю Qubite $name: он закроется на несколько секунд"; else -> "Вышел Qubite $name" },
+                        QText.ui, if (now.problem != null) c.redInk else c.ink, Modifier.weight(1f, fill = false),
+                    )
+                    if (!now.busy) { QButton("Позже", close, kind = ButtonKind.Quiet); QButton(if (now.problem != null) "Ещё раз" else "Обновить", install, kind = ButtonKind.Fill) }
+                    else Box(Modifier.heightIn(min = 44.dp).padding(end = 8.dp), contentAlignment = Alignment.Center) { if (now.step == Updates.Step.Loading) QText("${(now.part * 100).toInt()}%", QText.small, c.mute) else Loader() }
+                }
+                if (now.step == Updates.Step.Loading) Box(Modifier.padding(end = 8.dp, bottom = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.panel2)) {
+                    Box(Modifier.fillMaxWidth(now.part.coerceIn(0f, 1f)).height(4.dp).background(c.orange))
                 }
             }
         }

@@ -46,6 +46,10 @@ export interface QubiteAndroid {
   pinSection?(path: string): void;
   /** Поставить виджет быстрой записи. */
   pinWidget?(): void;
+  /** Есть ли новая версия приложения; ответ — событие `qubite:device`. */
+  checkUpdate?(): void;
+  /** Скачать новую версию и поставить; ход — теми же событиями. */
+  installUpdate?(): void;
 }
 
 /** Состояние планшета для «Настройки → Планшет». */
@@ -56,6 +60,20 @@ export interface DeviceState {
   phone: { apps: number; allowed: boolean };
   /** Рабочий стол умеет принимать значки и виджеты. */
   pins: boolean;
+  /** Само приложение и его обновление. */
+  app?: AppUpdate;
+}
+
+export interface AppUpdate {
+  /** Какая версия стоит. */
+  version: string;
+  /** Какая вышла; `null` — новее не нашлось или ещё не спрашивали. */
+  latest: string | null;
+  step: 'quiet' | 'asking' | 'fresh' | 'found' | 'loading' | 'installing';
+  /** Доля скачанного, 0…1. */
+  part: number;
+  /** Почему не вышло. */
+  problem: string | null;
 }
 
 /** Состояние планшета изменилось: человек вернулся из системного окна. */

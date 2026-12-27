@@ -260,6 +260,17 @@ fun <T> Segmented(options: List<Pair<T, String>>, value: T, onPick: (T) -> Unit,
     }
 }
 
+/** Один из фильтров в ряду: папка, вид. */
+@Composable
+fun Chip(text: String, on: Boolean, pick: () -> Unit) {
+    val c = LocalColors.current; val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier.heightIn(min = 44.dp).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
+            .clickable(role = Role.Tab, onClick = pick).semantics { selected = on }.padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
+}
+
 /** Ползунок с подписью и значением. */
 @Composable
 fun QSlider(label: String, value: Float, onValue: (Float) -> Unit, shown: String, modifier: Modifier = Modifier) {

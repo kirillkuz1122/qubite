@@ -14,7 +14,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -52,9 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -82,6 +78,7 @@ import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.DotTitle
@@ -266,16 +263,6 @@ class LibraryActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    @Composable
-    private fun Chip(text: String, on: Boolean, pick: () -> Unit) {
-        val c = LocalColors.current; val shape = RoundedCornerShape(10.dp)
-        Box(
-            Modifier.heightIn(min = 44.dp).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
-                .clickable(role = Role.Tab, onClick = pick).semantics { selected = on }.padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
     }
 
     @OptIn(ExperimentalFoundationApi::class)

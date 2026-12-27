@@ -152,6 +152,9 @@ object Notices {
         soon(context)
     }
 
+    /** Приложение обновилось. Открыться само оно не может, поэтому зовёт уведомлением. */
+    fun updated(context: Context, name: String) = show(context, "update", AGENT, "Qubite обновлён до $name", "Нажмите, чтобы открыть", null, emptyList())
+
     // ------------------------------------------------------------ колокольчик
 
     private fun seen(context: Context): JSONObject = JSONObject(prefs(context).getString("seen", "{}").orEmpty())
@@ -201,7 +204,10 @@ class NoticeReceiver : BroadcastReceiver() {
                 WorkManager.getInstance(app).enqueue(OneTimeWorkRequestBuilder<NoticeWorker>().setInputData(workDataOf("id" to id, "answer" to intent.getStringExtra("answer")))
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
             }
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> { Notices.rewind(app); Outbox.later(app) }
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                Notices.rewind(app); Outbox.later(app)
+                if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updates.replaced(app)
+            }
         }
     }
     companion object { const val RING = "online.qubiteapp.app.RING"; const val READ = "online.qubiteapp.app.READ"; const val ANSWER = "online.qubiteapp.app.ANSWER" }

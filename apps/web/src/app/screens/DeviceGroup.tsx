@@ -1,6 +1,12 @@
 import { Button, Switch } from '@qubite/ui';
 import { useSyncExternalStore } from 'react';
-import { androidApp, DEVICE_CHANGED, type DeviceState } from '../android';
+import {
+  androidApp,
+  DEVICE_CHANGED,
+  type AppUpdate,
+  type DeviceState,
+  type QubiteAndroid,
+} from '../android';
 import { SecHead } from '../parts';
 
 /** Разделы, которые можно вынести отдельным значком: те же, что в меню. */
@@ -27,6 +33,45 @@ const subscribe = (changed: () => void) => {
 };
 const snapshot = () => androidApp()?.device?.() ?? '';
 
+const whatNow = ({ version, latest, step, part, problem }: AppUpdate): string => {
+  if (problem) return problem;
+  switch (step) {
+    case 'asking':
+      return 'ищу новую версию…';
+    case 'fresh':
+      return `версия ${version}, новее нет`;
+    case 'found':
+      return `стоит ${version}, вышла ${latest}`;
+    case 'loading':
+      return `скачиваю ${latest}: ${Math.round(part * 100)}%`;
+    case 'installing':
+      return `ставлю ${latest}: Qubite закроется на несколько секунд`;
+    default:
+      return `версия ${version}`;
+  }
+};
+
+/** Новая версия одной кнопкой: приложение само скачает и поставит её, на GitHub ходить не нужно. */
+function AppVersion({ app, now }: { app: QubiteAndroid; now: AppUpdate }) {
+  const busy = now.step === 'asking' || now.step === 'loading' || now.step === 'installing';
+  return (
+    <div className="set" data-obj="set-app">
+      <span className="lbl" aria-live="polite">
+        Приложение Qubite<small>{whatNow(now)}</small>
+      </span>
+      {now.latest && !busy ? (
+        <Button size="sm" variant="fill" onClick={() => app.installUpdate?.()}>
+          Обновить
+        </Button>
+      ) : (
+        <Button size="sm" disabled={busy} onClick={() => app.checkUpdate?.()}>
+          Проверить
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** «Планшет»: что умеет само приложение. В браузере и в старом приложении блока нет. */
 export function DeviceGroup() {
   const json = useSyncExternalStore(subscribe, snapshot);
@@ -38,6 +83,7 @@ export function DeviceGroup() {
     <>
       <SecHead text="ПЛАНШЕТ" label="Планшет" />
       <div className="group panel">
+        {device.app && <AppVersion app={app} now={device.app} />}
         <div className="set" data-obj="set-notices">
           <span className="lbl">
             Уведомления Qubite<small>{NOTICES[device.notices]}</small>

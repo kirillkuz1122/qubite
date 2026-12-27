@@ -68,6 +68,7 @@ import online.qubiteapp.app.ink.view.insertTable
 import online.qubiteapp.app.ink.view.newScheme
 import online.qubiteapp.app.ink.view.paste
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.IconButton
@@ -118,7 +119,7 @@ private fun FromQubite(board: Board, put: (List<Card>) -> Unit) {
     val chosen = remember { mutableStateListOf<Card>() }
     LaunchedEffect(words, kind) { if (found != null) delay(TYPING_MS); found = board.find(words, kind) }
     QField(words, { words = it }, "Найти по названию", Modifier.fillMaxWidth(), action = ImeAction.Search)
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((one, title) in KINDS) Chip(title, kind == one) { kind = one }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(LIST).verticalScroll(rememberScrollState())) {
@@ -134,14 +135,6 @@ private fun FromQubite(board: Board, put: (List<Card>) -> Unit) {
         }
     }
     QButton(if (chosen.size > 1) "Положить на лист: ${chosen.size}" else "Положить на лист", { put(chosen.toList()) }, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = chosen.isNotEmpty())
-}
-
-@Composable
-private fun Chip(title: String, on: Boolean, pick: () -> Unit) {
-    val c = LocalColors.current
-    Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Tab, onClick = pick).semantics { selected = on }.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-        QText(title, QText.small, if (on) c.ink else c.mute, maxLines = 1)
-    }
 }
 
 @Composable

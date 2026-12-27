@@ -9910,6 +9910,112 @@
         }
       }
     },
+    "/api/v1/ink/board": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Что положить на доску: свои документы, дела, проекты и события.",
+        "operationId": "ink_board_find",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Слова из названия; пусто — то, что меняли недавно.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Только один вид: `docs.page`, `planner.task`, `planner.project` или `calendar.event`.",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Свежие сверху, до 40; только из открытых человеку разделов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkBoard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Незнакомый вид или длинный поиск",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права читать Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["ink"],
+        "summary": "Свежее состояние карточек листа. Удалённого и чужого в ответе нет.",
+        "operationId": "ink_board",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InkBoardAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Карточки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkBoard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Больше 200 карточек",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права читать Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ink/join": {
       "post": {
         "tags": ["ink"],
@@ -11660,6 +11766,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NoticeItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужно войти",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/upcoming": {
+      "get": {
+        "tags": ["notifications"],
+        "summary": "Напоминания на двое суток вперёд. Приложение на планшете ставит по ним свои будильники:\nнапоминание приходит вовремя и без сети, и без службы push.",
+        "operationId": "upcoming_notices",
+        "responses": {
+          "200": {
+            "description": "Ранние сверху",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpcomingNotices"
                 }
               }
             }
@@ -17084,6 +17219,81 @@
         },
         "additionalProperties": false
       },
+      "InkBoard": {
+        "type": "object",
+        "required": ["cards"],
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkCard"
+            }
+          }
+        }
+      },
+      "InkBoardAsk": {
+        "type": "object",
+        "required": ["ids"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Что лежит на листе, до 200."
+          }
+        },
+        "additionalProperties": false
+      },
+      "InkCard": {
+        "type": "object",
+        "description": "Карточка: то, что видно на листе.",
+        "required": ["id", "kind", "title", "note", "revision", "done", "tasks", "tasks_done"],
+        "properties": {
+          "date": {
+            "type": ["string", "null"],
+            "description": "Срок дела или день события по часам Qubite: `2026-12-28`."
+          },
+          "done": {
+            "type": "boolean",
+            "description": "Дело сделано, проект в архиве."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`docs.page`, `planner.task`, `planner.project` или `calendar.event`."
+          },
+          "note": {
+            "type": "string",
+            "description": "Начало документа, заметка к делу или проекту, место события."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "С этой версией дело отмечают выполненным."
+          },
+          "tasks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Сколько дел в проекте и сколько из них сделано."
+          },
+          "tasks_done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "time": {
+            "type": ["string", "null"],
+            "description": "`16:00`; у события на весь день и дела без времени — нет."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "InkChange": {
         "type": "object",
         "description": "Что поменять у тетради; чего нет — остаётся.",
@@ -17321,7 +17531,7 @@
           },
           "folder": {
             "type": "string",
-            "description": "Папка; пусто — без папки."
+            "description": "Папка; пусто — без папки. У чужой тетради папка, предмет и привязка не видны."
           },
           "hits": {
             "type": "array",
@@ -21233,6 +21443,43 @@
         "properties": {
           "enabled": {
             "type": "boolean"
+          }
+        }
+      },
+      "UpcomingNotice": {
+        "type": "object",
+        "description": "Напоминание, которое ещё впереди.",
+        "required": ["object_id", "at", "title", "body", "why"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "body": {
+            "type": "string"
+          },
+          "object_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Дело, о котором напомнят."
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
+      "UpcomingNotices": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingNotice"
+            }
           }
         }
       },
