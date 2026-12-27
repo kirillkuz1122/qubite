@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Framed
 import online.qubiteapp.app.ink.model.Gone
@@ -175,6 +176,18 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         saveSoon()
         version++
         onChange(page, Difference(now, next).places)
+    }
+
+    /** Карточки Qubite узнали новое: название, срок, «готово». Человек лист не правил, поэтому отменять нечего. */
+    fun know(page: DocPage, cards: List<Card>) {
+        val now = page.content ?: return
+        if (cards.isEmpty() || closed || hold) return
+        val news = cards.associateBy { it.id }; val places = ArrayList<Box>()
+        page.content = now.with(now.items.map { old -> news[old.id]?.also { places += old.bounds; places += it.bounds } ?: old })
+        dirty += page.info.id; saving = true
+        saveSoon()
+        version++
+        onChange(page, places)
     }
 
     fun undo() = step(done, undone) { it.after to it.before }

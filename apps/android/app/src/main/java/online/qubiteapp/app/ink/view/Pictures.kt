@@ -17,12 +17,12 @@ object Pictures {
     private const val MEMORY_KB = 96 * 1024
     private val shown = object : LruCache<String, Bitmap>(MEMORY_KB) { override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount / 1024 }
 
-    /** Картинка шириной не меньше [pixels] (или вся, если мельче). null — файла ещё нет или он не читается. */
-    fun get(file: File, pixels: Int): Bitmap? {
-        var sample = 1
-        val size = sizes[file.path] ?: size(file)?.also { sizes.put(file.path, it) } ?: return null
+    /** Картинка шириной не меньше [pixels] (или вся, если мельче). null — файла ещё нет или он не читается. [version] — у файла, который переписывают: обложка. */
+    fun get(file: File, pixels: Int, version: Long = 0): Bitmap? {
+        var sample = 1; val name = "${file.path}:$version"
+        val size = sizes[name] ?: size(file)?.also { sizes.put(name, it) } ?: return null
         while (size.first / (sample * 2) >= pixels) sample *= 2
-        val key = "${file.path}:$sample"
+        val key = "$name:$sample"
         return shown[key] ?: BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.also { shown.put(key, it) }
     }
 

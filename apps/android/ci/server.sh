@@ -6,7 +6,7 @@
 # Нужны Docker и запущенный эмулятор. Отладочная сборка приложения сама узнаёт адрес (src/debug/…/Site.kt),
 # а проверки TogetherTest без него пропускаются.
 set -euo pipefail
-home="$(realpath "$1")"; work="${2:-$(mktemp -d)}"; mkdir -p "$work"
+home="$(realpath "$1")"; work="${2:-$(mktemp -d)}"; mkdir -p "$work"; work="$(realpath "$work")"
 export DATABASE_URL=postgres://qubite:qubite@127.0.0.1:55434/postgres
 
 docker run -d --name qubite-ci-db -e POSTGRES_USER=qubite -e POSTGRES_PASSWORD=qubite -p 127.0.0.1:55434:5432 pgvector/pgvector:0.8.7-pg18-trixie > /dev/null

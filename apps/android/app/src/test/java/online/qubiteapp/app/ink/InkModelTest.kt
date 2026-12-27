@@ -24,6 +24,7 @@ import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkMerge
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Layer
+import online.qubiteapp.app.ink.model.Mate
 import online.qubiteapp.app.ink.model.Notebook
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.PageStyle
@@ -224,6 +225,33 @@ class InkModelTest {
         assertEquals("сегодня в 1:05", at("2026-12-26T20:05:00Z"))
         assertEquals("вчера в 23:59", at("2026-12-26T18:59:00Z"))
         assertEquals("1 декабря, 15:00", at("2026-12-01T10:00:00Z"))
+    }
+
+    @Test fun qubiteCardsStayThemselves() {
+        val mate = Mate(Mate.Kind.Task, "01900000-0000-7000-8000-0000000000a3", "me", date = "2027-01-15", time = "16:00")
+        val card = Card("https://q.test/planner?task=1", "Решить № 5", "Сила", "", false, Frame(200f, 50f, 400f, 80f), Place(1), mate = mate)
+        val link = Card("https://ya.ru", "Яндекс", "ya.ru", "", false, Frame(200f, 250f, 400f, 80f), Place(1))
+        val back = InkCodec.decode(InkCodec.encode(Content(listOf(card, link)))).items.map { it as Card }
+        assertEquals(listOf(mate, null), back.map { it.mate }); assertEquals(card.id, back[0].id)
+        assertEquals("копия — про то же дело", mate, (card.moved(10f, 0f) as Card).mate)
+        // Узнала новое — но для отмены и слияния это прежний предмет.
+        val news = back[0].known("Решить № 5 и № 7", "", mate.copy(done = true), back[0].frame)
+        assertEquals(card.id, news.id); assertEquals(card.place, news.place); assertTrue(news.mate!!.done)
+        assertEquals(1, InkMerge.merge(setOf(card.id), Content(listOf(news)), Content(listOf(card))).items.size)
+        assertNull("вид из новой версии — просто ссылка", Mate.of(mate.toJson().put("kind", "music.album")))
+    }
+
+    @Test fun qubiteCardsSayTheMainThing() {
+        val today = LocalDate.of(2026, 12, 27)
+        fun line(mate: Mate, note: String = "") = mate.line(note, today)
+        val task = Mate(Mate.Kind.Task, "1", "me"); val project = Mate(Mate.Kind.Project, "1", "me")
+        assertEquals("Без срока", line(task)); assertEquals("Пн, 28 дек", line(task.copy(date = "2026-12-28")))
+        assertEquals("Пт, 15 янв 2027, 16:00 · Сила", line(task.copy(date = "2027-01-15", time = "16:00"), "Сила"))
+        assertEquals("Сделано", line(task.copy(date = "2026-12-28", done = true)))
+        assertEquals("Дел пока нет", line(project)); assertEquals("3 из 21 дела", line(project.copy(count = 21, ready = 3))); assertEquals("3 из 11 дел", line(project.copy(count = 11, ready = 3)))
+        assertEquals("Листов: 5", line(Mate(Mate.Kind.Ink, "1", "me", count = 5))); assertEquals("Удалено в Qubite", line(task.copy(gone = true)))
+        assertTrue(task.copy(date = "2026-12-26").late(today)); assertFalse(task.copy(date = "2026-12-27").late(today)); assertFalse(task.copy(date = "2026-12-26", done = true).late(today))
+        assertEquals("/planner?task=1", task.path); assertEquals("/docs/1", Mate(Mate.Kind.Doc, "1", "me").path)
     }
 
     @Test fun layersDecideWhatIsSeenAndFree() {

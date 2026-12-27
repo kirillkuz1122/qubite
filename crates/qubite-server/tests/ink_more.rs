@@ -642,3 +642,143 @@ async fn model_reads_checks_and_listens() {
         heard.body
     );
 }
+
+#[tokio::test]
+async fn board_shows_live_cards_from_open_sections() {
+    let (_test_db, db, address) = common::setup(AuthSettings::default()).await;
+    let mut me = common::logged_in(address).await;
+    let [doc, project, task, read] = [(); 4].map(|()| Uuid::now_v7());
+    let create = |id: Uuid, kind: &str, title: &str, fields: Value| {
+        json!({ "op_id": Uuid::now_v7(), "object_id": id, "kind": "create",
+            "object_type": kind, "title": title, "fields": fields })
+    };
+    let push = |ops: Vec<Value>| json!({ "device_id": Uuid::now_v7(), "ops": ops });
+    let made = me
+        .post_json(
+            address,
+            "/api/v1/sync/push",
+            push(vec![
+                create(doc, "docs.page", "Закон Гука", json!({})),
+                create(project, "planner.project", "Пружины", json!({})),
+                create(
+                    task,
+                    "planner.task",
+                    "Решить № 5",
+                    json!({ "due_date": "2027-01-15", "due_time": "16:00",
+                        "project_id": project, "notes": "**Сила** упругости" }),
+                ),
+                create(
+                    read,
+                    "planner.task",
+                    "Прочитать § 12",
+                    json!({ "project_id": project }),
+                ),
+            ]),
+        )
+        .await;
+    for result in made.body["results"].as_array().unwrap() {
+        assert_eq!(result["status"], "applied", "{result}");
+    }
+    sqlx::query("UPDATE docs_pages SET body = '# Закон Гука\n\nF = kx' WHERE object_id = $1")
+        .bind(doc)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    // Повторяется каждую неделю, началось десять недель назад: ближайший раз — через час.
+    let day = 86_400_000;
+    let soon = qubite_planner::millis(time::OffsetDateTime::now_utc()) + 3_600_000;
+    let lesson = me
+        .post_json(
+            address,
+            "/api/calendar/events",
+            json!({ "title": "Урок физики", "starts_at": soon - 70 * day,
+                "ends_at": soon - 70 * day + 2_400_000, "place": "Кабинет 12",
+                "recurrence": { "freq": "weekly" } }),
+        )
+        .await;
+    assert_eq!(lesson.status, 201, "{}", lesson.body);
+    let lesson: Uuid = lesson.body["id"].as_str().unwrap().parse().unwrap();
+
+    let ask = json!({ "ids": [doc, project, task, read, lesson, Uuid::now_v7()] });
+    let board = me
+        .post_json(address, "/api/v1/ink/board", ask.clone())
+        .await;
+    let card = |body: &Value, id: Uuid| -> Value {
+        let cards = body["cards"].as_array().unwrap();
+        cards
+            .iter()
+            .find(|card| card["id"] == json!(id))
+            .unwrap_or(&Value::Null)
+            .clone()
+    };
+    assert_eq!(
+        board.body["cards"].as_array().unwrap().len(),
+        5,
+        "{}",
+        board.body
+    );
+    let hooke = card(&board.body, doc);
+    assert_eq!(
+        (&hooke["kind"], &hooke["note"]),
+        (&json!("docs.page"), &json!("Закон Гука F = kx"))
+    );
+    let springs = card(&board.body, project);
+    assert_eq!(
+        (&springs["tasks"], &springs["tasks_done"]),
+        (&json!(2), &json!(0))
+    );
+    let solve = card(&board.body, task);
+    assert_eq!(solve["note"], "Сила упругости");
+    assert_eq!(
+        (&solve["date"], &solve["time"], &solve["done"]),
+        (&json!("2027-01-15"), &json!("16:00"), &json!(false))
+    );
+    // Часы платформы — Екатеринбург, UTC+5.
+    let at = time::OffsetDateTime::from_unix_timestamp(soon / 1000 + 5 * 3600).unwrap();
+    let physics = card(&board.body, lesson);
+    assert_eq!(physics["note"], "Кабинет 12");
+    assert_eq!(
+        (&physics["date"], &physics["time"]),
+        (
+            &json!(qubite_planner::format_date(at.date())),
+            &json!(qubite_planner::format_time(at.time()))
+        )
+    );
+
+    // «Готово» с карточки — обычная правка дела; доска сразу видит её и у проекта.
+    let done = push(vec![json!({
+        "op_id": Uuid::now_v7(), "object_id": task, "kind": "patch",
+        "base_revision": solve["revision"], "fields": { "status": "done" },
+    })]);
+    let done = me.post_json(address, "/api/v1/sync/push", done).await;
+    assert_eq!(done.body["results"][0]["status"], "applied", "{}", done.body);
+    let board = me
+        .post_json(address, "/api/v1/ink/board", ask.clone())
+        .await;
+    assert_eq!(card(&board.body, task)["done"], true);
+    assert_eq!(card(&board.body, project)["tasks_done"], 1);
+
+    // Поиск: по названию, по виду, сделанное — в конце.
+    let found = me
+        .get(address, "/api/v1/ink/board?q=%D0%B3%D1%83%D0%BA")
+        .await;
+    assert_eq!(found.body["cards"][0]["id"], json!(doc), "{}", found.body);
+    let tasks = me.get(address, "/api/v1/ink/board?kind=planner.task").await;
+    let ids: Vec<&Value> = tasks.body["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| &card["id"])
+        .collect();
+    assert_eq!(ids, [&json!(read), &json!(task)]);
+    let wrong = me.get(address, "/api/v1/ink/board?kind=ink.notebook").await;
+    assert_eq!(wrong.status, 400);
+
+    // Человеку открыто только «Рисование»: ни чужого, ни закрытых разделов он не видит.
+    let (_, mut guest) = friend(&db, address, &mut me).await;
+    let board = guest.post_json(address, "/api/v1/ink/board", ask).await;
+    assert_eq!(
+        (board.status.as_u16(), &board.body["cards"]),
+        (200, &json!([]))
+    );
+}

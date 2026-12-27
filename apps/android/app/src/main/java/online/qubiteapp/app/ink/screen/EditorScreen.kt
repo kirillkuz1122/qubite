@@ -82,6 +82,7 @@ import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.Mate
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Scheme
@@ -211,6 +212,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
         view.onScribed = { writing = it }
+        view.onRing = { card -> scope.launch { activity.board.tick(card)?.let(::say) } }
         view.onDeed = { if (it == Deed.Bare) { bare = !bare; pop = null; side.close() } }
         view.swipes = side
     }
@@ -450,7 +452,11 @@ private fun BoxScope.SelectionBar(
     Box(Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.width(bar), contentAlignment = Alignment.Center) {
         FloatingPanel {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (one is Card) QButton(if (one.film) "Смотреть" else "Открыть", {
+                val mate = (one as? Card)?.mate
+                if (mate != null) {
+                    if (!mate.gone) QButton("Открыть", { if (mate.kind == Mate.Kind.Ink) EditorActivity.open(activity, mate.id) else MainActivity.open(activity, mate.path) }, kind = ButtonKind.Fill)
+                    if (mate.kind == Mate.Kind.Task && !mate.gone) QButton(if (mate.done) "Вернуть" else "Готово", { view.onRing(one) }, kind = ButtonKind.Quiet)
+                } else if (one is Card) QButton(if (one.film) "Смотреть" else "Открыть", {
                     try { context.startActivity(Intent(Intent.ACTION_VIEW, one.url.toUri())) } catch (_: ActivityNotFoundException) { say("Нет приложения, чтобы открыть ссылку") }
                 }, kind = ButtonKind.Fill)
                 else if (one is Graph) QButton("Двигать числа", { pop(Pop.Graph) }, kind = ButtonKind.Fill)

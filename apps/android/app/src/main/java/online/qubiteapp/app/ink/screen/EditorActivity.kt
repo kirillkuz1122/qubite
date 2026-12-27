@@ -18,10 +18,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
@@ -31,6 +34,7 @@ import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.sync.Board
 import online.qubiteapp.app.ink.sync.Comments
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Live
@@ -54,6 +58,9 @@ class EditorActivity : ComponentActivity() {
     lateinit var live: Live
         private set
     lateinit var comments: Comments
+        private set
+    /** Карточки Qubite на листах. */
+    lateinit var board: Board
         private set
     private var pdf: PdfPages? = null
     var broken by mutableStateOf(false)
@@ -84,7 +91,7 @@ class EditorActivity : ComponentActivity() {
         doc = InkDocument(store, book.id, app.scope) { InkSync.poke(app, app.scope) }
         view = InkView(this, doc, settings, lifecycleScope)
         live = Live(this, doc, lifecycleScope, view::near)
-        comments = Comments(this, book.id)
+        comments = Comments(this, book.id); board = Board(this, doc)
         lifecycleScope.launch { live.talked.collect { if (it > 0) comments.load() } }
         readTemplates()
         LessonService.rescue(app, book.id)
@@ -96,7 +103,11 @@ class EditorActivity : ComponentActivity() {
             } catch (error: IOException) { Toast.makeText(this@EditorActivity, "PDF этой тетради не открывается", Toast.LENGTH_LONG).show() }
         }
         val aim = intent.getStringExtra(PAGE)
-        lifecycleScope.launch { doc.load(doc.pages.indexOfFirst { it.info.id == aim }.coerceAtLeast(0)); broken = doc.pages.any { it.broken } }
+        lifecycleScope.launch {
+            doc.load(doc.pages.indexOfFirst { it.info.id == aim }.coerceAtLeast(0)); broken = doc.pages.any { it.broken }
+            // Дело могли сделать на сайте, документ — переименовать: сразу, после возвращения с сайта и раз в минуту.
+            repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { board.refresh(); delay(BOARD_MS) } }
+        }
         // Пришли из поиска: показать лист и место на нём.
         if (aim != null && savedInstanceState == null) view.reveal(aim, intent.getFloatArrayExtra(AT)?.takeIf { it.size == 4 }?.let { Box(it[0], it[1], it[0] + it[2], it[1] + it[3]) })
         lifecycleScope.launch { store.outsideChanges.collect { change ->
@@ -212,6 +223,7 @@ class EditorActivity : ComponentActivity() {
         private const val ID = "id"
         private const val PAGE = "page"
         private const val AT = "at"
+        private const val BOARD_MS = 60_000L
         /** [page] и [at] (x, y, ширина, высота) — куда смотреть. */
         fun intent(context: Context, id: String, page: String? = null, at: FloatArray? = null): Intent = Intent(context, EditorActivity::class.java).putExtra(ID, id).putExtra(PAGE, page).putExtra(AT, at)
         fun open(context: Context, id: String, page: String? = null, at: FloatArray? = null) = context.startActivity(intent(context, id, page, at))

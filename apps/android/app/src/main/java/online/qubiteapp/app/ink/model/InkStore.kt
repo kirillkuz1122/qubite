@@ -129,8 +129,12 @@ class InkStore private constructor(private val root: File) {
         outside.tryEmit(OutsideChange(notebook, info.id, before, merged))
     }
 
-    /** Картинка, звук или шаблон тетради. Имена даём сами: `<uuid>.<тип>`. */
-    fun file(notebook: String, name: String): File? = if (FILE.matches(name)) File(files(notebook), name) else null
+    /** Картинка, звук или шаблон тетради. Имена даём сами: `<uuid>.<тип>`; `cover:<id>` — обложка другого рисунка, он лежит на доске карточкой. */
+    fun file(notebook: String, name: String): File? = when {
+        FILE.matches(name) -> File(files(notebook), name)
+        name.startsWith(COVER) -> try { cover(name.removePrefix(COVER)) } catch (_: IllegalArgumentException) { null }
+        else -> null
+    }
     fun files(notebook: String) = File(dir(notebook), "files")
     /** Скопировать файл из тетради в тетрадь; false — он там уже есть или его нет и здесь. */
     fun lend(from: String, to: String, name: String): Boolean {
@@ -170,6 +174,7 @@ class InkStore private constructor(private val root: File) {
     }
 
     companion object {
+        const val COVER = "cover:"
         private const val TAG = "QubiteInk"
         private const val META = "meta.json"
         private const val BASES = "bases"

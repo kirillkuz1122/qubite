@@ -27,6 +27,7 @@ import online.qubiteapp.app.ink.model.Foreign
 import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkItem
+import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.PageStyle
@@ -56,6 +57,7 @@ class PagePainter(private val files: (String) -> File? = { null }) {
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val neat = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     private val way = Path()
+    private val mates = MatePainter()
 
     /**
      * [ox], [oy] — где на холсте левый верхний угол листа, [scale] — пикселей в единице листа, [area] — видимая часть
@@ -104,7 +106,8 @@ class PagePainter(private val files: (String) -> File? = { null }) {
             is TextBox -> framed(canvas, item.frame) { text(canvas, RichText.layout(item), 0f, 0f, Brushes.visible(item.color, dark)) }
             is Picture -> picture(canvas, item, scale)
             is Table -> table(canvas, item, scale, dark)
-            is Card -> card(canvas, item, scale, dark)
+            is Card -> if (item.mate == null) card(canvas, item, scale, dark)
+                else framed(canvas, item.frame) { mates.draw(canvas, item, item.mate, scale, dark) { pixels -> files(InkStore.COVER + item.mate.id)?.let { Pictures.get(it, pixels, it.lastModified()) } } }
             is Tape -> tape(canvas, item)
             is Graph -> framed(canvas, item.frame) { GraphPainter.draw(canvas, item, scale, dark) }
             is Scheme -> framed(canvas, item.frame) { Schemes.draw(canvas, item, scale, dark) }

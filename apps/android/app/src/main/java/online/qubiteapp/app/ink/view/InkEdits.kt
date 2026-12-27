@@ -95,6 +95,18 @@ fun InkView.insertCard(url: String, title: String, note: String, picture: String
     listOf(Card(url, title, note, picture, film, Frame(x, y, width, 130f), place(page)))
 }
 
+/** Карточки Qubite: столбиком, а много — в два, по порядку выбора. */
+fun InkView.insertMates(cards: List<Card>) = insert { page, x, y, wide, high ->
+    val columns = if (cards.size > 3 && wide >= Mates.WIDTH * 2 + BETWEEN) 2 else 1
+    val width = minOf(Mates.WIDTH, (wide - BETWEEN * (columns - 1)) / columns)
+    val sized = cards.map { it.copy(frame = Frame(0f, 0f, width, it.frame.height * width / it.frame.width), place = place(page)) }
+    // Следующая карточка — туда, где столбик короче.
+    val low = FloatArray(columns); val spots = sized.map { card -> val c = low.indices.minBy { low[it] }; (c to low[c]).also { low[c] += card.frame.height + BETWEEN } }
+    val left = x - (width * columns + BETWEEN * (columns - 1)) / 2; val top = y - minOf(low.max() - BETWEEN, high) / 2
+    sized.mapIndexed { i, card -> val (c, at) = spots[i]; card.copy(frame = card.frame.copy(cx = left + c * (width + BETWEEN) + width / 2, cy = top + at + card.frame.height / 2)) }
+}
+private const val BETWEEN = 20f
+
 /** Предметы из библиотеки или скопированные в другой тетради [from]. */
 fun InkView.insertItems(items: List<InkItem>, from: String) {
     val box = items.box() ?: return

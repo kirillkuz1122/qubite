@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
+import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -15,6 +16,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -25,15 +27,18 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.model.Access
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.LiveNote
 import online.qubiteapp.app.shell.MainActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,7 +64,7 @@ class TogetherTest : TabletTest() {
 
         private fun request(method: String, path: String, body: JSONObject?) = Request.Builder().url(SITE + path).apply {
             if (cookies.isNotEmpty()) header("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
-            cookies["qubite_csrf"]?.let { header("X-CSRF-Token", it) }
+            cookies["qubite_csrf"]?.let { header("X-CSRF-Token", it); header("X-Qubite-Account", account) }
             header("Origin", SITE)
         }.method(method, body?.toString()?.toRequestBody("application/json".toMediaType()) ?: if (method == "GET") null else ByteArray(0).toRequestBody()).build()
         fun ask(method: String, path: String, body: JSONObject? = null): JSONObject = http.newCall(request(method, path, body)).execute().use { r ->
@@ -180,6 +185,47 @@ class TogetherTest : TabletTest() {
         store.update(book.id, touch = false) { it.copy(deleted = true) }; sync()
         assertNull(store[book.id]); assertEquals(200, me.status("GET", "/api/v1/ink/${book.id}")); assertEquals(404, anya.status("GET", "/api/v1/ink/${book.id}"))
         me.ask("DELETE", "/api/v1/ink/${book.id}"); enter(me)
+    }
+
+    /** Общая доска: дело, документ, проект и рисунок лежат карточками. «Готово» пером уходит в Planner, а новое из Qubite приходит на лист. */
+    @Test fun boardKeepsUpWithQubite() {
+        assumeTrue("нет сервера рядом", server())
+        val me = Person("kirill@qubite.test"); enter(me); val store = InkStore.of(app)
+        val (task, project, document) = List(3) { UUID.randomUUID().toString() }
+        fun op(id: String, kind: String) = JSONObject().put("op_id", UUID.randomUUID().toString()).put("object_id", id).put("kind", kind)
+        fun push(vararg ops: JSONObject) = me.ask("POST", "/api/v1/sync/push", JSONObject().put("device_id", UUID.randomUUID().toString()).put("ops", JSONArray(ops.toList()))).getJSONArray("results").let { all -> for (i in 0 until all.length()) check(all.getJSONObject(i).getString("status") == "applied") { all } }
+        fun create(id: String, type: String, title: String, fields: JSONObject = JSONObject()) = op(id, "create").put("object_type", type).put("title", title).put("fields", fields)
+        fun there(id: String) = me.ask("POST", "/api/v1/ink/board", JSONObject().put("ids", JSONArray(listOf(id)))).getJSONArray("cards").getJSONObject(0)
+        push(create(project, "planner.project", "Пружины"), create(document, "docs.page", "Закон Гука"),
+            create(task, "planner.task", "Решить № 5 про пружину", JSONObject().put("project_id", project).put("due_date", "2027-01-15").put("due_time", "16:00")))
+        val near = store.create("Чертёж маятника", false, Paper.Grid); store.save(near.id, near.pages[0].id, Content(listOf(stroke(circle(500f, 500f, 260f)), stroke(line(200f, 900f, 800f, 1000f))))); InkSync.cover(store, near.id)
+        val book = store.create("Доска", true, Paper.Dots); store.save(book.id, book.pages[0].id, Content(emptyList()))
+
+        edit(book.id) {
+            press("Вставить"); press("Из Qubite")
+            for (title in listOf("Решить № 5 про пружину", "Закон Гука", "Пружины", "Чертёж маятника")) press(title)
+            shoot("b1-vybor"); press("Положить на лист: 4")
+            until("карточки на листе") { items.size == 4 }; shot("b2-doska")
+            fun card(id: String) = items.map { it as Card }.first { it.mate?.id == id }
+            /** Середина кольца «готово» на экране. */
+            fun ring(): Pair<Float, Float> = card(task).frame.box.let { b -> on { a -> val page = a.doc.pages[0]; (b.left + 31f - a.view.ux(page, 0f)) * a.view.scale to (b.top + 28f - a.view.uy(page, 0f)) * a.view.scale } }
+            // Карточки ещё выделены: касание кольца отмечает дело, а не двигает их.
+            ring().let { (x, y) -> tap(x, y) }
+            until("дело отмечено на листе") { card(task).mate!!.done }; until("дело сделано в Planner") { there(task).getBoolean("done") }
+            until("проект это видит") { card(project).mate!!.ready == 1 }
+            on { it.view.select(null) }; pause(300); shot("b3-gotovo")
+            // Пером: та же точка возвращает дело и не оставляет чернил.
+            on { settings.tool = Tool.Write }
+            ring().let { (x, y) -> pen(line(x - 6, y, x + 6, y + 4, 4)) }
+            until("дело вернулось") { !card(task).mate!!.done && !there(task).getBoolean("done") }; assertEquals("в кольце не рисуют", 4, items.size)
+
+            // Поменяли в Qubite — лист узнал.
+            push(op(document, "set_title").put("base_revision", there(document).getLong("revision")).put("title", "Закон Гука и маятник"), op(project, "delete").put("base_revision", there(project).getLong("revision")))
+            on { a -> a.lifecycleScope.launch { a.board.refresh() } }
+            until("новое название") { card(document).title == "Закон Гука и маятник" }; until("удалённое помечено") { card(project).mate!!.gone }; shot("b4-novoe")
+            on { it.doc.undo() }; assertEquals("вставка отменяется целиком", 0, items.size); on { it.doc.redo() }; assertEquals(4, items.size)
+        }
+        for (id in listOf(book.id, near.id)) store.update(id, touch = false) { it.copy(deleted = true) }; sync()
     }
 
     /** Сайт внутри приложения: раздел, доступ по ссылке, страница по ссылке, PDF в «Загрузки». */

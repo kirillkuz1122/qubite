@@ -63,6 +63,7 @@ import online.qubiteapp.app.ink.engine.twins
 import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.Frame
@@ -115,6 +116,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onPen: (Box?) -> Unit = {}
     /** Планшет написал текст почерком человека: показать, как появляются буквы. */
     var onScribed: (Timeline) -> Unit = {}
+    /** Коснулись кольца на карточке дела: отметить его или вернуть. */
+    var onRing: (Card) -> Unit = {}
     /** Идёт повтор или звук урока: пальцем или пером коснулись листа, а не рисуют. */
     var onTouched: ((DocPage, Float, Float) -> Unit)? = null
     /** Метки комментариев: видны, пока открыт их список. */
@@ -276,7 +279,11 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         contentDescription = "Лист для рисования"
     }
     private val watch: (DocPage?, List<Box>?) -> Unit = { page, boxes ->
-        selection?.let { s -> val now = s.page.items.mapTo(HashSet()) { it.id }; if (lift == null && !now.containsAll(s.ids)) selection = null }
+        selection?.let { s -> if (lift == null) {
+            val now = s.page.items.filter { it.id in s.ids }.associateBy { it.id }
+            // Предмет стёрли — выделять нечего; карточка узнала новое — в выделении тоже новая.
+            if (now.size < s.ids.size) selection = null else if (s.items.any { now[it.id] !== it }) selection = Selection(s.page, s.items.map { now.getValue(it.id) })
+        } }
         publish(if (page == null || boxes == null) page?.let { if (doc.canvas) null else listOf(it.box) } else boxes.map { it.moved(page.left, page.top) })
     }
 
@@ -893,8 +900,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             quick && tapFingers == 1 && pinAt(e.x, e.y) != null -> pinAt(e.x, e.y)?.let { onPin(it.id) }
             quick && tapFingers == 1 && onTouched != null -> pageAt(e.x, e.y)?.let { onTouched?.invoke(it, ux(it, e.x), uy(it, e.y)) }
             quick && tapFingers == 1 -> {
-                if (doc.closed) {} else if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else {
-                    val at = pageAt(e.x, e.y); val content = at?.content
+                val at = pageAt(e.x, e.y); val content = at?.content; val ring = at?.let { ringAt(it, e.x, e.y) }
+                if (doc.closed) {} else if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else if (ring != null) { buzz(); onRing(ring) } else {
                     if (at == null || !peel(at, ux(at, e.x), uy(at, e.y))) {
                         // Пальцем по картинке или тексту — выделить: лассо для них не нужно.
                         val hit = content?.items?.lastOrNull { it is Framed && content.free(it) && it.frame.contains(ux(at, e.x), uy(at, e.y)) }
@@ -998,6 +1005,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         select(null)
         if (!doc.canvas && !loupe && !finger && addPlace().contains(x, y)) { act = Act.Ignore; onAddPage(); return }
         val at = pageAt(x, y)
+        // Текст и заливка срабатывают сразу, поэтому кольцо дела — до них; письмо и лассо решают в конце.
+        if (tool == Tool.Text || tool == Tool.Fill) at?.let { ringAt(it, x, y) }?.let { act = Act.Ignore; buzz(); onRing(it); return }
         when {
             tool == Tool.Erase -> { act = Act.Erase; doc.hold = true; erasedFrom.clear(); erase(x, y) }
             tool == Tool.Lasso -> { act = Act.Lasso; loop.clear(); loop.add(x); loop.add(y) }
@@ -1144,6 +1153,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val page = page ?: return
         if (pen.count == 0) { dropWet(); return }
         pen.finish()
+        if (ticked(page)) return
         if (settings.scribbleErases && kind != PenKind.Highlighter && rail == null && twins.isEmpty() && scratch(page)) return
         val n = pen.count
         val points = FloatArray(n * InkStroke.STRIDE) { val i = it / 4; when (it % 4) { 0 -> lineX(page, i); 1 -> lineY(page, i); 2 -> pen.line[it].coerceIn(0f, 1f); else -> pen.line[it] } }
@@ -1172,6 +1182,21 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     internal fun add(page: DocPage, items: List<InkItem>) {
         doc.edit(page, page.items + items)
         for (item in items) if (item.id !in hidden) fresh += Fresh(page, item, version)
+    }
+
+    /** Карточка дела, в кольцо которой попала точка экрана. */
+    private fun ringAt(page: DocPage, x: Float, y: Float): Card? {
+        val content = page.content ?: return null
+        return content.items.lastOrNull { it is Card && content.layer(it).visible && Mates.ring(it, ux(page, x), uy(page, y)) } as Card?
+    }
+
+    /** Точка или галочка пером в кольце дела — это «готово», а не рисунок. */
+    private fun ticked(page: DocPage): Boolean {
+        val b = Box.of(drawn()) ?: return false
+        val card = ringAt(page, b.left, b.top) ?: return false
+        if (ringAt(page, b.right, b.bottom)?.id != card.id) return false
+        dropWet(); buzz(); onRing(card)
+        return true
     }
 
     /** Зачеркнул написанное — оно стёрлось вместе с зачёркиванием. */
@@ -1456,6 +1481,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val path = FloatArray(loop.size) { if (it % 2 == 0) ux(page, loop[it]) else uy(page, loop[it]) }
             val r = dp(8f) / scale
             val far = loop.indices.step(2).maxOf { hypot(loop[it] - loop[0], loop[it + 1] - loop[1]) }
+            if (far < dp(10f)) ringAt(page, loop[0], loop[1])?.let { loop.clear(); buzz(); onRing(it); return }
             val free = content.items.filter(content::free)
             val chosen = if (far < dp(10f)) listOfNotNull(free.lastOrNull { InkGeometry.hit(it, path[0], path[1], path[0], path[1], r) }) else InkGeometry.inside(free, path)
             if (chosen.isNotEmpty()) selection = Selection(page, together(content, chosen))
@@ -1485,6 +1511,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     private fun carry(x: Float, y: Float) {
         val s = selection ?: return; val l = lift ?: return
+        // Рука чуть дрогнула — это ещё не перенос.
+        if (act == Act.Move && !l.moved && hypot(x - lastX, y - lastY) < dp(3f)) return
+        l.moved = true
         val px = ux(s.page, x); val py = uy(s.page, y); val b = s.box
         lineX = null; lineY = null
         l.turn = when (act) {
@@ -1540,7 +1569,12 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Act.Write -> finishWriting()
             Act.Erase -> finishErasing()
             Act.Lasso -> finishLasso()
-            Act.Move, Act.Resize, Act.Rotate -> drop()
+            Act.Move -> {
+                val held = lift; drop()
+                // Выделенную карточку не сдвинули, а коснулись её кольца.
+                if (held?.moved == false) ringAt(held.page, downX, downY)?.let { buzz(); onRing(it) }
+            }
+            Act.Resize, Act.Rotate -> drop()
             Act.Draw -> finishDraft()
             Act.Tape -> finishTape()
             Act.Pick -> finishPick()

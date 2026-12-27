@@ -151,19 +151,21 @@ class Table(
     }
 }
 
-/** Ссылка или видео карточкой. [picture] — картинка из файлов тетради, [film] — видео по этой ссылке. */
+/** Ссылка или видео карточкой. [picture] — картинка из файлов тетради, [film] — видео по этой ссылке, [mate] — это документ, дело или рисунок из Qubite. */
 class Card(
     val url: String, val title: String, val note: String, val picture: String, val film: Boolean,
-    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(), val mate: Mate? = null,
 ) : Framed() {
     override val kind get() = CARD
     override val files get() = if (picture.isEmpty()) emptyList() else listOf(picture)
-    override fun copy(frame: Frame, place: Place, id: UUID) = Card(url, title, note, picture, film, frame, place, id)
-    override fun toJson(): JSONObject = JSONObject().put("url", url).put("title", title).put("note", note).put("picture", picture).put("film", film)
+    override fun copy(frame: Frame, place: Place, id: UUID) = Card(url, title, note, picture, film, frame, place, id, mate)
+    /** Карточка узнала новое. ID прежний: для отмены и слияния это тот же предмет. */
+    fun known(title: String, note: String, mate: Mate, frame: Frame) = Card(url, title, note, picture, film, frame, place, id, mate)
+    override fun toJson(): JSONObject = JSONObject().put("url", url).put("title", title).put("note", note).put("picture", picture).put("film", film).apply { if (mate != null) put("mate", mate.toJson()) }
 
     companion object {
         fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) =
-            Card(o.getString("url"), o.optString("title"), o.optString("note"), o.optString("picture"), o.optBoolean("film"), frame, place, id)
+            Card(o.getString("url"), o.optString("title"), o.optString("note"), o.optString("picture"), o.optBoolean("film"), frame, place, id, o.optJSONObject("mate")?.let(Mate::of))
     }
 }
 

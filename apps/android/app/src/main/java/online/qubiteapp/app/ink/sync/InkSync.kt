@@ -32,13 +32,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Access
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Gone
 import online.qubiteapp.app.ink.model.InkCodec
+import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Notebook
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.Scheme
+import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.view.PagePainter
@@ -271,7 +275,7 @@ object InkSync {
                     val content = store.content(id, page.id) ?: continue
                     // Прописи читать незачем: там известно, что написано.
                     val lines = if (content.style.template.startsWith(Copybook.PREFIX)) emptyList() else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
-                    val typed = content.items.filterIsInstance<TextBox>().map { Reading.Line(it.text.take(2_000), "", it.bounds) }
+                    val typed = content.items.mapNotNull { item -> printed(item).takeIf { it.isNotBlank() }?.let { Reading.Line(it.take(2_000), "", item.bounds) } }
                     val all = lines + typed
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
                         .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
@@ -287,6 +291,15 @@ object InkSync {
         } catch (error: CancellationException) { throw error }
         catch (error: IOException) { throw error }
         catch (error: Exception) { Log.w(TAG, "почерк не прочитан", error) }
+    }
+
+    /** Текст, который читать не надо: он напечатан. */
+    private fun printed(item: InkItem) = when (item) {
+        is TextBox -> item.text
+        is Card -> "${item.title} ${item.note}"
+        is Table -> item.cells.joinToString(" ") { it.joinToString(" ") }
+        is Scheme -> item.nodes.joinToString(" ") { it.text }
+        else -> ""
     }
 
     private fun pageOf(o: JSONObject) = PageInfo(o.getString("id"), o.getDouble("position"), o.getDouble("width").toFloat(), o.getDouble("height").toFloat(),

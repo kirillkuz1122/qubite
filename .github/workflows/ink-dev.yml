@@ -180,5 +180,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: site-shots
-          path: docs/design/screens/INK-*
+          path: |
+            docs/design/screens/INK-*
+            apps/web/test-results/**/*.md
+            apps/web/test-results/**/*.png
           retention-days: 3
