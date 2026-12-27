@@ -1,35 +1,11 @@
-import { saveInApp } from '../android';
+import { download, fileName } from '../download';
 
 const MAX_CHARACTERS = 200_000;
 
-export function fileNameFor(title: string): string {
-  const clean = Array.from(title)
-    .filter((character) => {
-      const code = character.codePointAt(0)!;
-      return code >= 32 && (code < 127 || code > 159) && !'\\/:*?"<>|'.includes(character);
-    })
-    .join('')
-    .trim();
-  return `${Array.from(clean || 'Документ')
-    .slice(0, 80)
-    .join('')}.md`;
-}
+export const fileNameFor = (title: string) => fileName(title, 'md');
 
 export function downloadMarkdown(title: string, text: string): void {
-  const file = new Blob([text], { type: 'text/markdown;charset=utf-8' });
-  if (saveInApp(file, fileNameFor(title))) return;
-  const url = URL.createObjectURL(file);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileNameFor(title);
-  document.body.append(anchor);
-  try {
-    anchor.click();
-  } finally {
-    anchor.remove();
-    // Браузер должен успеть начать скачивание до освобождения Blob.
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  download(new Blob([text], { type: 'text/markdown;charset=utf-8' }), fileNameFor(title));
 }
 
 export async function readMarkdownFile(file: File): Promise<{ title: string; text: string }> {

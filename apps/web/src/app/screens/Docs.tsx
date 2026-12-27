@@ -26,7 +26,8 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 import { downloadMarkdown, fileNameFor, readMarkdownFile } from '../docs/markdown-file';
-import { downloadBlob, drawMindmap, readPalette, toPng, toSvg } from '../docs/mindmap/export';
+import { drawMindmap, readPalette, toPng, toSvg } from '../docs/mindmap/export';
+import { download } from '../download';
 import { probeAdvance } from '../docs/mindmap/measure';
 import { extractDocLinks, markdownToYUpdate, renderDocText } from '../docs/render';
 import { DocEditor } from '../docs/Editor';
@@ -833,10 +834,10 @@ function Document({
     );
     const file = fileNameFor(name).replace(/\.md$/, `.${kind}`);
     if (kind === 'svg')
-      downloadBlob(new Blob([toSvg(drawing)], { type: 'image/svg+xml;charset=utf-8' }), file);
+      download(new Blob([toSvg(drawing)], { type: 'image/svg+xml;charset=utf-8' }), file);
     else
       void toPng(drawing)
-        .then((blob) => downloadBlob(blob, file))
+        .then((blob) => download(blob, file))
         .catch((error: unknown) =>
           setDownloadError(error instanceof Error ? error.message : 'Картинка не собралась.'),
         );
