@@ -21,6 +21,11 @@ export interface QubiteAndroid {
   /** Выбрать PDF и сделать из него тетрадь. */
   importInk?(): void;
   renameInk?(id: string, title: string): void;
+  /** Открыть под сайтом место для письма от руки; ответ — событие `qubite:hand` (hand.ts). */
+  writeByHand?(): void;
+  closeHand?(): void;
+  /** Прописи «Мой почерк». */
+  openCopybook?(): void;
   deleteInk?(id: string): void;
 }
 
