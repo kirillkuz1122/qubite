@@ -23,24 +23,41 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.engine.RuleKind
+import online.qubiteapp.app.ink.engine.ShapeKind
+import online.qubiteapp.app.ink.engine.Symmetry
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
+import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.PenKind
+import online.qubiteapp.app.ink.model.Picture
+import online.qubiteapp.app.ink.model.Stamps
+import online.qubiteapp.app.ink.model.Table
+import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.box
+import online.qubiteapp.app.ink.model.tight
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.view.Mark
+import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.Typing
+import online.qubiteapp.app.ink.view.crop
+import online.qubiteapp.app.ink.view.insertCard
+import online.qubiteapp.app.ink.view.insertItems
+import online.qubiteapp.app.ink.view.insertPicture
+import online.qubiteapp.app.ink.view.insertTable
 import online.qubiteapp.app.ink.view.mark
+import online.qubiteapp.app.ink.view.retable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -59,6 +76,8 @@ class InkViewTest {
     @Before fun start() {
         settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.fingerDraws = false; settings.penSeen = true
         settings.darkPaper = false; settings.paint(InkStroke.INK_COLOR)
+        settings.symmetry = Symmetry.None; settings.snaps = true; settings.snapsToGrid = false; settings.penButton = Deed.Eraser; settings.longPress = Deed.Pick
+        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo
     }
 
     private inner class Desk(val scenario: ActivityScenario<EditorActivity>) {
@@ -97,8 +116,18 @@ class InkViewTest {
             touch(MotionEvent.ACTION_UP, at(to).take(1), MotionEvent.TOOL_TYPE_FINGER)
             tools.waitForIdleSync()
         }
+        /** Палец коснулся и отпустил; [hold] — подержать, мс. */
+        fun tap(x: Float, y: Float, hold: Long = 0) {
+            clock += 1_000
+            touch(MotionEvent.ACTION_DOWN, listOf(x to y), MotionEvent.TOOL_TYPE_FINGER)
+            if (hold > 0) pause(hold)
+            touch(MotionEvent.ACTION_UP, listOf(x to y), MotionEvent.TOOL_TYPE_FINGER)
+            tools.waitForIdleSync()
+        }
+        fun line(ax: Float, ay: Float, bx: Float, by: Float, n: Int = 24) = List(n + 1) { (ax + (bx - ax) * it / n) to (ay + (by - ay) * it / n) }
         fun shot(name: String) {
-            pause(700)
+            until("лист не дорисован", 20_000) { on { it.view.drawn } }
+            pause(400)
             val picture = tools.uiAutomation.takeScreenshot() ?: return
             File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
@@ -284,6 +313,171 @@ class InkViewTest {
             assertTrue((MyHand.sheet(app)?.size ?: 0) > 1_000)
             ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, id)).use { scenario -> Desk(scenario).run { pause(1_500); shot("t9-propisi") } }
         } finally { store.forget(id) }
+    }
+
+    // ------------------------------------------------------------ инструменты листа
+
+    /** Фигуру тянут от угла до угла, правят за точки, и только потом она встаёт на лист. */
+    @Test fun shapesAreAdjustedBeforeTheyStand() = open(emptyList()) {
+        settings.tool = Tool.Shape; settings.shape = ShapeKind.Rect
+        pen(line(width * .3f, height * .4f, width * .45f, height * .7f))
+        assertTrue("пока не на листе", items.isEmpty())
+        shot("t12-figura")
+        // Взялись за угол и растянули.
+        pen(line(width * .45f, height * .7f, width * .5f, height * .6f))
+        assertTrue(items.isEmpty())
+        // Коснулись в стороне — встала; новая линия ещё правится.
+        settings.shape = ShapeKind.Arrow
+        pen(line(width * .6f, height * .4f, width * .8f, height * .55f))
+        val box = items.single() as InkStroke
+        assertTrue(box.shape); assertEquals(5, box.count)
+        val scale = on { it.view.scale }
+        assertEquals("ширина после правки", width * .2f / scale, box.tight.width, 3f)
+        settings.shape = ShapeKind.Curve
+        pen(List(60) { (width * (.3f + it * .006f)) to (height * .8f + 60 * sin(it / 8f)) })
+        assertEquals("стрелка — две линии одной группой", 3, items.size)
+        assertEquals(1, items.drop(1).map { it.place.group }.toSet().size)
+        shot("t13-krivaya")
+        on { it.view.finish() }
+        val curve = items.last() as InkStroke
+        assertTrue("кривая гладкая: ${curve.count}", curve.count > 40)
+        on { it.doc.undo(); it.doc.undo() }
+        assertEquals("каждая фигура — один шаг", 1, items.size)
+    }
+
+    /** Новая линия начинается точно в вершине прошлой фигуры. */
+    @Test fun shapesStickToEachOther() = open(emptyList()) {
+        settings.tool = Tool.Shape; settings.shape = ShapeKind.Rect
+        pen(line(width * .3f, height * .4f, width * .5f, height * .6f))
+        settings.shape = ShapeKind.Line
+        pen(line(width * .5f + 9, height * .6f - 8, width * .7f, height * .75f))
+        on { it.view.finish() }
+        val box = items[0] as InkStroke; val link = items[1] as InkStroke
+        val corner = (0 until box.count).minOf { hypot(box.x(it) - link.x(0), box.y(it) - link.y(0)) }
+        assertEquals("в вершине", 0f, corner, .05f)
+    }
+
+    /** По линейке рука дрожит, а линия нет; транспортир держит целый угол. */
+    @Test fun rulerKeepsTheLineStraight() = open(emptyList()) {
+        on { it.view.lay(RuleKind.Ruler) }
+        shot("t14-lineika")
+        val y = height / 2f
+        pen(List(60) { (width * .25f + it * 12) to (y - 10 + 9 * sin(it.toFloat())) })
+        val ruled = items.single() as InkStroke
+        assertTrue("ровно", (0 until ruled.count).all { abs(ruled.y(it) - ruled.y(0)) < .1f })
+        on { it.view.lay(RuleKind.Protractor) }
+        val density = app.resources.displayMetrics.density
+        val cx = width / 2f; val cy = height / 2f + 90 * density
+        // 37° с дрожью.
+        val a = 37.3f * PI.toFloat() / 180
+        pen(List(50) { val r = 6f + it * 9; (cx + r * cos(a)) to (cy - r * sin(a) + 3 * sin(it.toFloat())) })
+        val ray = items.last() as InkStroke; val n = ray.count - 1
+        assertEquals(37.0, Math.toDegrees(kotlin.math.atan2(ray.y(0) - ray.y(n), ray.x(n) - ray.x(0)).toDouble()), .3)
+        shot("t15-transportir")
+        on { it.view.lay(null) }
+    }
+
+    /** Симметрия: одна линия — две на листе, один шаг отмены. */
+    @Test fun symmetryDrawsTheOtherHalf() = open(emptyList()) {
+        on { it.view.mirror(Symmetry.Sides) }
+        pen(List(60) { (width * .3f + it * 4) to (height * .4f + 50 * sin(it / 7f)) })
+        assertEquals(2, items.size)
+        val (one, two) = items.map { it as InkStroke }
+        val axis = (one.x(0) + two.x(0)) / 2
+        assertTrue((0 until one.count).all { abs((one.x(it) + two.x(it)) / 2 - axis) < .1f && abs(one.y(it) - two.y(it)) < .1f })
+        on { it.view.mirror(Symmetry.Six) }
+        pen(line(width * .55f, height * .45f, width * .62f, height * .3f))
+        assertEquals(8, items.size)
+        shot("t16-simmetriya")
+        on { it.view.mirror(Symmetry.None); it.doc.undo(); it.doc.undo() }
+        assertTrue(items.isEmpty())
+    }
+
+    /** Лента закрывает написанное, палец открывает её и закрывает, ластик снимает. */
+    @Test fun tapeHidesTheAnswer() = open(listOf(stroke(List(40) { (100f + it * 5) to 200f }))) {
+        val ink = items.single()
+        settings.tool = Tool.Tape
+        val scale = on { it.view.scale }; val at = on { ink.bounds.let { b -> it.view.toScreen(it.doc.pages[0], b.left, b.cy) } }; val end = at.first + ink.bounds.width * scale
+        pen(line(at.first - 20, at.second, end + 20, at.second + 2))
+        val tape = items.last() as Tape
+        assertTrue(!tape.open && tape.frame.width * scale > end - at.first)
+        shot("t17-lenta")
+        tap((at.first + end) / 2, at.second)
+        assertTrue("открылась", (items.last() as Tape).open)
+        shot("t18-lenta-otkryta")
+        tap((at.first + end) / 2, at.second)
+        assertTrue("закрылась", !(items.last() as Tape).open)
+        settings.tool = Tool.Erase
+        pen(line((at.first + end) / 2, at.second - 200, (at.first + end) / 2, at.second - 5))
+        assertEquals("ластик снял ленту и ничего больше", listOf(ink.id), items.map { it.id })
+    }
+
+    /** Пипетка: палец задержали на линии — перо берёт её цвет. */
+    @Test fun heldFingerTakesTheColor() = open(listOf(stroke(List(40) { (100f + it * 5) to 200f }).painted(0xFF2F9A58.toInt()))) {
+        val at = on { items.single().bounds.let { b -> it.view.toScreen(it.doc.pages[0], b.cx, b.cy) } }
+        tap(at.first, at.second, hold = 700)
+        assertEquals(0xFF2F9A58.toInt(), settings.color())
+        assertEquals("инструмент прежний", Tool.Write, settings.tool)
+    }
+
+    /** Картинка, таблица, карточка и рисунок из библиотеки — на листе; обрезка картинки двигает только край. */
+    @Test fun thingsAreInsertedAndEdited() = open(emptyList(), canvas = false) {
+        val picture = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).also { b -> val c = android.graphics.Canvas(b); c.drawColor(0xFF9FC7E8.toInt()); c.drawCircle(300f, 200f, 120f, android.graphics.Paint().apply { color = 0xFFE0702A.toInt() }) }
+        val (name, w, h) = Pictures.save(picture, on { it.doc.files })
+        on { it.doc.attached(name); it.view.insertPicture(name, w, h) }
+        val put = items.single() as Picture
+        assertEquals(1.5f, put.frame.width / put.frame.height, .01f)
+        assertEquals(Tool.Lasso, settings.tool); assertEquals(1, on { it.view.selection?.items?.size })
+        on { it.view.crop(put, Box(.5f, 0f, 1f, 1f)) }
+        val cut = items.single() as Picture
+        assertEquals("правый край на месте", put.frame.box.right, cut.frame.box.right, .5f); assertEquals(put.frame.width / 2, cut.frame.width, .5f)
+        on { it.view.select(null); it.view.insertTable(3, 3) }
+        val table = items.last() as Table
+        on { it.view.retable(table, listOf(listOf("Величина", "Знак", "Единица"), listOf("Сила", "F", "Н"), listOf("Очень длинное название величины", "", "")), listOf(2f, 1f, 1f), true) }
+        val full = items.last() as Table
+        assertTrue("высокий текст — высокая строка", full.heights[2] > full.heights[1]); assertEquals(.5f, full.widths[0], .01f)
+        on { a -> a.view.select(null); a.view.insertCard("https://www.youtube.com/watch?v=x", "Закон Ома за пять минут", "youtube.com", "", film = true) }
+        val card = items.last()
+        // Разложим, чтобы на снимке было видно всё.
+        on { a -> a.view.select(null); a.doc.edit(a.doc.pages[0], items.map { when (it.id) { cut.id -> it.moved(-150f, -300f); card.id -> it.moved(0f, 260f); else -> it } }) }
+        shot("t19-vstavki")
+        // Библиотека: сохранили и вставили в другой тетради вместе с файлом картинки.
+        Stamps.save(app, listOf(items.first()), on { it.doc.id })
+        val page = Stamps.book(app)!!.pages.single().id
+        val store = InkStore.of(app)
+        try {
+            assertEquals(1, Stamps.items(app, page).size)
+            val other = store.create("Другая", true, Paper.Grid)
+            ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, other.id)).use { scenario -> Desk(scenario).run {
+                until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }
+                on { it.view.insertItems(Stamps.items(app, page), Stamps.id(app)) }
+                val got = items.single() as Picture
+                assertTrue("файл приехал", on { it.doc.file(got.file)!!.exists() }); assertTrue(got.file in store[other.id]!!.newFiles)
+            } }
+            store.forget(other.id)
+        } finally { store.forget(Stamps.id(app)) }
+    }
+
+    /** Листы: такой же новый, копия, перестановка, корзина и возврат. */
+    @Test fun sheetsMoveAndComeBack() = open(listOf(stroke(List(20) { (100f + it * 5) to 200f })), canvas = false) {
+        on { a -> a.doc.pages[0].let { p -> a.doc.reshape(p) { it.copy(width = 705f, height = 1000f, paper = Paper.Lines) }; a.doc.edit(p, p.content!!.with(style = PageStyle(margin = 95f, tint = 0xF7EFD9))) } }
+        on { it.doc.addPage() }
+        assertEquals("новый — как соседний", listOf(705f, Paper.Lines, 95f), on { it.doc.pages[1].run { listOf(info.width, info.paper, content!!.style.margin) } })
+        on { it.doc.copyPage(it.doc.pages[0]) }
+        val order = on { a -> a.doc.pages.map { it.info.id } }
+        assertEquals(3, order.size); assertEquals(1, on { it.doc.pages[1].items.size })
+        on { it.doc.movePage(order[0], 2) }
+        assertEquals(listOf(order[1], order[2], order[0]), on { a -> a.doc.pages.map { it.info.id } })
+        on { it.doc.removePage(it.doc.pages[2]) }
+        until("лист не ушёл в корзину") { on { it.doc.pages.size } == 2 }
+        val store = InkStore.of(app); val id = on { it.doc.id }
+        val gone = store[id]!!.trash.single()
+        assertEquals(order[0], gone.page.id)
+        on { it.doc.restorePage(gone) }
+        until("лист не вернулся") { on { it.doc.pages.size == 3 && it.doc.pages[2].content?.items?.size == 1 } }
+        assertTrue(store[id]!!.trash.isEmpty())
+        assertEquals("порядок записан", listOf(order[1], order[2], order[0]), store[id]!!.pages.map { it.id })
+        shot("t20-listy")
     }
 
     /** Унёс на другой лист — предмет теперь там, и это один шаг отмены. */

@@ -258,6 +258,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         postInvalidateOnAnimation()
     }
 
+    /** Лист дорисован: в плитках уже всё, что на нём есть. */
+    val drawn get() = tiles?.still == true && fresh.isEmpty() && landing == null
+
     /** Сменилась бумага: чернила другого цвета. */
     fun repaper() { finish(); publish(null) }
 
@@ -1246,6 +1249,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (item != null) publish(listOf(item.bounds.moved(page.left, page.top)))
         typing?.let(onText)
     }
+
+    /** Точка листа — на экране. */
+    fun toScreen(page: DocPage, x: Float, y: Float) = ox(page) + x * scale to oy(page) + y * scale
 
     /** Где на экране левый верхний угол рамки и сколько пикселей в единице листа. */
     fun spot(page: DocPage, frame: Frame) = Triple(ox(page) + (frame.cx - frame.width / 2) * scale, oy(page) + (frame.cy - frame.height / 2) * scale, scale)

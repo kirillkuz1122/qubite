@@ -254,6 +254,9 @@ class TileScene(private val files: (String) -> File?, private val ready: () -> U
         return ready
     }
 
+    /** Всё, что видно, нарисовано начисто. */
+    val still: Boolean get() = synchronized(lock) { running == 0 && next(take = false) == null }
+
     fun close() = synchronized(lock) {
         closed = true
         levels.forEach { it.drop() }; levels.clear(); overview?.drop(); overview = null

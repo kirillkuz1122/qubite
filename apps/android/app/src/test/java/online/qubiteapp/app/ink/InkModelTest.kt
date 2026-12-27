@@ -10,18 +10,25 @@ import kotlin.math.abs
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Foreign
 import online.qubiteapp.app.ink.model.Frame
+import online.qubiteapp.app.ink.model.Gone
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkMerge
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Layer
+import online.qubiteapp.app.ink.model.Notebook
+import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.PageStyle
+import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.Table
+import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Turn
 import org.junit.Assert.assertArrayEquals
@@ -103,6 +110,30 @@ class InkModelTest {
         assertEquals(.5f, text.frame.angle, .0001f); assertEquals(.9f, picture.crop.right, .0001f)
         // Картинка — под чернилами, даже если вставлена позже.
         assertEquals(listOf(picture, text), Content(listOf(text, picture)).order.single().second)
+    }
+
+    @Test fun tablesCardsAndTapesSurviveSaving() {
+        val table = Table(listOf(listOf("Сила", "Н"), listOf("", "a|b\n\"c\"")), listOf(.7f, .3f), listOf(.4f, .6f), 18f, 0xFF112233.toInt(), true, Frame(1f, 2f, 300f, 90f, .1f))
+        val card = Card("https://example.org/?q=1", "Название", "example.org", "0190a000-0000-7000-8000-000000000002.jpg", true, Frame(0f, 0f, 520f, 130f))
+        val tape = Tape(0xFFE7B96A.toInt(), true, Frame(5f, 6f, 200f, 40f))
+        val back = InkCodec.decode(InkCodec.encode(Content(listOf(table, card, tape)))).items
+        (back[0] as Table).let { assertEquals(table.cells, it.cells); assertEquals(table.widths, it.widths); assertEquals(table.heights, it.heights); assertTrue(it.head); assertEquals(.1f, it.frame.angle, .0001f) }
+        (back[1] as Card).let { assertEquals(card.url, it.url); assertTrue(it.film); assertEquals(listOf(card.picture), it.files) }
+        (back[2] as Tape).let { assertTrue(it.open); assertEquals(tape.color, it.color) }
+        // Лента — поверх чернил, даже если наклеена раньше; таблица — под ними.
+        val ink = line(0f, 0f, 10f, 0f)
+        assertEquals(listOf(card, table, ink, tape), Content(listOf(tape, ink, table, card)).order.single().second)
+        assertEquals("кегль растёт вместе с таблицей", 36f, table.turned(Turn.around(0f, 0f, 2f)).size, .01f)
+    }
+
+    @Test fun notebookRemembersFolderAndTrash() {
+        val page = PageInfo.blank(1.0, Paper.Lines, 705f, 1000f)
+        val book = Notebook("0190a000-0000-7000-8000-000000000001", "Физика", false, 5, listOf(page), created = true, placeWaiting = true, folder = "9 класс", trashed = 77, trash = listOf(Gone(page.copy(id = "x", pdfPage = 3), 42)))
+        assertEquals(book, Notebook.fromJson(org.json.JSONObject(book.toJson().toString())))
+        assertTrue(!book.shown && book.waiting)
+        // Файл прошлой версии: папок и корзины ещё не было.
+        val old = org.json.JSONObject(Notebook("a", "Б", true, 1, listOf(page), created = true).toJson().toString()).apply { for (key in listOf("placeWaiting", "folder", "trashed", "trash")) remove(key); put("titleWaiting", true) }
+        Notebook.fromJson(old).let { assertTrue(it.placeWaiting && it.shown); assertEquals("", it.folder) }
     }
 
     @Test fun framesTurnAroundTheirCenter() {

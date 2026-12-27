@@ -35,6 +35,13 @@ def tap(label, wait=12):
         failures.append(f"нет «{label}»"); print("НЕТ", label, flush=True); shot(f"net-{len(failures)}"); return False
     sh(f"input tap {at[0]} {at[1]}"); time.sleep(1.2); return True
 
+def reach(label):
+    """Нажать на строку, которой в окне ещё не видно: прокрутить содержимое."""
+    for _ in range(4):
+        if find(label, 1): return tap(label)
+        sh(f"input swipe {w // 2} {int(h * .7)} {w // 2} {int(h * .4)} 300"); time.sleep(.8)
+    return tap(label, 1)
+
 def pen(points, hold=0):
     """Линия стилусом одной командой: быстрее, чем по одной."""
     x, y = points[0]
@@ -77,6 +84,21 @@ tap("Ручка"); r = 90
 pen([(cx + 250 + int(r * __import__("math").cos(i / 5)), cy + 160 + int(r * __import__("math").sin(i / 5))) for i in range(33)])
 tap("Заливка"); tap("Голубой"); pen([(cx + 250, cy + 160), (cx + 251, cy + 160)]); time.sleep(1.5); shot("08-zalivka"); alive("заливка"); tap("Ручка")
 
+# 3в. Цвета, фигуры, линейка, таблица
+tap("Ручка"); tap("Все цвета"); shot("21-cveta"); tap("Пастель"); time.sleep(.5); tap("Qubite"); tap("Закрыть"); alive("цвета")
+tap("Фигуры"); shot("22-figury"); tap("Звезда"); tap("Закрыть"); pen([(cx - 560, cy + 300), (cx - 480, cy + 360), (cx - 380, cy + 470)]); shot("22-zvezda"); alive("фигуры"); tap("Ручка")
+tap("Инструменты"); shot("23-instrumenty"); tap("Линейка"); time.sleep(1); pen([(cx - 300 + i * 25, h // 2 - 8 + (i % 3) * 7) for i in range(25)]); shot("23-lineika"); alive("линейка")
+tap("Инструменты"); tap("Трансп."); time.sleep(1); shot("23-transportir"); tap("Инструменты"); tap("Трансп."); tap("Закрыть"); alive("транспортир")
+tap("Вставить"); shot("24-vstavit"); tap("Таблица"); tap("Вставить таблицу"); time.sleep(1); shot("24-tablica"); tap("Править"); time.sleep(1); shot("24-tablica-pravka"); tap("Готово"); tap("Удалить"); alive("таблица")
+
+# 3г. Бумага, листы, кнопка пера, проверка пера, лупа
+tap("Ещё"); tap("Бумага"); shot("25-bumaga"); reach("A5"); time.sleep(1); shot("25-a5"); tap("A4"); tap("Закрыть"); alive("бумага")
+tap("Все листы"); time.sleep(2); shot("26-listy"); tap("Новый лист"); time.sleep(1.5); tap("Все листы"); time.sleep(2); shot("26-dva-lista"); tap("Действия с листом 2"); tap("В корзину"); time.sleep(1.5); shot("26-korzina"); tap("Закрыть"); alive("листы")
+tap("Ещё"); tap("Кнопка пера и жесты"); shot("27-zhesty"); tap("Держать кнопку пера"); shot("27-vybor"); tap("Ластик"); reach("Проверить перо: нажим, наклон, задержка"); time.sleep(1)
+pen([(cx - 500 + i * 25, cy + 200 + (i % 5) * 30) for i in range(40)]); shot("27-proverka-pera"); tap("Закрыть"); tap("Закрыть"); alive("проверка пера")
+tap("Ручка"); tap("Инструменты"); reach("Окно для мелкого письма"); time.sleep(2); pen([(300 + i * 12, h - 260 + (i % 4) * 30) for i in range(30)]); time.sleep(1); shot("28-lupa"); alive("лупа"); tap("Закрыть окно письма")
+tap("Весь лист"); time.sleep(1)
+
 # 4. Лассо, меню, вопрос агенту
 tap("Лассо")
 pen([(cx - 560, cy - 330), (cx + 560, cy - 330), (cx + 560, cy + 10), (cx - 560, cy + 10), (cx - 560, cy - 320)]); time.sleep(1); shot("09-lasso"); alive("лассо")
@@ -87,6 +109,13 @@ tap("Удалить", 5); shot("11-udaleno"); tap("Отменить", 5); time.s
 tap("Ещё"); shot("13-menu"); tap("Закрыть"); tap("К рисункам"); time.sleep(2); shot("14-biblioteka")
 sh(f"am force-stop {PKG}"); sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(3); shot("15-posle-zakrytiya")
 if not any("Тетрадь," in (n.get("text") or "") for n in nodes()): failures.append("тетрадь пропала после закрытия")
+
+# 5а. Папка и корзина
+tap("Название, папка и корзина"); shot("29-papka"); at = find("Папка: без папки")
+if at: sh(f"input tap {at[0]} {at[1]}"); time.sleep(1); sh("input text 'Fizika'"); tap("Сохранить"); time.sleep(1); shot("29-v-papke")
+if not find("Fizika", 3): failures.append("папка не появилась")
+tap("Название, папка и корзина"); tap("В корзину"); time.sleep(1); shot("30-korzina"); tap("Корзина: 1"); time.sleep(1); tap("Название, папка и корзина"); shot("30-vernut"); tap("Вернуть"); time.sleep(1)
+if not any("Тетрадь," in (n.get("text") or "") for n in nodes()): failures.append("тетрадь не вернулась из корзины")
 
 # 6. Черновик без краёв
 tap("Новый рисунок"); tap("Черновик без краёв"); time.sleep(3)
