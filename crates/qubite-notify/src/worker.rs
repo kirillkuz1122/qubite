@@ -97,11 +97,7 @@ pub struct Upcoming {
 
 /// Напоминания человека на ближайшие `hours` часов, ранние сверху. Устаревшие задачи очереди
 /// (дело перенесли, сделали, удалили) пропускаются так же, как при срабатывании.
-pub async fn upcoming(
-    conn: &mut PgConnection,
-    account: Uuid,
-    hours: i32,
-) -> Result<Vec<Upcoming>> {
+pub async fn upcoming(conn: &mut PgConnection, account: Uuid, hours: i32) -> Result<Vec<Upcoming>> {
     let jobs: Vec<(Uuid, i64, OffsetDateTime)> = sqlx::query_as(
         "SELECT o.id, (j.payload->>'at_ms')::bigint, j.run_at FROM jobs j \
          JOIN objects o ON o.id = (j.payload->>'task_id')::uuid \

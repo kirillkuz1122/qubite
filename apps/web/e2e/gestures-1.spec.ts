@@ -246,6 +246,8 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
       await page.mouse.move(start.x, start.y + 300, { steps: 6 });
       await page.mouse.up();
       await expect(sheet).toBeVisible();
+      // Мышь выделила текст, а с выделенным текстом жест не начинается (D-1140).
+      await page.evaluate(() => getSelection()?.removeAllRanges());
       await touch.start(start);
       await touch.move({ ...start, y: start.y + 320 });
       await touch.end();
