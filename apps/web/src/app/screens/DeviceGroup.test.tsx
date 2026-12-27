@@ -1,3 +1,4 @@
+import { LookProvider } from '@qubite/ui';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -8,6 +9,13 @@ afterEach(() => {
   cleanup();
   delete window.QubiteAndroid;
 });
+
+const show = () =>
+  render(
+    <LookProvider>
+      <DeviceGroup />
+    </LookProvider>,
+  );
 
 const app = (state: DeviceState) => {
   const bridge = {
@@ -22,17 +30,17 @@ const app = (state: DeviceState) => {
 };
 
 it('в браузере и в старом приложении блока нет', () => {
-  const { container } = render(<DeviceGroup />);
+  const { container } = show();
   expect(container).toBeEmptyDOMElement();
   window.QubiteAndroid = { version: () => '0.2.14' } as unknown as QubiteAndroid;
-  render(<DeviceGroup />);
+  show();
   expect(screen.queryByText('Уведомления Qubite')).toBeNull();
 });
 
 it('включает уведомления, выносит раздел и видит, что ответил Android', () => {
   const state: DeviceState = { notices: 'off', phone: { apps: 0, allowed: false }, pins: true };
   const bridge = app(state);
-  render(<DeviceGroup />);
+  show();
   fireEvent.click(screen.getByRole('switch', { name: 'Уведомления Qubite' }));
   expect(bridge.setNotices).toHaveBeenCalledWith(true);
   fireEvent.click(screen.getByRole('button', { name: 'Рисование' }));
@@ -47,7 +55,7 @@ it('включает уведомления, выносит раздел и ви
 
 it('рабочий стол не принимает значки — кнопок нет', () => {
   app({ notices: 'on', phone: { apps: 1, allowed: true }, pins: false });
-  render(<DeviceGroup />);
+  show();
   expect(screen.queryByText('Значки разделов')).toBeNull();
   expect(screen.getByText('приложений: 1')).toBeInTheDocument();
 });

@@ -15,7 +15,7 @@ until docker exec qubite-ci-db pg_isready -h 127.0.0.1 -U qubite -q; do sleep 1;
 "$home/bin/qubite" migrate
 echo 'пароль-для-проверки' | "$home/bin/qubite" owner create --email kirill@qubite.test --name Кирилл --password-stdin
 # Аня — с тем же паролем и правом на «Рисование».
-docker exec -i qubite-ci-db psql -q -v ON_ERROR_STOP=1 -U qubite <<'SQL'
+docker exec -i qubite-ci-db psql -q -v ON_ERROR_STOP=1 -U qubite -d postgres <<'SQL'
 INSERT INTO accounts (id, email, email_verified_at, status, display_name) VALUES ('01900000-0000-7000-8000-000000000002', 'anya@qubite.test', now(), 'active', 'Аня');
 INSERT INTO credentials_password (account_id, hash) SELECT '01900000-0000-7000-8000-000000000002', hash FROM credentials_password LIMIT 1;
 INSERT INTO module_grants (id, account_id, module_id, can_read, can_write) VALUES (gen_random_uuid(), '01900000-0000-7000-8000-000000000002', 'ink', true, true);
