@@ -40,7 +40,7 @@ class Lift(val page: DocPage, val items: List<InkItem>, val box: Box) {
 }
 
 /** Печатают на листе: [item] — правят готовый текст, null — новый. */
-class Typing(val page: DocPage, val item: TextBox?, val frame: Frame)
+class Typing(val page: DocPage, val item: TextBox?, val frame: Frame) { var closed = false }
 
 /** Скопированное щипком или кнопкой: живёт, пока живо приложение, и годится для любого листа и тетради. */
 object InkClipboard {

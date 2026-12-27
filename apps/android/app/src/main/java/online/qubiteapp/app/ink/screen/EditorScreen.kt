@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -235,7 +236,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             QText(message, QText.small, c.ink, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         }
 
-        typing?.let { TextEditor(it, view, settings) { typing = null } }
+        typing?.let { key(it) { TextEditor(it, view, settings) { typing = null } } }
         toText?.let { ToText(it, view, wide) { toText = null } }
 
         when (window) {

@@ -854,8 +854,10 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
 
     /** Напечатанное — на лист; пустое — убрать. */
     fun typed(t: Typing, text: String, size: Float, color: Int, center: Boolean) {
-        if (typing !== t) return
-        typing = null
+        if (t.closed) return
+        t.closed = true
+        // Начали печатать в другом месте — прошлый текст всё равно сохраняется.
+        if (typing === t) typing = null
         val clean = text.trimEnd()
         val old = t.item
         if (old != null && clean == old.text && size == old.size && color == old.color && center == old.center) { publish(listOf(old.bounds.moved(t.page.left, t.page.top))); return }
