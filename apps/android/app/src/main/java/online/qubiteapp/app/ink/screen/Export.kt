@@ -48,7 +48,7 @@ object Export {
         file(context, book.title, "png").also { out -> out.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
-    private fun file(context: Context, title: String, kind: String): File {
+    fun file(context: Context, title: String, kind: String): File {
         val folder = File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
         return File(folder, title.replace(Regex("[\\\\/:*?\"<>|\\n]"), " ").trim().take(80).ifEmpty { "Рисунок" } + ".$kind")
     }

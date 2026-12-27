@@ -128,6 +128,8 @@ private sealed interface Window {
     data object Paper : Window
     data object Pen : Window
     data object Check : Window
+    data object Crib : Window
+    data object Workbook : Window
     class Crop(val item: Picture) : Window
     class Cells(val item: Table) : Window
     class Blocks(val item: Scheme) : Window
@@ -287,6 +289,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             Window.Pen -> PenPanel(settings, wide, { window = Window.Check }, close)
             Window.Check -> PenCheck(settings) { window = Window.Pen }
             Window.Rename -> Rename(book?.title.orEmpty(), wide, { Shelf.rename(activity, doc.id, it) }, close)
+            Window.Crib -> CribPanel(activity, store, doc, page, close)
+            Window.Workbook -> WorkbookPanel(activity, store, doc, page, wide, close)
             is Window.Crop -> CropPanel(view, open.item, close)
             is Window.Cells -> TablePanel(view, open.item, close)
             is Window.Blocks -> SchemePanel(view, open.item, close)
@@ -315,6 +319,8 @@ private fun More(
     val c = LocalColors.current
     SheetRow(DotIcons.Paper, "Бумага", if (doc.canvas) "Клетка, цвет, своя основа" else "Клетка, поля, цвет, размер, своя основа", { open(Window.Paper) })
     if (!doc.canvas) SheetRow(DotIcons.Sheets, "Все листы", "Переставить, скопировать, корзина", { open(Window.Pages) })
+    SheetRow(DotIcons.Check, "Шпаргалка", "Главное с листа: PDF или лента чекового принтера", { open(Window.Crib) })
+    if (doc.pages.any { it.info.pdfPage != null }) SheetRow(DotIcons.Upload, "Рабочая тетрадь из учебника", "Задания со страниц и место для решения", { open(Window.Workbook) })
     SheetRow(DotIcons.Pen, "Кнопка пера и жесты", "И проверка нажима, наклона, задержки", { open(Window.Pen) })
     SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист", hide)
     QSwitch("Тёмная бумага", "Только на этом устройстве, чернила посветлеют", settings.darkPaper) { settings.darkPaper = it; view.repaper() }
