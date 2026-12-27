@@ -53,6 +53,8 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
 
     private val book = checkNotNull(store[id]) { "нет тетради $id" }
     val canvas = book.canvas
+    /** Файл тетради: картинка, шаблон, звук. */
+    fun file(name: String) = store.file(id, name)
     var pages: List<DocPage> = book.pages.map(::DocPage)
         private set
     private val undone = ArrayDeque<Step>()
@@ -205,7 +207,7 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
 
         /** Какие места отличаются: рамки добавленного и убранного. null — проще перерисовать всё. */
         fun changed(before: Content, after: Content): List<Box>? {
-            if (before.layers != after.layers) return null
+            if (before.layers != after.layers || before.style != after.style) return null
             val old = before.items.mapTo(HashSet()) { it.id }; val new = after.items.mapTo(HashSet()) { it.id }
             val touched = after.items.filter { it.id !in old } + before.items.filter { it.id !in new }
             // Состав тот же — поменялся порядок.

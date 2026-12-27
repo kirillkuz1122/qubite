@@ -39,12 +39,14 @@ data class Notebook(
     val deleted: Boolean = false,
     val pdf: Boolean = false,
     val pdfSent: Boolean = false,
+    /** Файлы тетради, которые ещё не на сервере. */
+    val newFiles: List<String> = emptyList(),
 ) {
-    val waiting get() = !created || titleWaiting || deleted || gone.isNotEmpty() || (pdf && !pdfSent) || pages.any { it.waiting }
+    val waiting get() = !created || titleWaiting || deleted || gone.isNotEmpty() || (pdf && !pdfSent) || newFiles.isNotEmpty() || pages.any { it.waiting }
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("canvas", canvas).put("updated", updated)
         .put("gone", JSONArray(gone)).put("created", created).put("titleWaiting", titleWaiting).put("deleted", deleted)
-        .put("pdf", pdf).put("pdfSent", pdfSent)
+        .put("pdf", pdf).put("pdfSent", pdfSent).put("newFiles", JSONArray(newFiles))
         .put("pages", JSONArray(pages.map {
             JSONObject().put("id", it.id).put("position", it.position).put("width", it.width.toDouble()).put("height", it.height.toDouble())
                 .put("paper", it.paper.key).put("pdfPage", it.pdfPage ?: JSONObject.NULL).put("revision", it.revision)
@@ -61,6 +63,7 @@ data class Notebook(
             },
             o.getJSONArray("gone").let { a -> List(a.length()) { a.getString(it) } },
             o.getBoolean("created"), o.getBoolean("titleWaiting"), o.getBoolean("deleted"), o.getBoolean("pdf"), o.getBoolean("pdfSent"),
+            o.optJSONArray("newFiles")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
         )
     }
 }

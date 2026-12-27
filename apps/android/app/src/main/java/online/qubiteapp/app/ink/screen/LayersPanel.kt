@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
-import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Layer
 import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
@@ -53,7 +52,7 @@ fun LayersPanel(doc: InkDocument, view: InkView, page: DocPage, selecting: Boole
     val layers = content.layers
     val layer = layers.firstOrNull { it.id == chosen } ?: layers.last()
     val index = layers.indexOf(layer)
-    fun put(next: List<Layer>, key: String? = null) = doc.edit(page, Content(content.items, next), key)
+    fun put(next: List<Layer>, key: String? = null) = doc.edit(page, content.with(layers = next), key)
     fun change(next: Layer, key: String? = null) = put(layers.map { if (it.id == next.id) next else it }, key)
     fun pick(id: Int) { page.layer = id; chosen = id; naming = null }
 
@@ -98,14 +97,14 @@ fun LayersPanel(doc: InkDocument, view: InkView, page: DocPage, selecting: Boole
                 IconButton(DotIcons.Download, "Слить с нижним", {
                     val below = layers[index - 1]
                     page.layer = below.id
-                    doc.edit(page, Content(content.items.map { if (content.layer(it).id == layer.id) it.at(it.place.copy(layer = below.id)) else it }, layers - layer))
+                    doc.edit(page, content.with(content.items.map { if (content.layer(it).id == layer.id) it.at(it.place.copy(layer = below.id)) else it }, layers - layer))
                     pick(below.id)
                 }, enabled = index > 0)
                 IconButton(DotIcons.Trash, "Удалить слой", {
                     view.select(null)
                     val rest = layers - layer
                     page.layer = rest[minOf(index, rest.lastIndex)].id
-                    doc.edit(page, Content(content.items.filterNot { content.layer(it).id == layer.id }, rest))
+                    doc.edit(page, content.with(content.items.filterNot { content.layer(it).id == layer.id }, rest))
                 }, enabled = layers.size > 1, tint = c.redInk)
             }
             if (selecting) QButton("Выделенное — на этот слой", { view.toLayer(layer.id) }, Modifier.fillMaxWidth().padding(top = 4.dp), ButtonKind.Fill)

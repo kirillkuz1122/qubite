@@ -109,6 +109,10 @@ class InkStore private constructor(private val root: File) {
         outside.tryEmit(OutsideChange(notebook, info.id, before, merged))
     }
 
+    /** Картинка, звук или шаблон тетради. Имена даём сами: `<uuid>.<тип>`. */
+    fun file(notebook: String, name: String): File? = if (FILE.matches(name)) File(files(notebook), name) else null
+    fun files(notebook: String) = File(dir(notebook), "files")
+
     private fun ids(content: Content) = content.items.joinToString("\n") { it.id.toString() }.toByteArray()
 
     fun pdf(notebook: String) = File(dir(notebook), "source.pdf")
@@ -141,6 +145,7 @@ class InkStore private constructor(private val root: File) {
     companion object {
         private const val TAG = "QubiteInk"
         private const val META = "meta.json"
+        private val FILE = Regex("[0-9a-f-]{36}\\.[a-z0-9]{1,5}")
         /** До первого входа рисунки лежат здесь, потом достаются вошедшему. */
         private const val NOBODY = "local"
         private val stores = HashMap<String, InkStore>()

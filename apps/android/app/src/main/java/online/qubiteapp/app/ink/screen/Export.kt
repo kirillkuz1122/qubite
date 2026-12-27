@@ -20,7 +20,7 @@ import online.qubiteapp.app.ink.view.PdfPages
 object Export {
     suspend fun pdf(context: Context, store: InkStore, id: String): File = withContext(Dispatchers.IO) {
         val book = store[id] ?: throw IOException("Рисунок не найден")
-        val painter = PagePainter(); val document = PdfDocument()
+        val painter = PagePainter { store.file(id, it) }; val document = PdfDocument()
         val source = if (book.pdf && store.pdf(id).exists()) PdfPages(store.pdf(id)) else null
         try {
             source.use {
@@ -44,7 +44,7 @@ object Export {
         val page = book.pages.first { it.id == pageId }
         val content = store.content(id, pageId) ?: throw IOException("Лист не читается")
         val background = page.pdfPage?.let { index -> PdfPages(store.pdf(id)).use { it.picture(index, 2_000) } }
-        val picture = PagePainter().picture(page, content, background, book.canvas, 2_400)
+        val picture = PagePainter { store.file(id, it) }.picture(page, content, background, book.canvas, 2_400)
         file(context, book.title, "png").also { out -> out.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 

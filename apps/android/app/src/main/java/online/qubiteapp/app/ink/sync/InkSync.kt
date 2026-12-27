@@ -137,6 +137,11 @@ object InkSync {
             api.upload("$path/pdf", store.pdf(id), "application/pdf")
             store.update(id, touch = false) { it.copy(pdfSent = true) }
         }
+        // Файлы раньше листов: другой планшет, получив лист, сразу найдёт и картинку.
+        for (name in book.newFiles) {
+            store.file(id, name)?.takeIf { it.exists() }?.let { api.upload("$path/files/$name", it, "application/octet-stream") }
+            store.update(id, touch = false) { it.copy(newFiles = it.newFiles - name) }
+        }
         for (page in book.gone) {
             api.delete("$path/pages/$page")
             store.update(id, touch = false) { it.copy(gone = it.gone - page) }
@@ -144,7 +149,7 @@ object InkSync {
         val waiting = store[id]?.pages.orEmpty().filter { it.waiting }
         if (waiting.isEmpty()) return true
         var clean = true
-        val painter = PagePainter()
+        val painter = PagePainter { store.file(id, it) }
         val pdf = if (book.pdf && store.pdf(id).exists()) try { PdfPages(store.pdf(id)) } catch (error: IOException) { null } else null
         pdf.use { source ->
             for (page in waiting) clean = pushPage(store, api, id, page.id, painter, source) && clean
@@ -189,6 +194,10 @@ object InkSync {
             if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true))
             else if (!mine.titleWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title")) }
             if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
+            full.optJSONArray("files")?.let { names -> for (i in 0 until names.length()) {
+                val file = store.file(id, names.getString(i)) ?: continue
+                if (!file.exists()) { file.parentFile?.mkdirs(); api.download("/api/v1/ink/$id/files/${names.getString(i)}", file) }
+            } }
             val pages = full.getJSONArray("pages").objects()
             for (page in pages) {
                 val pageId = page.getString("id")
@@ -217,7 +226,7 @@ object InkSync {
         val page = book.pages.firstOrNull() ?: return
         val content = store.content(id, page.id) ?: return
         val background = page.pdfPage?.let { index -> try { PdfPages(store.pdf(id)).use { it.picture(index, COVER) } } catch (_: IOException) { null } }
-        store.saveCover(id, PagePainter().picture(page, content, background, book.canvas, COVER))
+        store.saveCover(id, PagePainter { store.file(id, it) }.picture(page, content, background, book.canvas, COVER))
     }
 
     /** Прочитать почерк на изменившихся листах и отдать текст поиску. Не вышло (нет моделей) — не беда, попробуем позже. */

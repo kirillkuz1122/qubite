@@ -54,12 +54,14 @@ import online.qubiteapp.app.ink.engine.recognizeShape
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
+import online.qubiteapp.app.ink.model.Framed
 import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
@@ -68,7 +70,7 @@ import online.qubiteapp.app.ink.model.box
 class InkView(context: Context, private val doc: InkDocument, private val settings: InkSettings, private val scope: CoroutineScope) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Float) = value * density
-    private val painter = PagePainter()
+    private val painter = PagePainter(doc::file)
     var pdf: PdfPages? = null
         set(value) { field = value; invalidate() }
     /** Сколько места сверху занимают панели, px: первый лист начинается под ними. */
@@ -199,7 +201,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        tiles = TileScene { postInvalidateOnAnimation() }
+        tiles = TileScene(doc::file) { postInvalidateOnAnimation() }
         publish(null)
         if (LowLatencyInk.safe(context)) wet = InProgressStrokesView(context).also { view ->
             view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -763,7 +765,8 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
             val ax = ux(at, lastX); val ay = uy(at, lastY); val bx = ux(at, x); val by = uy(at, y)
             val struck = ArrayList<Box>()
             val left = content.items.flatMap { item ->
-                if (!content.free(item)) listOf(item)
+                // Картинки и печатный текст ластик не трогает: их убирают выделением.
+                if (item is Framed || !content.free(item)) listOf(item)
                 else if (settings.eraseWhole || item !is InkStroke) {
                     // Заливку «только под собой» не режем: она стирается целиком в режиме «целиком».
                     if (settings.eraseWhole && InkGeometry.hit(item, ax, ay, bx, by, r)) { struck += item.bounds; emptyList() } else listOf(item)
@@ -857,7 +860,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         lift = l
         val night = paperDark(s.page)
         scope.launch {
-            val picture = withContext(Dispatchers.Default) { PagePainter().cutout(s.items, area, l.scale, night) }
+            val picture = withContext(Dispatchers.Default) { PagePainter(doc::file).cutout(s.items, area, l.scale, night) }
             if (lift !== l) { picture.recycle(); return@launch }
             l.picture = picture
             publish(listOf(area.moved(s.page.left, s.page.top)))
@@ -915,7 +918,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         doc.edit(s.page, s.page.items.map { next[it.id] ?: it })
     }
 
-    fun paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); else -> it } }
+    fun paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); else -> it } }
 
     fun deleteSelection() {
         val s = selection ?: return

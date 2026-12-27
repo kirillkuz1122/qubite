@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Process
 import android.util.Log
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -35,7 +36,7 @@ class Look(val scale: Float, val tx: Float, val ty: Float, val width: Int, val h
  * Пока плиток нового масштаба нет, под ними видны растянутые прежние, а у черновика ещё ниже — грубая картинка всего
  * ([overview]). Правка перерисовывает только задетые плитки; старая картинка остаётся, пока не готова новая.
  */
-class TileScene(private val ready: () -> Unit) {
+class TileScene(private val files: (String) -> File?, private val ready: () -> Unit) {
     private class Cell(val i: Int, val j: Int) {
         var picture: Bitmap? = null
         /** Какая правка на картинке и какая нужна. */
@@ -69,7 +70,7 @@ class TileScene(private val ready: () -> Unit) {
     private var closed = false
     private val count = if (Runtime.getRuntime().availableProcessors() >= 6) 3 else 2
     private val pool = Executors.newFixedThreadPool(count) { job -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 1); job.run() }, "qubite-tiles") }
-    private val painters = object : ThreadLocal<PagePainter>() { override fun initialValue() = PagePainter() }
+    private val painters = object : ThreadLocal<PagePainter>() { override fun initialValue() = PagePainter(files) }
 
     private val stretch = Paint(Paint.FILTER_BITMAP_FLAG)
     private val paper = Paint()
