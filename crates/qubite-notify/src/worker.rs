@@ -5,10 +5,11 @@
 use std::time::Duration;
 
 use qubite_jobs::Job;
-use qubite_planner::{format_time, reminder};
+use qubite_planner::{Task, format_time, reminder};
 use qubite_policy::{ModuleId, Read, Subject};
 use serde::Deserialize;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use tokio::{sync::watch, task::JoinHandle};
 use uuid::Uuid;
 
@@ -58,10 +59,7 @@ pub async fn remind(pool: &PgPool, task_id: Uuid, at_ms: i64) -> Result<Option<c
     {
         return Ok(None);
     }
-    let body = match task.due_time {
-        Some(time) => format!("в {}", format_time(time)),
-        None => String::new(),
-    };
+    let body = body_of(&task);
     notice::send(
         &mut conn,
         NewNotice {
@@ -78,6 +76,57 @@ pub async fn remind(pool: &PgPool, task_id: Uuid, at_ms: i64) -> Result<Option<c
         },
     )
     .await
+}
+
+/// Подробности напоминания: «в 16:00».
+fn body_of(task: &Task) -> String {
+    task.due_time
+        .map(|time| format!("в {}", format_time(time)))
+        .unwrap_or_default()
+}
+
+/// Напоминание, которое ещё впереди.
+#[derive(Debug, Clone)]
+pub struct Upcoming {
+    pub object_id: Uuid,
+    pub at: OffsetDateTime,
+    pub title: String,
+    pub body: String,
+    pub why: String,
+}
+
+/// Напоминания человека на ближайшие `hours` часов, ранние сверху. Устаревшие задачи очереди
+/// (дело перенесли, сделали, удалили) пропускаются так же, как при срабатывании.
+pub async fn upcoming(
+    conn: &mut PgConnection,
+    account: Uuid,
+    hours: i32,
+) -> Result<Vec<Upcoming>> {
+    let jobs: Vec<(Uuid, i64, OffsetDateTime)> = sqlx::query_as(
+        "SELECT o.id, (j.payload->>'at_ms')::bigint, j.run_at FROM jobs j \
+         JOIN objects o ON o.id = (j.payload->>'task_id')::uuid \
+         WHERE j.kind = $1 AND j.status = 'queued' AND o.owner_id = $2 \
+             AND o.deleted_at IS NULL AND j.run_at < now() + make_interval(hours => $3) \
+         ORDER BY j.run_at LIMIT 100",
+    )
+    .bind(reminder::JOB)
+    .bind(account)
+    .bind(hours)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut ahead = Vec::new();
+    for (task_id, at_ms, at) in jobs {
+        if let Some((task, plan)) = reminder::due(conn, task_id, at_ms).await? {
+            ahead.push(Upcoming {
+                object_id: task.id,
+                at,
+                body: body_of(&task),
+                title: task.title,
+                why: plan.why,
+            });
+        }
+    }
+    Ok(ahead)
 }
 
 /// Выполнить одну задачу.

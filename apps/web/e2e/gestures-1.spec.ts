@@ -238,7 +238,7 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
       await shot(page, info, 'sheet-desktop');
       await touch.end();
       await expect(sheet).toHaveCSS('transform', 'none');
-      // Планшет лёжа — тоже сенсорный экран: окно смахивается и там (D-1172). Мышь его не тянет.
+      // Планшет лёжа — тоже сенсорный экран: окно смахивается и там (D-1174). Мышь его не тянет.
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
       await page.mouse.move(start.x, start.y + 300, { steps: 6 });

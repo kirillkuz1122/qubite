@@ -632,3 +632,61 @@ async fn done_and_repeating_tasks() {
     drop(conn);
     lab.finish().await;
 }
+
+#[tokio::test]
+async fn tablet_learns_reminders_in_advance() {
+    let lab = lab(vec![]).await;
+    let address = lab.address;
+    let mut owner = logged_in(address).await;
+    // Часы владельца — Екатеринбург, UTC+5.
+    let local = |hours: i64| {
+        let at = OffsetDateTime::now_utc() + time::Duration::hours(5 + hours);
+        let (year, month, day) = (at.year(), u8::from(at.month()), at.day());
+        json!({
+            "due_date": format!("{year:04}-{month:02}-{day:02}"),
+            "due_time": format!("{:02}:{:02}", at.hour(), at.minute()),
+        })
+    };
+    let [call, trip, done] = [(); 3].map(|()| Uuid::now_v7());
+    for (id, title, fields) in [
+        (call, "Созвон", local(3)),
+        (trip, "Через неделю", local(7 * 24)),
+        (done, "Уже сделано", local(4)),
+    ] {
+        owner
+            .post_json(address, "/api/v1/sync/push", task(id, title, fields))
+            .await;
+    }
+    owner
+        .post_json(
+            address,
+            "/api/v1/sync/push",
+            patch(done, 1, json!({ "status": "done" })),
+        )
+        .await;
+    let ahead = owner
+        .get(address, "/api/v1/notifications/upcoming")
+        .await
+        .body;
+    assert_eq!(ahead["items"].as_array().unwrap().len(), 1, "{ahead}");
+    let first = &ahead["items"][0];
+    assert_eq!(first["title"], "Созвон");
+    assert_eq!(first["object_id"], json!(call));
+    assert_eq!(first["why"], "за 15 минут до срока");
+    assert_eq!(
+        first["body"],
+        format!("в {}", local(3)["due_time"].as_str().unwrap())
+    );
+
+    // Перенесли — старое время больше не предлагается.
+    owner
+        .post_json(address, "/api/v1/sync/push", patch(call, 1, local(6)))
+        .await;
+    let ahead = owner
+        .get(address, "/api/v1/notifications/upcoming")
+        .await
+        .body;
+    assert_eq!(ahead["items"].as_array().unwrap().len(), 1, "{ahead}");
+    assert_ne!(ahead["items"][0]["at"], first["at"]);
+    lab.finish().await;
+}

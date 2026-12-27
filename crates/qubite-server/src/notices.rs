@@ -142,6 +142,55 @@ pub async fn list_notices(
     }))
 }
 
+/// Напоминание, которое ещё впереди.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UpcomingNotice {
+    /// Дело, о котором напомнят.
+    object_id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    at: OffsetDateTime,
+    title: String,
+    body: String,
+    why: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UpcomingNotices {
+    items: Vec<UpcomingNotice>,
+}
+
+/// На сколько вперёд рассказываем о напоминаниях.
+const AHEAD_HOURS: i32 = 48;
+
+/// Напоминания на двое суток вперёд. Приложение на планшете ставит по ним свои будильники:
+/// напоминание приходит вовремя и без сети, и без службы push.
+#[utoipa::path(get, path = "/api/v1/notifications/upcoming", tag = "notifications",
+    responses(
+        (status = 200, description = "Ранние сверху", body = UpcomingNotices),
+        (status = 401, description = "Нужно войти", body = ApiErrorBody),
+    ))]
+pub async fn upcoming_notices(
+    State(state): State<AppState>,
+    session: Authenticated,
+) -> Result<Json<UpcomingNotices>, ApiError> {
+    let mut conn = conn(&state).await?;
+    let ahead = qubite_notify::worker::upcoming(&mut conn, session.0.account_id, AHEAD_HOURS)
+        .await
+        .map_err(notify_error)?;
+    Ok(Json(UpcomingNotices {
+        items: ahead
+            .into_iter()
+            .map(|one| UpcomingNotice {
+                object_id: one.object_id,
+                at: one.at,
+                title: one.title,
+                body: one.body,
+                why: one.why,
+            })
+            .collect(),
+    }))
+}
+
 /// Прочитано: гаснет и в Telegram.
 #[utoipa::path(post, path = "/api/v1/notifications/{id}/read", tag = "notifications",
     params(("id" = Uuid, Path, description = "Сообщение")),

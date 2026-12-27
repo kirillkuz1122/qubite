@@ -343,6 +343,7 @@ impl AppState {
         agent_skills::archive_skill,
         agent_skills::restore_skill,
         notices::list_notices,
+        notices::upcoming_notices,
         notices::read_notice,
         notices::read_all_notices,
         notices::notice_presence,
@@ -1137,6 +1138,10 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             post(agent_skills::restore_skill),
         )
         .route("/api/v1/notifications", get(notices::list_notices))
+        .route(
+            "/api/v1/notifications/upcoming",
+            get(notices::upcoming_notices),
+        )
         .route(
             "/api/v1/notifications/{id}/read",
             post(notices::read_notice),

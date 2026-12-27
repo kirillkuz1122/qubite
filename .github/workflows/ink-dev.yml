@@ -57,6 +57,49 @@ jobs:
           name: qubite
           path: dist/release/*.tar.gz
           retention-days: 3
+      - run: |
+          target/x86_64-unknown-linux-gnu/release/qubite openapi > packages/api-client/openapi.json
+          pnpm --filter @qubite/api-client exec openapi-typescript openapi.json -o src/schema.ts
+          pnpm exec prettier --write packages/api-client/src/schema.ts packages/api-client/openapi.json
+          git diff --stat -- packages/api-client
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: contract
+          path: |
+            packages/api-client/openapi.json
+            packages/api-client/src/schema.ts
+          retention-days: 3
+  server:
+    if: "!contains(github.event.head_commit.message, '[без сервера]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ink-dev-server-${{ github.ref }}
+      cancel-in-progress: true
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18-trixie
+        env:
+          POSTGRES_USER: qubite
+          POSTGRES_PASSWORD: qubite
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U qubite"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://qubite:qubite@127.0.0.1:5432/postgres
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: false
+      - run: cargo fmt --all --check
+      - run: cargo clippy -p qubite-server -p qubite-notify --all-targets --locked
+      - run: cargo test -p qubite-server -p qubite-notify --locked --test ink --test ink_more --test reminders --test api
   emulator:
     needs: build
     if: "!contains(github.event.head_commit.message, '[без эмулятора]')"
