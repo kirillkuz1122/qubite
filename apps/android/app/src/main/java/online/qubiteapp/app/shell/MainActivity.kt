@@ -321,12 +321,12 @@ class MainActivity : ComponentActivity() {
 
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    /** Файлы сайт собирает сам (`blob:`): забираем их через мост и кладём в «Загрузки». */
+    /** Собранное на странице (`blob:`) забираем через мост и кладём в «Загрузки», а то, что лежит на сервере, качает сам Android. */
     private fun download(url: String, disposition: String?, type: String?) {
+        if (!url.startsWith("blob:")) { if (ours(url.toUri())) toast(Downloads.fetch(this, url, disposition, type)) else outside(url.toUri()); return }
         val name = URLUtil.guessFileName(url, disposition, type)
-        val source = if (url.startsWith("blob:")) url else if (ours(url.toUri())) url else { outside(url.toUri()); return }
         web.evaluateJavascript("""(async () => { try {
-            const b = await (await fetch(${JSON(source)}, { credentials: 'include' })).blob();
+            const b = await (await fetch(${JSON(url)})).blob();
             const a = [...document.querySelectorAll('a[download]')].find((x) => x.href === ${JSON(url)});
             const r = new FileReader();
             r.onload = () => QubiteAndroid.save((a && a.download) || ${JSON(name)}, b.type, String(r.result).split(',')[1] || '');
@@ -396,6 +396,10 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun checkUpdate() = ui { lifecycleScope.launch { Updates.check(applicationContext, asked = true) } }
         @JavascriptInterface fun installUpdate() = ui { Updates.install(application as QubiteApp) }
         @JavascriptInterface fun save(name: String, type: String, data: String) = ui { saveFile(name, type, data) }
+        /** Открыть файл сайта (`/api/…`) в другой программе: PDF окно сайта показать не умеет. */
+        @JavascriptInterface fun openFile(path: String, name: String, type: String) = ui {
+            if (path.startsWith("/api/")) lifecycleScope.launch { toast("Открываю «$name»"); Downloads.open(this@MainActivity, path, name, type)?.let(::toast) }
+        }
     }
 
     @Composable

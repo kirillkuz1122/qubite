@@ -1,6 +1,7 @@
 package online.qubiteapp.app.ink
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -43,6 +44,9 @@ abstract class TabletTest {
         settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo
     }
 
+    /** Экран глазами читалки. Она запоминает прошлый вид, и без сброса отвечает про то, чего уже нет. */
+    private fun screen(): AccessibilityNodeInfo? { if (Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache(); return tools.uiAutomation.rootInActiveWindow }
+
     /** Что сейчас на экране: по надписи или подписи для чтения вслух. */
     protected fun node(label: String): AccessibilityNodeInfo? {
         fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -51,7 +55,7 @@ abstract class TabletTest {
             for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
             return null
         }
-        return find(tools.uiAutomation.rootInActiveWindow)
+        return find(screen())
     }
     protected fun see(label: String, limit: Long = 10_000): AccessibilityNodeInfo? {
         val end = SystemClock.uptimeMillis() + limit
@@ -71,8 +75,8 @@ abstract class TabletTest {
             if (n.isVisibleToUser) (n.text ?: n.contentDescription)?.let { all += it.toString() }
             for (i in 0 until n.childCount) walk(n.getChild(i))
         }
-        walk(tools.uiAutomation.rootInActiveWindow)
-        return all.joinToString(" · ").take(700)
+        walk(screen())
+        return all.joinToString(" · ").takeLast(700)
     }
     /** Не вышло — оставить снимок и сказать, что было на экране. */
     protected fun <T> told(name: String, use: () -> T): T = try { use() } catch (error: AssertionError) {

@@ -5,6 +5,7 @@ import java.util.UUID
 import online.qubiteapp.app.shell.Ahead
 import online.qubiteapp.app.shell.BellItem
 import online.qubiteapp.app.shell.BellPlan
+import online.qubiteapp.app.shell.Downloads
 import online.qubiteapp.app.shell.Outbox
 import online.qubiteapp.app.shell.PhoneInbox
 import online.qubiteapp.app.shell.Updates
@@ -68,5 +69,13 @@ class ShellTest {
         assertEquals("0.2.23" to 23, found.name to found.number); assertEquals("https://github.com/android-v0.2.23/qubite.apk", found.url)
         assertEquals(14_121_797L, found.size); assertEquals("ab".repeat(32), found.sha256)
         assertNull(Updates.newest(JSONArray()))
+    }
+
+    @Test fun downloadedFileKeepsItsName() {
+        assertEquals("Отчёт за декабрь.pdf", Downloads.nameOf("attachment; filename=\"file.pdf\"; filename*=UTF-8''%D0%9E%D1%82%D1%87%D1%91%D1%82%20%D0%B7%D0%B0%20%D0%B4%D0%B5%D0%BA%D0%B0%D0%B1%D1%80%D1%8C.pdf"))
+        assertEquals("плюс остаётся плюсом", "a+b.txt", Downloads.nameOf("attachment; filename*=utf-8''a+b.txt"))
+        assertNull("кириллицы нет — спросим Android", Downloads.nameOf("attachment; filename=\"file.pdf\"")); assertNull(Downloads.nameOf(null)); assertNull(Downloads.nameOf("filename*=UTF-8''%zz"))
+        assertEquals("из папки не выйти", ".. .. x.txt", Downloads.clean("../../x.txt")); assertEquals("Файл", Downloads.clean(" // "))
+        Downloads.clean("я".repeat(300) + ".jpeg").let { assertEquals(120, it.length); assertTrue(it.endsWith("я.jpeg")) }
     }
 }

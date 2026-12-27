@@ -50,6 +50,8 @@ export interface QubiteAndroid {
   checkUpdate?(): void;
   /** Скачать новую версию и поставить; ход — теми же событиями. */
   installUpdate?(): void;
+  /** Открыть файл сервера (`/api/…`) в другой программе: PDF это окно показать не умеет. */
+  openFile?(path: string, name: string, type: string): void;
 }
 
 /** Состояние планшета для «Настройки → Планшет». */
