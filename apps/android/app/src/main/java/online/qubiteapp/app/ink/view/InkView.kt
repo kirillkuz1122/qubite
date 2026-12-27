@@ -60,6 +60,7 @@ import online.qubiteapp.app.ink.engine.levelled
 import online.qubiteapp.app.ink.engine.recognizeShape
 import online.qubiteapp.app.ink.engine.squared
 import online.qubiteapp.app.ink.engine.twins
+import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
@@ -102,6 +103,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onDeed: (Deed) -> Unit = {}
     /** Перо коснулось (null) или закончило штрих (его рамка). */
     var onPen: (Box?) -> Unit = {}
+    /** Идёт повтор или звук урока: пальцем или пером коснулись листа, а не рисуют. */
+    var onTouched: ((DocPage, Float, Float) -> Unit)? = null
     /** Лупу сдвинули пальцем. */
     var onSlide: () -> Unit = {}
     /** Место листа, которое сейчас в лупе. */
@@ -253,13 +256,52 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     internal fun publish(changed: List<Box>?) {
         version++
         val hand = lift?.takeIf { it.picture != null }?.items.orEmpty() + listOfNotNull(typing?.item)
+        val film = film
         tiles?.show(Scenery(version, doc.pages.map { Placed(PageShot(it.info, it.content ?: EMPTY, it.picture, dark, pdf), it.left, it.top) }, desk, !doc.canvas,
-            if (hand.isEmpty() && hidden.isEmpty()) emptySet() else hand.mapTo(HashSet(hidden)) { it.id }), changed)
+            if (hand.isEmpty() && hidden.isEmpty() && film == null) emptySet() else hand.mapTo(HashSet(hidden)) { it.id }.also { if (film != null && !film.pale) it += film.later }, if (film?.pale == true) film.later else emptySet()), changed)
         postInvalidateOnAnimation()
     }
 
     /** Лист дорисован: в плитках уже всё, что на нём есть. */
     val drawn get() = tiles?.still == true && fresh.isEmpty() && landing == null
+
+    // ------------------------------------------------------------ повтор
+
+    /** Повтор: что ещё не написано и что пишется прямо сейчас. [pale] — будущее бледно, а не спрятано. */
+    private class Film(val timeline: Timeline, val pale: Boolean) {
+        val pages = HashMap<UUID, DocPage>()
+        var later: Set<UUID> = emptySet()
+        /** Недописанные линии: рисуются поверх плиток. */
+        var live: List<Pair<DocPage, InkStroke>> = emptyList()
+        /** Сколько предметов уже начато. */
+        var begun = -1
+        var going = ""
+    }
+    private var film: Film? = null
+
+    /** Показать лист таким, каким он был в момент [t]; null — повтор окончен. [byClock] — [t] настоящее время (идёт звук урока). */
+    fun rewind(timeline: Timeline?, t: Long = 0, byClock: Boolean = false, follow: Boolean = false) {
+        if (timeline == null) { if (film != null) { film = null; publish(null) }; return }
+        val now = film?.takeIf { it.timeline === timeline } ?: Film(timeline, byClock).also { made ->
+            finish(); select(null)
+            for (page in doc.pages) for (item in page.items) made.pages[item.id] = page
+            film = made
+        }
+        val open = timeline.entries.filter { timeline.part(it, t, byClock) in .0001f..<1f }
+        val done = timeline.entries.count { timeline.part(it, t, byClock) >= 1f }
+        val key = "$done:${open.joinToString { it.item.id.toString() }}"
+        // Плитки трогаем, только когда что-то началось или закончилось; растущая линия — поверх них.
+        if (key != now.going) {
+            val before = now.later
+            now.later = timeline.entries.filter { timeline.part(it, t, byClock) < 1f }.mapTo(HashSet()) { it.item.id }
+            val moved = timeline.entries.filter { (it.item.id in before) != (it.item.id in now.later) }
+            val first = now.begun < 0; now.begun = done; now.going = key
+            publish(if (first || moved.size > 60) null else moved.mapNotNull { one -> now.pages[one.item.id]?.let { page -> one.item.bounds.moved(page.left, page.top) } })
+        }
+        now.live = open.mapNotNull { one -> val s = one.item as? InkStroke ?: return@mapNotNull null; now.pages[s.id]?.let { it to Timeline.begun(s, timeline.part(one, t, byClock)) } }
+        if (follow) now.live.lastOrNull()?.let { (page, stroke) -> keepVisible(page, stroke.bounds, dp(150f).toInt()) }
+        postInvalidateOnAnimation()
+    }
 
     /** Сменилась бумага: чернила другого цвета. */
     fun repaper() { finish(); publish(null) }
@@ -452,6 +494,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             }
         }
         pane?.let { (page, box) -> canvas.drawRoundRect(ox(page) + box.left * scale, oy(page) + box.top * scale, ox(page) + box.right * scale, oy(page) + box.bottom * scale, dp(6f), dp(6f), frameLine) }
+        film?.live?.forEach { (page, stroke) -> onSheet(canvas, page) { painter.draw(canvas, stroke, scale, paperDark(page)) } }
         landing?.let { drawLift(canvas, it) }
         draft?.let { drawDraft(canvas, it) }
         tape?.let { t -> page?.let { onSheet(canvas, it) { painter.draw(canvas, t, scale, paperDark(it)) } } }
@@ -764,6 +807,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             ruling -> if (quick && tapFingers == 1) straighten()
             quick && tapFingers == 2 -> perform(settings.twoFingers)
             quick && tapFingers == 3 -> perform(settings.threeFingers)
+            quick && tapFingers == 1 && onTouched != null -> pageAt(e.x, e.y)?.let { onTouched?.invoke(it, ux(it, e.x), uy(it, e.y)) }
             quick && tapFingers == 1 -> {
                 if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else {
                     val at = pageAt(e.x, e.y); val content = at?.content
@@ -847,6 +891,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             if (hypot(x - kx, y - ky) < dp(22f)) { act = Act.Rotate; take(); return }
             if (grown(checkNotNull(selectionBox())).contains(x, y)) { act = Act.Move; take(); return }
         }
+        // Во время повтора перо показывает место, а не пишет.
+        onTouched?.let { tell -> act = Act.Ignore; pageAt(x, y)?.let { tell(it, ux(it, x), uy(it, y)) }; return }
         clicked = 0; kind = settings.pen
         var tool = settings.tool
         if (e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER) tool = Tool.Erase

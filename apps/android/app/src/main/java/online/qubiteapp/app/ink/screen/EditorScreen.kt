@@ -44,6 +44,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -75,6 +76,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.engine.Brushes
+import online.qubiteapp.app.ink.lesson.Lesson
+import online.qubiteapp.app.ink.lesson.LessonService
+import online.qubiteapp.app.ink.lesson.Lessons
+import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.Graph
@@ -136,7 +141,7 @@ private sealed interface Window {
 }
 
 /** Окошко под панелью инструментов. */
-enum class Pop { Tool, Steady, Layers, Colors, Shapes, Kit, Insert, Graph }
+enum class Pop { Tool, Steady, Layers, Colors, Shapes, Kit, Insert, Graph, Lesson }
 
 @Composable
 fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings) {
@@ -158,6 +163,21 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     /** Панели спрятаны: виден только лист. */
     var bare by remember { mutableStateOf(false) }
     var loupe by remember { mutableStateOf(false) }
+    // --- урок ---
+    val recording by LessonService.recording.collectAsState()
+    val saved by LessonService.changed.collectAsState()
+    val lessons by produceState(emptyList<Lesson>(), saved, books[doc.id]?.newFiles) { value = withContext(Dispatchers.IO) { Lessons.all(store, doc.id) } }
+    var player by remember { mutableStateOf<LessonPlayer?>(null) }
+    var talk by remember { mutableStateOf(false) }
+    fun listen(lesson: Lesson?, at: Long? = null) {
+        view.finish(); view.select(null); ask = null; pop = null
+        val made = LessonPlayer(lesson, lesson?.let { Lessons.sound(store, doc.id, it) }, Timeline(doc.pages.flatMap { it.items }))
+        if (made.broken) { note = "Звук этого урока ещё не приехал с другого устройства"; made.release(); return }
+        player = made; talk = lesson != null && at == null
+        if (at != null) made.seek(at)
+        made.play()
+    }
+    LaunchedEffect(page) { LessonService.page = doc.pages.getOrNull(page)?.info?.id.orEmpty() }
 
     LaunchedEffect(view) {
         view.onSelection = { selection = it }
@@ -180,7 +200,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         }
     }
 
-    BackHandler(pop != null || ask != null || window != null || selection != null || typing != null || toText != null || bare || loupe) {
+    BackHandler(pop != null || ask != null || window != null || selection != null || typing != null || toText != null || bare || loupe || player != null) {
         when {
             typing != null -> typing = null
             toText != null -> toText = null
@@ -189,6 +209,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             ask != null -> ask = null
             selection != null -> view.select(null)
             loupe -> loupe = false
+            player != null -> player = null
             else -> bare = false
         }
     }
@@ -220,6 +241,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             if (wide) Tools(settings, pop, { pop = it }, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp), roomy = screenWidth >= 1360.dp, busy = view.rule != null || loupe)
             FloatingPanel {
                 Row(Modifier.padding(4.dp)) {
+                    IconButton(DotIcons.Mic, "Урок: запись и повтор", { pop = if (pop == Pop.Lesson) null else Pop.Lesson }, chosen = pop == Pop.Lesson || player != null, tint = if (recording != null) c.red else null)
                     IconButton(DotIcons.Layers, "Слои", { pop = if (pop == Pop.Layers) null else Pop.Layers }, chosen = pop == Pop.Layers)
                     IconButton(DotIcons.Undo, "Отменить", { view.finish(); view.select(null); doc.undo() }, enabled = doc.canUndo)
                     IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
@@ -230,7 +252,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         if (!wide && !bare && !loupe) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, pop, { pop = it }, roomy = true, busy = view.rule != null) }
 
         for (kind in Pop.entries) AnimatedVisibility(
-            pop == kind, Modifier.align(if (!wide) Alignment.BottomCenter else if (kind == Pop.Layers || kind == Pop.Graph) Alignment.TopEnd else Alignment.TopCenter)
+            pop == kind, Modifier.align(if (!wide) Alignment.BottomCenter else if (kind == Pop.Layers || kind == Pop.Graph || kind == Pop.Lesson) Alignment.TopEnd else Alignment.TopCenter)
                 .safeDrawingPadding().padding(top = if (wide) 72.dp else 0.dp, bottom = if (wide) 0.dp else 72.dp),
             enter = scaleIn(spring(.6f, 500f), .9f) + fadeIn(), exit = scaleOut(targetScale = .95f) + fadeOut(),
         ) {
@@ -244,11 +266,12 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 Pop.Kit -> KitPanel(settings, view, { loupe = true }, { window = Window.Pen }, close)
                 Pop.Insert -> InsertPanel(activity, view, close)
                 Pop.Graph -> GraphPanel(view, close)
+                Pop.Lesson -> LessonsPane(activity, doc, lessons, { listen(it) }, close)
             }
         }
 
         // --- низ: лист и масштаб ---
-        if (!bare && !loupe && (wide || ask == null)) FloatingPanel(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 68.dp)) {
+        if (!bare && !loupe && player == null && (wide || ask == null)) FloatingPanel(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 68.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!doc.canvas) {
                     doc.pagesVersion
@@ -261,10 +284,21 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 }
             }
         }
+        RecordingBar(activity, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 68.dp))
+        player?.let { on ->
+            PlayerBar(on, view, talk, { talk = !talk }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp).widthIn(max = 820.dp)) { player = null }
+            // Описание могло дополниться, пока слушают: расшифровка идёт рядом.
+            val lesson = on.lesson?.let { now -> lessons.firstOrNull { it.id == now.id } ?: now }
+            if (talk && lesson != null) Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.TopCenter).safeDrawingPadding().padding(8.dp).padding(top = 68.dp, bottom = 68.dp)) {
+                TalkPanel(activity, doc, view, lesson, on, if (wide) Modifier.width(400.dp) else Modifier.fillMaxWidth()) { talk = false }
+            }
+        }
         if (loupe) (doc.pages.getOrNull(page) ?: doc.pages.firstOrNull())?.let { LoupePanel(view, doc, settings, it, Modifier.align(Alignment.BottomCenter)) { loupe = false } }
 
         selection?.let { box ->
-            if (ask == null && pop != Pop.Layers) SelectionBar(activity, view, settings, box, screenWidth, screenHeight, { ask = AskState(it) }, { toText = it }, { window = it }, { pop = it }, { note = it })
+            if (ask == null && pop != Pop.Layers) SelectionBar(activity, view, settings, box, screenWidth, screenHeight, { ask = AskState(it) }, { toText = it }, { window = it }, { pop = it }, { note = it },
+                // Обведённое написано на уроке — можно услышать, что тогда говорили.
+                view.selection?.items?.mapNotNull { it.place.born.takeIf { t -> t > 0 } }?.minOrNull()?.let { born -> lessons.firstOrNull { born in it.start..it.end + 5_000 }?.let { { listen(it, born - it.start - 6_000) } } })
         }
 
         ask?.let { state ->
@@ -339,7 +373,7 @@ private fun More(
 @Composable
 private fun BoxScope.SelectionBar(
     activity: EditorActivity, view: InkView, settings: InkSettings, box: RectF, screenWidth: Dp, screenHeight: Dp,
-    ask: (Cut) -> Unit, read: (Cut) -> Unit, open: (Window) -> Unit, pop: (Pop) -> Unit, say: (String) -> Unit,
+    ask: (Cut) -> Unit, read: (Cut) -> Unit, open: (Window) -> Unit, pop: (Pop) -> Unit, say: (String) -> Unit, hear: (() -> Unit)?,
 ) {
     val c = LocalColors.current; val density = LocalDensity.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     val bar = minOf(BAR, screenWidth - 16.dp)
@@ -366,6 +400,7 @@ private fun BoxScope.SelectionBar(
                 Spacer(Modifier.width(4.dp))
                 if (one !is Picture && one !is Card && one !is Graph) for (color in settings.palette.colors.ifEmpty { InkSettings.PALETTE }.take(5)) Swatch(color, false, settings.darkPaper, 30) { view.paintSelection(color) }
                 if (view.outline != null) QButton("Оставить фигурой", { view.keepOutline() })
+                if (hear != null) IconButton(DotIcons.Mic, "Что говорили в этот момент", hear)
                 IconButton(DotIcons.Copy, "Копия", { view.copySelection() })
                 IconButton(DotIcons.Paste, "Скопировать, чтобы вставить в другом месте", { view.copyOut() })
                 val grouped = view.selection?.grouped == true

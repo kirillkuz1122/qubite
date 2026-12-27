@@ -66,6 +66,12 @@ private fun InkView.insert(make: (page: DocPage, x: Float, y: Float, wide: Float
     grasp(page, items)
 }
 
+/** Готовый текст — в середину экрана. */
+fun InkView.insertNote(text: String) = insert { page, x, y, wide, _ ->
+    val size = settings.textSize; val width = RichText.width(text, size, minOf(wide, 640f)); val height = RichText.height(text, size, width)
+    listOf(TextBox(text, size, InkStroke.INK_COLOR, Frame(x, y, width, height), place = place(page)))
+}
+
 /** Картинка из файла тетради: [w] × [h] — её размер в точках. */
 fun InkView.insertPicture(file: String, w: Int, h: Int) = insert { page, x, y, wide, high ->
     val k = minOf(wide / w, high / h, 620f / w)

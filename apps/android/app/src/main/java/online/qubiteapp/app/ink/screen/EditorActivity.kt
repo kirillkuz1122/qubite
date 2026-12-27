@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
@@ -75,6 +76,7 @@ class EditorActivity : ComponentActivity() {
         doc = InkDocument(store, book.id, app.scope) { InkSync.poke(app, app.scope) }
         view = InkView(this, doc, settings, lifecycleScope)
         readTemplates()
+        LessonService.rescue(app, book.id)
         setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings) } }
         lifecycleScope.launch {
             if (book.pdf && store.pdf(book.id).exists()) try {

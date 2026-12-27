@@ -59,9 +59,9 @@ class PagePainter(private val files: (String) -> File? = { null }) {
 
     /**
      * [ox], [oy] — где на холсте левый верхний угол листа, [scale] — пикселей в единице листа, [area] — видимая часть
-     * в единицах листа. [edges] — у листа есть края (не черновик). [skip] — этого не рисовать: оно сейчас в руке.
+     * в единицах листа. [edges] — у листа есть края (не черновик). [skip] — этого не рисовать: оно сейчас в руке. [ghost] — рисовать бледно.
      */
-    fun page(canvas: Canvas, shot: PageShot, scale: Float, ox: Float, oy: Float, area: Box, edges: Boolean, skip: Set<UUID> = emptySet()) {
+    fun page(canvas: Canvas, shot: PageShot, scale: Float, ox: Float, oy: Float, area: Box, edges: Boolean, skip: Set<UUID> = emptySet(), ghost: Set<UUID> = emptySet()) {
         val info = shot.info; val picture = shot.picture; val dark = shot.dark && picture == null
         canvas.save()
         canvas.translate(ox, oy); canvas.scale(scale, scale)
@@ -76,7 +76,12 @@ class PagePainter(private val files: (String) -> File? = { null }) {
             val seen = items.any { it.bounds.touches(area) && it.id !in skip }
             if (!seen) continue
             val veil = if (layer.opacity < 1f) canvas.saveLayerAlpha(area.left, area.top, area.right, area.bottom, (layer.opacity * 255).toInt()) else -1
-            for (item in items) if (item.bounds.touches(area) && item.id !in skip) draw(canvas, item, scale, dark)
+            if (ghost.isNotEmpty()) {
+                val pale = canvas.saveLayerAlpha(area.left, area.top, area.right, area.bottom, 42)
+                for (item in items) if (item.id in ghost && item.bounds.touches(area) && item.id !in skip) draw(canvas, item, scale, dark)
+                canvas.restoreToCount(pale)
+            }
+            for (item in items) if (item.bounds.touches(area) && item.id !in skip && item.id !in ghost) draw(canvas, item, scale, dark)
             if (veil >= 0) canvas.restoreToCount(veil)
         }
         canvas.restore()
