@@ -53,6 +53,8 @@ android {
         buildConfig = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    // Обычные тесты идут без Android: журнал (Log) там молчит, а не падает.
+    testOptions { unitTests.isReturnDefaultValues = true }
     // Весь интерфейс на русском: переводов нет намеренно.
     lint { disable += setOf("MissingTranslation", "SetTextI18n") }
 }

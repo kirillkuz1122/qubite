@@ -106,12 +106,12 @@ class EditorActivity : ComponentActivity() {
         lifecycleScope.launch {
             doc.load(doc.pages.indexOfFirst { it.info.id == aim }.coerceAtLeast(0)); broken = doc.pages.any { it.broken }
             // Дело могли сделать на сайте, документ — переименовать: сразу, после возвращения с сайта и раз в минуту.
-            repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { board.refresh(); delay(BOARD_MS) } }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { board.refresh(); doc.fade(); delay(BOARD_MS) } }
         }
         // Пришли из поиска: показать лист и место на нём.
         if (aim != null && savedInstanceState == null) view.reveal(aim, intent.getFloatArrayExtra(AT)?.takeIf { it.size == 4 }?.let { Box(it[0], it[1], it[0] + it[2], it[1] + it[3]) })
         lifecycleScope.launch { store.outsideChanges.collect { change ->
-            if (change.notebook == book.id) store[book.id]?.pages?.firstOrNull { it.id == change.page }?.let { doc.receive(it, change.before, change.content) }
+            if (change.notebook == book.id && store[book.id]?.pages?.any { it.id == change.info.id } == true) doc.receive(change)
         } }
     }
 

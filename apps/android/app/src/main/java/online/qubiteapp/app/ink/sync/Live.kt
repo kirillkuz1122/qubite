@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.InkCodec
@@ -52,11 +53,11 @@ class LiveNote(val page: String, val added: List<InkItem>, val gone: Set<UUID>, 
 
 /**
  * Рисовать вдвоём: своё сразу уходит тем, у кого открыта эта же тетрадь, чужое сразу видно здесь. Это только скорость:
- * хранит и сливает всё по-прежнему [InkSync], поэтому потерянное сообщение ничего не портит.
+ * хранит и сливает всё по-прежнему [InkSync], поэтому потерянное сообщение ничего не портит ([online.qubiteapp.app.ink.model.Sheet]).
  * [show] — рядом что-то нарисовали: где и кто.
  */
 class Live(context: Context, private val doc: InkDocument, private val scope: CoroutineScope, private val show: (page: String, place: Box, who: String) -> Unit) {
-    private val app = context.applicationContext
+    private val app = context.applicationContext as QubiteApp
     private val api = Api(app)
     private val count = MutableStateFlow(1)
     /** Сколько человек сейчас в тетради вместе с этим. */
@@ -86,7 +87,7 @@ class Live(context: Context, private val doc: InkDocument, private val scope: Co
                 socket = api.socket("/api/v1/ink/${doc.id}/live", listener(over))
                 // Соединение держалось — следующее пробуем сразу, иначе всё реже: сети может не быть долго.
                 if (over.receive()) wait = FIRST_WAIT
-                socket = null; count.value = 1
+                socket = null; count.value = 1; doc.parted()
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(LAST_WAIT)
             }
@@ -97,7 +98,7 @@ class Live(context: Context, private val doc: InkDocument, private val scope: Co
         doc.onEdit = null
         work?.cancel(); work = null
         socket?.close(1000, null); socket = null
-        count.value = 1
+        count.value = 1; doc.parted()
     }
 
     /** [over] получит true, если соединение успело открыться. */
@@ -106,14 +107,14 @@ class Live(context: Context, private val doc: InkDocument, private val scope: Co
         override fun onOpen(webSocket: WebSocket, response: Response) {
             opened = true
             // Пока связи не было, могли что-то нарисовать.
-            InkSync.poke(app, scope, SOON)
+            InkSync.poke(app, app.scope, SOON)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             val o = try { JSONObject(text) } catch (_: JSONException) { return }
             when (o.optString("type")) {
                 "people" -> count.value = o.optInt("count", 1).coerceAtLeast(1)
-                SAVED, "reload" -> InkSync.poke(app, scope, SOON)
+                SAVED, "reload" -> InkSync.poke(app, app.scope, SOON)
                 TALK -> talked.value++
                 LiveNote.TYPE -> LiveNote.decode(o)?.let { note ->
                     scope.launch(Dispatchers.Main) {

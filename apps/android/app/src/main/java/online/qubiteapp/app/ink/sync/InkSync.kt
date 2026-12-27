@@ -2,6 +2,7 @@ package online.qubiteapp.app.ink.sync
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.work.BackoffPolicy
@@ -61,6 +62,8 @@ object InkSync {
     private const val WORK = "ink-sync"
     /** Сразу после паузы в письме, но не после каждой буквы. */
     private const val CALM_MS = 4_000L
+    /** Пишут без пауз — отправляем и так: сосед ждёт, да и планшет может разрядиться. */
+    private const val MOST_MS = 20_000L
     private const val PICTURE = 1_600
     private const val COVER = 420
 
@@ -71,14 +74,20 @@ object InkSync {
     /** Сервер принял правки этой тетради. */
     val pushed: SharedFlow<String> = taken
     private var soon: Job? = null
+    /** Когда попросили отправить в первый раз из тех, что ещё не отправлены; 0 — никто не просил. */
+    private var asked = 0L
 
     /** Что-то изменилось: отправить, когда рука отдохнёт. Не вышло сейчас — доделает [Worker], когда будет сеть. */
-    fun poke(context: Context, scope: CoroutineScope, wait: Long = CALM_MS) {
-        val app = context.applicationContext
+    @Synchronized fun poke(context: Context, scope: CoroutineScope, wait: Long = CALM_MS) {
+        val app = context.applicationContext; val now = SystemClock.elapsedRealtime()
         soon?.cancel()
+        if (asked == 0L) asked = now
+        val left = (asked + MOST_MS - now).coerceIn(0, wait)
         soon = scope.launch(Dispatchers.Default) {
-            delay(wait)
-            if (!run(app)) later(app)
+            delay(left)
+            synchronized(InkSync) { asked = 0 }
+            // Отдельно от ожидания: новая просьба не обрывает начатый обмен.
+            scope.launch(Dispatchers.Default) { if (!run(app)) later(app) }
         }
     }
 
@@ -186,8 +195,8 @@ object InkSync {
         val path = "/api/v1/ink/$id/pages/$pageId"
         repeat(3) {
             val book = store[id] ?: return true
-            val info = book.pages.firstOrNull { it.id == pageId } ?: return true
-            val content = store.content(id, pageId) ?: return false
+            val ready = store.ready(id, pageId) ?: return true
+            val info = ready.info; val content = ready.content ?: return false
             val background = info.pdfPage?.let { pdf?.picture(it, PICTURE) }
             val picture = painter.picture(info, content, background, book.canvas, PICTURE)
             if (info.id == book.pages.first().id) store.saveCover(id, shrink(picture))
@@ -196,16 +205,24 @@ object InkSync {
                 .put("pdf_page", info.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content))).put("preview", base64(webp(picture)))
             try {
                 val revision = api.send("PUT", path, body, slow = true).getLong("revision")
-                store.sent(id, pageId, info.edits, revision, content)
+                store.sent(id, ready, revision)
+                Log.i(TAG, "лист $pageId отправлен: версия $revision, предметов ${content.items.size}")
                 return true
             } catch (error: ApiException) {
                 if (error.status != 409) throw error
                 // Лист правили и на другом устройстве: забрать, слить, отправить снова.
-                val server = api.get(path)
-                store.receive(id, pageOf(server), InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT)))
+                take(store, api, id, pageId)
             }
         }
         return false
+    }
+
+    /** Забрать лист с сервера и слить со здешним. */
+    private fun take(store: InkStore, api: Api, id: String, page: String) {
+        val server = api.get("/api/v1/ink/$id/pages/$page"); val info = pageOf(server)
+        val content = InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT))
+        store.receive(id, info, content)
+        Log.i(TAG, "лист $page с сервера: версия ${info.revision}, предметов ${content.items.size}")
     }
 
     private fun pull(store: InkStore, api: Api) {
@@ -236,8 +253,7 @@ object InkSync {
                 val here = store[id]?.pages?.firstOrNull { it.id == pageId }
                 if (here != null && here.revision >= page.getLong("revision")) continue
                 if (pageId in store[id]?.gone.orEmpty()) continue
-                val server = api.get("/api/v1/ink/$id/pages/$pageId")
-                store.receive(id, pageOf(server), InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT)))
+                take(store, api, id, pageId)
             }
             // Удалённое на другом устройстве и не тронутое здесь — в корзину и здесь.
             val there = pages.mapTo(HashSet()) { it.getString("id") }
@@ -271,8 +287,10 @@ object InkSync {
         if (todo.isEmpty()) return
         try {
             Handwriting.open().use { reader ->
-                for ((id, page) in todo) {
-                    val content = store.content(id, page.id) ?: continue
+                for ((id, one) in todo) {
+                    val ready = store.ready(id, one.id) ?: continue
+                    val page = ready.info; val content = ready.content ?: continue
+                    if (page.waiting) continue
                     // Прописи читать незачем: там известно, что написано.
                     val lines = if (content.style.template.startsWith(Copybook.PREFIX)) emptyList() else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
                     val typed = content.items.mapNotNull { item -> printed(item).takeIf { it.isNotBlank() }?.let { Reading.Line(it.take(2_000), "", item.bounds) } }
@@ -284,7 +302,7 @@ object InkSync {
                         .put("lines", JSONArray(all.filter { it.text.isNotBlank() }.take(2_000).map { JSONObject().put("t", it.text).put("b", JSONArray(listOf(it.box.left, it.box.top, it.box.width, it.box.height).map { v -> v.toDouble() })) }))
                     val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
                         catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
-                    store.sent(id, page.id, page.edits, revision, content)
+                    store.sent(id, ready, revision)
                     store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
                 }
             }

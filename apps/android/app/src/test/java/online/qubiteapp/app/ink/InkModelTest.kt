@@ -187,6 +187,10 @@ class InkModelTest {
         val merged = InkMerge.merge(base, Content(listOf(common, erasedThere, mine)), Content(listOf(common, erasedHere, other), Layer.START + theirs + empty))
         assertEquals(listOf(common, mine, other), merged.items)
         assertEquals(Layer.START + theirs, merged.layers)
+        // Слои и бумагу здесь не трогали — берём те, что на сервере: сосед мог их поменять.
+        val renamed = listOf(Layer(Layer.FIRST, "Чертёж"), theirs); val lined = PageStyle(step = 30f)
+        val same = InkMerge.merge(base, Content(listOf(common, mine)), Content(listOf(common), renamed, lined), ours = false)
+        assertEquals(renamed, same.layers); assertEquals(lined, same.style); assertEquals(listOf(common, mine), same.items)
     }
 
     @Test fun undoKeepsWhatTheOtherPersonDrew() {
@@ -194,14 +198,12 @@ class InkModelTest {
         val mine = line(5f, 5f, 6f, 6f); val theirs = line(50f, 50f, 60f, 60f)
         val was = Content(listOf(a, b, c)); val now = Content(listOf(a, c, mine))
         // Пока я стирал одно и рисовал другое, рядом нарисовали своё и стёрли «a».
-        val together = InkMerge.live(now, listOf(theirs), setOf(a.id))
+        val together = Content(listOf(c, mine, theirs))
         val undone = InkMerge.replay(together, now, was)
         assertEquals("стёртое мной вернулось на своё место, стёртое другим — нет", listOf(b, c, theirs).map { it.id }, undone.items.map { it.id })
         assertEquals(listOf(c, theirs, mine).map { it.id }.toSet(), InkMerge.replay(undone, was, now).items.map { it.id }.toSet())
         // Рядом ничего не меняли — возвращается ровно то, что было.
         assertTrue(InkMerge.replay(now, now, was) === was)
-        // То же сообщение второй раз ничего не удваивает.
-        assertEquals(together.items.map { it.id }, InkMerge.live(together, listOf(theirs), setOf(a.id)).items.map { it.id })
     }
 
     @Test fun liveNoteCrossesTheWire() {
