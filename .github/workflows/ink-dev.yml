@@ -26,7 +26,39 @@ jobs:
           key: gradle-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/**/*.gradle.kts', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
       - run: ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin --continue
+  # Сервер и сайт этой ветки: кэш — от релизной сборки main (то же имя задачи и ключ).
+  build:
+    if: "!contains(github.event.head_commit.message, '[без эмулятора]')"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    concurrency:
+      group: ink-dev-build-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release-x86_64-unknown-linux-gnu
+          save-if: false
+      - run: pnpm install --frozen-lockfile
+      - run: QUBITE_SKIP_LICENSES=1 scripts/release.sh x86_64-unknown-linux-gnu
+        env:
+          CARGO_TERM_COLOR: always
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qubite
+          path: dist/release/*.tar.gz
+          retention-days: 3
   emulator:
+    needs: build
     if: "!contains(github.event.head_commit.message, '[без эмулятора]')"
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -51,6 +83,9 @@ jobs:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with: { name: qubite, path: archive }
+      - run: mkdir qubite && tar -xzf archive/*.tar.gz -C qubite --strip-components=1 && ls qubite
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -61,14 +96,20 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
+            apps/android/ci/server.sh qubite server-work
             python3 apps/android/ci/canvas.py checks; echo $? > canvas.code
+            mkdir -p shots && mv shots canvas-shots
+            adb shell "setprop debug.qubite.site ''"
             python3 apps/android/ci/tablet.py checks/app-debug.apk; echo $? > tablet.code
             test "$(cat canvas.code)$(cat tablet.code)" = 00
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: shots
-          path: shots
+          path: |
+            shots
+            canvas-shots
+            server-work/server.log
           retention-days: 3
   site:
     runs-on: ubuntu-latest
@@ -90,3 +131,10 @@ jobs:
       - run: pnpm test
       - run: pnpm --filter @qubite/web exec playwright install --with-deps chromium
       - run: pnpm --filter @qubite/web exec playwright test e2e/ink.spec.ts e2e/ink-share.spec.ts --project=chromium
+      - run: pnpm --filter @qubite/web exec playwright test e2e/gestures-1.spec.ts --project=chromium-touch
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: site-shots
+          path: docs/design/screens/INK-*
+          retention-days: 3

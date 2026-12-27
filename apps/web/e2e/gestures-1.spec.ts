@@ -200,7 +200,7 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
   test.describe('ПК', () => {
     test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: true });
 
-    test('край, окно и панель уведомлений не захватывают жесты', async ({ page }, info) => {
+    test('край и уведомления не захватывают жесты, а окно смахивается пальцем', async ({ page }, info) => {
       const server = await mockSync(page);
       server.notices.push(notice(1));
       await page.goto('/home');
@@ -233,10 +233,21 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
       const head = (await sheet.locator('.q-sheet-head').boundingBox())!;
       const start = { x: head.x + head.width / 2, y: head.y + head.height / 2 };
       await touch.start(start);
-      await touch.move({ ...start, y: start.y + 150 });
-      await touch.end();
-      await expect(sheet).toBeVisible();
+      await touch.move({ ...start, y: start.y + 50 });
+      await expect.poll(() => translation(sheet, 'y')).toBeGreaterThan(35);
       await shot(page, info, 'sheet-desktop');
+      await touch.end();
+      await expect(sheet).toHaveCSS('transform', 'none');
+      // Планшет лёжа — тоже сенсорный экран: окно смахивается и там (D-1172). Мышь его не тянет.
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x, start.y + 300, { steps: 6 });
+      await page.mouse.up();
+      await expect(sheet).toBeVisible();
+      await touch.start(start);
+      await touch.move({ ...start, y: start.y + 320 });
+      await touch.end();
+      await expect(sheet).toHaveCount(0);
     });
   });
 });

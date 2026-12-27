@@ -84,6 +84,7 @@ class EditorActivity : ComponentActivity() {
         view = InkView(this, doc, settings, lifecycleScope)
         live = Live(this, doc, lifecycleScope, view::near)
         comments = Comments(this, book.id)
+        lifecycleScope.launch { live.talked.collect { if (it > 0) comments.load() } }
         readTemplates()
         LessonService.rescue(app, book.id)
         setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings) } }

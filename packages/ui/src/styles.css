@@ -1766,7 +1766,7 @@ html.q-own-scroll::-webkit-scrollbar {
   padding: 10px 4px 8px;
   background: var(--q-panel);
 }
-.q-sheet-wrap:not(.q-wide) .q-sheet-head {
+.q-sheet-head {
   touch-action: pan-x pinch-zoom;
 }
 :where(.q-sheet-wrap:not(.q-wide, .q-sheet-top)) .q-sheet-head {

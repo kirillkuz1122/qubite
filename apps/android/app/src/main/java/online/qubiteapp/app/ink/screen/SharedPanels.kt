@@ -86,9 +86,8 @@ fun ColumnScope.CommentsTab(comments: Comments, live: Live, doc: InkDocument, vi
     var solved by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val talks = talks(all); val shown = talks.filter { solved || !it.head.done || it.head.id == open }
-    val talked by live.talked.collectAsState()
     fun run(what: suspend () -> String?) { scope.launch { problem = what(); if (problem == null) live.talk() } }
-    LaunchedEffect(comments, talked) { while (true) { problem = comments.load(); delay(REFRESH_MS) } }
+    LaunchedEffect(comments) { while (true) { problem = comments.load(); delay(REFRESH_MS) } }
     LaunchedEffect(all, open, solved, spot) {
         view.onPin = { onOpen(it.takeIf { id -> id != open }) }
         view.pins = shown.map { Pin(it.head.id, it.head.page, it.head.x, it.head.y, it.replies.size + 1, it.head.id == open) } + listOfNotNull(spot?.let { (page, x, y) -> Pin("", page.info.id, x, y, 1, true) })
