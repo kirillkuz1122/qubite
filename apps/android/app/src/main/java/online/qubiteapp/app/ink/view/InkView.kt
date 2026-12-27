@@ -268,6 +268,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
             } else { tx = dp(24f); ty = topInset + dp(24f) }
         } else { tx = width / 2f; ty = topInset + dp(16f) }
         settle()
+        aimed?.let { aimed = null; it() }
     }
 
     private val minScale get() = base * if (doc.canvas) .05f else .3f
@@ -290,6 +291,27 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         val page = doc.pages.getOrNull(index) ?: return
         finish(); scroller.forceFinished(true)
         ty = topInset + dp(16f) - page.top * scale
+        constrain(); settle(); invalidate()
+    }
+
+    /** Место, которое надо показать, и до какого времени его подсвечивать. */
+    private var spotlight: Pair<DocPage, Box>? = null
+    private var spotlightEnd = 0L
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55EDB500 }
+
+    /** Найденное в поиске: подвести лист и подсветить место. */
+    fun reveal(pageId: String, at: Box?) {
+        val page = doc.page(pageId) ?: return
+        if (at != null) { spotlight = page to at.grown(10f); spotlightEnd = 0 }
+        if (fitted) aimAt(page, at) else aimed = { aimAt(page, at) }
+        invalidate()
+    }
+    private var aimed: (() -> Unit)? = null
+    private fun aimAt(page: DocPage, at: Box?) {
+        finish(); scroller.forceFinished(true)
+        if (at == null) { showPage(doc.pages.indexOf(page)); return }
+        if (doc.canvas) scale = base
+        tx = width / 2f - (page.left + at.cx) * scale; ty = (height + topInset) / 2f - (page.top + at.cy) * scale
         constrain(); settle(); invalidate()
     }
 
@@ -329,6 +351,15 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
                 canvas.drawRoundRect(place, dp(10f), dp(10f), ring.apply { pathEffect = line.pathEffect })
                 canvas.drawText("Новый лист", place.centerX(), place.centerY() + dp(5f), hint)
                 ring.pathEffect = null
+            }
+        }
+        spotlight?.let { (page, box) ->
+            val now = System.currentTimeMillis()
+            if (spotlightEnd == 0L) spotlightEnd = now + SPOT_MS
+            if (now > spotlightEnd) spotlight = null else {
+                glow.alpha = (0x66 * minOf(1f, (spotlightEnd - now) / 600f)).toInt()
+                canvas.drawRoundRect(ox(page) + box.left * scale, oy(page) + box.top * scale, ox(page) + box.right * scale, oy(page) + box.bottom * scale, dp(6f), dp(6f), glow)
+                postInvalidateDelayed(30)
             }
         }
         landing?.let { drawLift(canvas, it) }
@@ -1134,6 +1165,7 @@ class InkView(context: Context, private val doc: InkDocument, private val settin
         const val HOLD_MS = 550L
         const val TAP_MS = 280L
         const val OVERLAP_MS = 100L
+        const val SPOT_MS = 3_500L
         const val LIMIT = 10_000_000
         const val STRAIGHT = (PI / 12).toFloat()
     }

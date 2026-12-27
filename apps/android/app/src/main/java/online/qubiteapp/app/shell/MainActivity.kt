@@ -309,6 +309,8 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun version(): String = online.qubiteapp.app.BuildConfig.VERSION_NAME
         @JavascriptInterface fun openDrawing() = ui { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }
         @JavascriptInterface fun openInk(id: String) = ui { EditorActivity.open(this@MainActivity, id) }
+        /** Открыть найденное: лист и место на нём, в единицах листа. */
+        @JavascriptInterface fun openInkAt(id: String, page: String, x: Float, y: Float, w: Float, h: Float) = ui { EditorActivity.open(this@MainActivity, id, page, floatArrayOf(x, y, w, h)) }
         /** Тетради для раздела сайта. Зовут не с главного потока. */
         @JavascriptInterface fun inkList(): String = if (!home) "{}" else Shelf.json(this@MainActivity)
         @JavascriptInterface fun createInk(kind: String, paper: String) = ui { Shelf.create(this@MainActivity, kind == "canvas", Paper.of(paper)) }

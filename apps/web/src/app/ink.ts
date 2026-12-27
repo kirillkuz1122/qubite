@@ -7,7 +7,12 @@ import { androidApp, type InkShelf } from './android';
 
 type ServerItem = components['schemas']['InkItem'];
 /** Рисунок в списке. `cover` — готовый адрес картинки: с сервера или из приложения. */
-export type InkItem = Omit<ServerItem, 'cover'> & { cover: string | null };
+export type InkHit = components['schemas']['InkHit'];
+export type InkItem = Pick<ServerItem, 'id' | 'title' | 'kind' | 'pages' | 'updated_at'> & {
+  cover: string | null;
+  /** Где нашлось: лист и место на нём. Только у поиска. */
+  hits?: InkHit[];
+};
 export interface InkListing {
   items: InkItem[];
   /** Есть только в приложении. */
@@ -23,25 +28,29 @@ const fromServer = (item: ServerItem): InkItem => ({
  * Список в приложении: свои тетради планшета, без ожидания сервера. Он нужен только поиску по
  * почерку: [found] — что нашлось там.
  */
-export function shelfListing(shelf: InkShelf, query: string, found: string[]): InkListing {
+export function shelfListing(
+  shelf: InkShelf,
+  query: string,
+  found: Map<string, InkHit[]>,
+): InkListing {
   const q = query.trim().toLowerCase();
   const items = shelf.items
-    .filter((item) => !q || item.title.toLowerCase().includes(q) || found.includes(item.id))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  return { items: items as InkItem[], shelf: { state: shelf.state, paper: shelf.paper } };
+    .filter((item) => !q || item.title.toLowerCase().includes(q) || found.has(item.id))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .map((item) => ({ ...item, hits: found.get(item.id) ?? [] }));
+  return { items, shelf: { state: shelf.state, paper: shelf.paper } };
 }
 
 async function listInk(q: string): Promise<InkListing> {
   const server = () => must(api.GET('/api/v1/ink', { params: { query: q ? { q } : {} } }));
   const shelf = androidApp()?.inkList?.();
   if (shelf === undefined) return { items: (await server()).items.map(fromServer) };
-  const found =
-    q.length < 2
-      ? []
-      : await server().then(
-          (all) => all.items.map((i) => i.id),
-          () => [],
-        );
+  const found = new Map<string, InkHit[]>();
+  if (q.length >= 2) {
+    // Без сети остаётся поиск по названию.
+    const all = await server().catch(() => ({ items: [] }));
+    for (const item of all.items) found.set(item.id, item.hits);
+  }
   return shelfListing(JSON.parse(shelf) as InkShelf, q, found);
 }
 
