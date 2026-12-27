@@ -5,10 +5,11 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
+import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Turn
-import online.qubiteapp.app.ink.model.box
+import online.qubiteapp.app.ink.model.tight
 
 /**
  * Пишет текст почерком человека: буквы берутся из его прописей ([MyHand]), каждая — чуть иначе, чем в прошлый раз. Знаки,
@@ -25,7 +26,7 @@ class Scribe(private val glyphs: Map<String, List<Glyph>>, private val look: Loo
     private val random = Random(seed)
     private val last = HashMap<String, Int>()
     /** Какой высоты человек пишет строчные в прописях: по ней буквы приводятся к нужному размеру. */
-    private val natural: Float = LOW.mapNotNull { glyphs[it.toString()] }.flatten().mapNotNull { it.strokes.box()?.height }.sorted().let { if (it.isEmpty()) 30f else it[it.size / 2] }.coerceAtLeast(4f)
+    private val natural: Float = LOW.mapNotNull { glyphs[it.toString()] }.flatten().mapNotNull { glyph -> glyph.strokes.map { it.tight }.reduceOrNull(Box::union)?.height }.sorted().let { if (it.isEmpty()) 30f else it[it.size / 2] }.coerceAtLeast(4f)
     private val k = look.height / natural
 
     /** Чего в прописях не хватает для этого текста: без этих букв останутся пропуски. */

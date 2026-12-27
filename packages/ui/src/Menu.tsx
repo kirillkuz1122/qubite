@@ -24,9 +24,14 @@ export interface MenuProps {
   className?: string;
 }
 
+/** Высота пункта и сколько внизу экрана занимает строка Command с нижним меню. */
+const ROW = 44;
+const FLOOR = 140;
+
 /**
- * Меню редких действий за кнопкой-значком («Ещё»). Открывается под кнопкой; стрелки ходят по
- * пунктам, Escape и щелчок мимо закрывают, фокус возвращается на кнопку.
+ * Меню редких действий за кнопкой-значком («Ещё»). Открывается под кнопкой, а если внизу места
+ * нет (там строка Command) — над ней; стрелки ходят по пунктам, Escape и щелчок мимо закрывают,
+ * фокус возвращается на кнопку.
  */
 export function Menu({
   label,
@@ -38,6 +43,7 @@ export function Menu({
   className,
 }: MenuProps) {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -47,6 +53,15 @@ export function Menu({
   const close = (refocus: boolean) => {
     setOpen(false);
     if (refocus) wrap.current?.querySelector<HTMLButtonElement>('.q-icon-btn')?.focus();
+  };
+
+  const toggle = () => {
+    const box = wrap.current?.getBoundingClientRect();
+    if (box && !open) {
+      const below = innerHeight - FLOOR - box.bottom;
+      setUp(below < items.length * ROW + 16 && box.top > below);
+    }
+    setOpen((v) => !v);
   };
 
   useEffect(() => {
@@ -99,9 +114,9 @@ export function Menu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
       />
-      <Presence show={open} className={`q-pop q-pop-${align}`}>
+      <Presence show={open} className={`q-pop q-pop-${align}${up ? ' q-pop-up' : ''}`}>
         <div ref={list} id={id} role="menu" aria-label={label} className="q-pop-list">
           {items.map((item) => (
             <button

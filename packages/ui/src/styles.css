@@ -183,6 +183,10 @@ button.q-lrow {
   min-width: 200px;
   max-width: min(280px, calc(100vw - 32px));
 }
+.q-pop-up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
 .q-pop-end {
   right: 0;
 }

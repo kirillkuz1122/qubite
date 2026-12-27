@@ -1177,6 +1177,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (d.length * scale < dp(10f)) draft = null else if (d.kind.straight) keepDraft()
     }
 
+    /** Взяли другой инструмент: фигура, которую уже не ведут, встаёт на лист. */
+    fun settleDraft() { if (act != Act.Draw) keepDraft() }
+
     /** Фигура готова — на лист. */
     fun keepDraft() {
         val d = draft ?: return

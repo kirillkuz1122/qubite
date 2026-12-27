@@ -195,7 +195,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb() }
     LaunchedEffect(note) { if (note != null) { delay(4_000); note = null } }
     // Взяли другой инструмент — недоделанная фигура встаёт на лист, а окошко прошлого инструмента не нужно.
-    LaunchedEffect(settings.tool, settings.pen, settings.shape) { view.keepDraft(); if (pop == Pop.Tool || pop == Pop.Shapes && settings.tool != Tool.Shape) pop = null }
+    LaunchedEffect(settings.tool, settings.pen, settings.shape) { view.settleDraft(); if (pop == Pop.Tool || pop == Pop.Shapes && settings.tool != Tool.Shape) pop = null }
 
     fun share(type: String, make: suspend () -> File) {
         window = null

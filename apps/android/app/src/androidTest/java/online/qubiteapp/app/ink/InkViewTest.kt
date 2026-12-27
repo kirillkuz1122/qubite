@@ -11,9 +11,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.Window
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -22,7 +20,6 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
-import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.engine.RuleKind
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Symmetry
@@ -30,15 +27,10 @@ import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
-import online.qubiteapp.app.ink.model.Content
-import online.qubiteapp.app.ink.model.Deed
-import online.qubiteapp.app.ink.model.InkItem
-import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
-import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Stamps
 import online.qubiteapp.app.ink.model.Table
@@ -62,90 +54,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Холст целиком: настоящий экран, стилус и пальцы, фоновые плитки. */
 @RunWith(AndroidJUnit4::class)
-class InkViewTest {
-    private val app = ApplicationProvider.getApplicationContext<QubiteApp>()
-    private val tools = InstrumentationRegistry.getInstrumentation()
-    private val settings = InkSettings.of(app)
-
-    @Before fun start() {
-        settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.fingerDraws = false; settings.penSeen = true
-        settings.darkPaper = false; settings.paint(InkStroke.INK_COLOR)
-        settings.symmetry = Symmetry.None; settings.snaps = true; settings.snapsToGrid = false; settings.penButton = Deed.Eraser; settings.longPress = Deed.Pick
-        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo
-    }
-
-    private inner class Desk(val scenario: ActivityScenario<EditorActivity>) {
-        private var clock = SystemClock.uptimeMillis()
-        fun <T> on(use: (EditorActivity) -> T): T { var out: T? = null; scenario.onActivity { out = use(it) }; @Suppress("UNCHECKED_CAST") return out as T }
-        val items: List<InkItem> get() = on { it.doc.pages[0].items }
-        val width = on { it.view.width }; val height = on { it.view.height }
-        fun pause(ms: Long) { clock += ms; tools.waitForIdleSync(); SystemClock.sleep(ms) }
-        fun until(what: String, limit: Long = 8_000, ok: () -> Boolean) { val end = SystemClock.uptimeMillis() + limit; while (!ok()) { if (SystemClock.uptimeMillis() > end) throw AssertionError("не дождались: $what"); SystemClock.sleep(30) } }
-
-        fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0) {
-            clock += 8
-            val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = type } }
-            val coords = Array(at.size) { i -> MotionEvent.PointerCoords().apply { x = at[i].first; y = at[i].second; pressure = .6f; size = 1f } }
-            val e = MotionEvent.obtain(clock, clock, action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), at.size, props, coords, 0, 0, 1f, 1f, 0, 0,
-                if (type == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN, 0)
-            on { it.view.dispatchTouchEvent(e) }
-            e.recycle()
-        }
-        /** Линия стилусом; [hold] — сколько подержать в конце, мс. */
-        fun pen(points: List<Pair<Float, Float>>, hold: Long = 0) {
-            touch(MotionEvent.ACTION_DOWN, listOf(points.first()), MotionEvent.TOOL_TYPE_STYLUS)
-            for (p in points.drop(1)) touch(MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS)
-            if (hold > 0) pause(hold)
-            touch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
-            tools.waitForIdleSync()
-        }
-        /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. */
-        fun fingers(count: Int, cx: Float, cy: Float, from: Float, to: Float) {
-            clock += 1_000 // ладонь после пера не считается пальцем
-            fun at(r: Float) = List(count) { i -> val a = 2 * PI.toFloat() * i / count + .3f; (cx + r * cos(a)) to (cy + r * sin(a)) }
-            touch(MotionEvent.ACTION_DOWN, at(from).take(1), MotionEvent.TOOL_TYPE_FINGER)
-            for (n in 2..count) touch(MotionEvent.ACTION_POINTER_DOWN, at(from).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1)
-            for (i in 1..12) touch(MotionEvent.ACTION_MOVE, at(from + (to - from) * i / 12), MotionEvent.TOOL_TYPE_FINGER)
-            for (n in count downTo 2) touch(MotionEvent.ACTION_POINTER_UP, at(to).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1)
-            touch(MotionEvent.ACTION_UP, at(to).take(1), MotionEvent.TOOL_TYPE_FINGER)
-            tools.waitForIdleSync()
-        }
-        /** Палец коснулся и отпустил; [hold] — подержать, мс. */
-        fun tap(x: Float, y: Float, hold: Long = 0) {
-            clock += 1_000
-            touch(MotionEvent.ACTION_DOWN, listOf(x to y), MotionEvent.TOOL_TYPE_FINGER)
-            if (hold > 0) pause(hold)
-            touch(MotionEvent.ACTION_UP, listOf(x to y), MotionEvent.TOOL_TYPE_FINGER)
-            tools.waitForIdleSync()
-        }
-        fun line(ax: Float, ay: Float, bx: Float, by: Float, n: Int = 24) = List(n + 1) { (ax + (bx - ax) * it / n) to (ay + (by - ay) * it / n) }
-        fun shot(name: String) {
-            until("лист не дорисован", 20_000) { on { it.view.drawn } }
-            pause(400)
-            val picture = tools.uiAutomation.takeScreenshot() ?: return
-            File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-    }
-
-    private fun open(items: List<InkItem>, canvas: Boolean = true, use: Desk.() -> Unit) {
-        val store = InkStore.of(app)
-        val book = store.create("Проверка", canvas, Paper.Grid)
-        store.save(book.id, book.pages[0].id, Content(items))
-        ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, book.id)).use { scenario ->
-            Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; pause(600); use() }
-        }
-        store.forget(book.id)
-    }
-
-    private fun stroke(points: List<Pair<Float, Float>>) = InkStroke(PenKind.Pen, 0, 3.2f, FloatArray(points.size * 4) { val p = points[it / 4]; when (it % 4) { 0 -> p.first; 1 -> p.second; 2 -> .5f; else -> it / 4 * 6f } })
-    private fun circle(cx: Float, cy: Float, r: Float, turns: Float = 1f, n: Int = 80) = List(n + 1) { val a = it * 2 * PI.toFloat() * turns / n; (cx + r * cos(a)) to (cy + r * sin(a)) }
-
+class InkViewTest : TabletTest() {
     @Test fun penLeavesSmoothInkWithTheHandBeside() = open(emptyList()) {
         val y = height / 2f
         pen(List(120) { (200f + it * 6) to (y + 40 * sin(it / 9f)) })

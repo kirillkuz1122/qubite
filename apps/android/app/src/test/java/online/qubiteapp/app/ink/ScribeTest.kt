@@ -7,6 +7,7 @@ import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.box
+import online.qubiteapp.app.ink.model.tight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -22,9 +23,9 @@ class ScribeTest {
     @Test fun lettersStandOnTheLineInOrder() {
         val row = scribe().write("дом")
         assertEquals(3, row.strokes.size)
-        val boxes = row.strokes.map { listOf(it).box()!!.grown(-it.size) }
-        assertTrue("на строке", boxes.all { kotlin.math.abs(it.bottom) < 1.5f })
-        assertTrue("высота строчной — заказанная", boxes.all { it.height in 13f..18f })
+        val boxes = row.strokes.map { it.tight }
+        assertTrue("на строке: $boxes", boxes.all { kotlin.math.abs(it.bottom) < 1.5f })
+        assertTrue("высота строчной — заказанная: $boxes", boxes.all { it.height in 13f..18f })
         assertTrue("слева направо", boxes[0].right < boxes[1].left && boxes[1].right < boxes[2].left)
         assertTrue(row.width > boxes[2].right)
         // Одинаковые буквы — разные пробы.
@@ -32,9 +33,9 @@ class ScribeTest {
     }
 
     @Test fun powersAndIndexesAreSmall() {
-        val row = scribe().write("м²").strokes.map { listOf(it).box()!!.grown(-it.size) }
+        val row = scribe().write("м²").strokes.map { it.tight }
         assertTrue("степень выше и мельче", row[1].bottom < row[0].top + 9 && row[1].height < 25f)
-        val low = scribe().write("м₀").strokes.map { listOf(it).box()!!.grown(-it.size) }; assertTrue("индекс ниже строки", low[1].bottom > 3f)
+        val low = scribe().write("м₀").strokes.map { it.tight }; assertTrue("индекс ниже строки", low[1].bottom > 3f)
         assertEquals("x^(12) — две цифры в степени", 3, scribe().write("м^(12)").strokes.size)
     }
 
