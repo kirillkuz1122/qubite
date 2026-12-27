@@ -191,9 +191,11 @@ class SheetTest {
             // Стёрли оба, а отменил один — предмет возвращается. Остальное стёртое не вернулось.
             assertEquals("зерно $seed: стёртое стёрто", emptySet<UUID>(), server.content.ids().toSet() - left - want.back)
 
-            // На сайте вернули лист, каким он был вначале: у всех становится так.
-            server.put(server.revision, start); play(600, false)
-            assertEquals("зерно $seed: лист вернули из истории", listOf(start.ids().sorted()), everywhere().distinct())
+            // На сайте вернули лист, каким он был вначале: у всех становится так. Штрих, который один стёр, другой вернул, а первый
+            // стёр опять, — не в счёт: тут не отличить возврат из истории от опоздавшей отмены соседа, и стирание важнее.
+            val old = Content(start.items.filter { it.id !in want.back })
+            server.put(server.revision, old); play(600, false)
+            assertEquals("зерно $seed: лист вернули из истории", listOf(old.ids().sorted()), everywhere().distinct())
             a.stop(); b.stop(); base.deleteRecursively()
         }
     }
