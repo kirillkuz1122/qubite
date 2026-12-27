@@ -33,7 +33,7 @@ object InkCodec {
     private const val AREA = 2
 
     /** Дальше — виды из более новых версий: внутри может быть что угодно. */
-    private const val LAST_FRAMED = Framed.GRAPH
+    private const val LAST_FRAMED = Framed.SCHEME
 
     // Флаги предмета и штриха.
     private const val LOCKED = 1

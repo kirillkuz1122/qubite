@@ -50,6 +50,7 @@ import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.insertCard
 import online.qubiteapp.app.ink.view.insertItems
 import online.qubiteapp.app.ink.view.insertTable
+import online.qubiteapp.app.ink.view.newScheme
 import online.qubiteapp.app.ink.view.paste
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
@@ -73,6 +74,7 @@ fun InsertPanel(activity: EditorActivity, view: InkView, close: () -> Unit) {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })
                 SheetRow(DotIcons.Camera, "Снять камерой", "Доска, страница учебника, опыт", { close(); activity.takePhoto() })
                 SheetRow(DotIcons.Graph, "График по формуле", "Числа в ней можно двигать", { step = Step.Graph })
+                SheetRow(DotIcons.Group, "Схема", "Блоки и стрелки, которые тянутся следом", { close(); view.newScheme() })
                 SheetRow(DotIcons.Table, "Таблица", "Писать в клетках от руки или печатать", { step = Step.Table })
                 SheetRow(DotIcons.Link, "Ссылка или видео", "Карточка с названием и картинкой", { step = Step.Link })
                 SheetRow(DotIcons.Star, "Из моей библиотеки", "Рисунки, которые вы сохранили", { step = Step.Library })

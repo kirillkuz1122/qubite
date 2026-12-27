@@ -64,7 +64,7 @@ import online.qubiteapp.app.ui.QText
 
 /** Окно почти во весь экран: заголовок, содержимое, кнопки. */
 @Composable
-private fun Wide(title: String, close: () -> Unit, actions: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun Wide(title: String, close: () -> Unit, actions: @Composable () -> Unit, content: @Composable () -> Unit) {
     val c = LocalColors.current
     Box(Modifier.fillMaxSize().background(c.veil).pointerInput(Unit) { detectTapGestures { close() } }.safeDrawingPadding().imePadding().padding(12.dp), contentAlignment = Alignment.Center) {
         FloatingPanel(Modifier.widthIn(max = 1_000.dp).fillMaxSize()) {

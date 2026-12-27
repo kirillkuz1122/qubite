@@ -11,6 +11,7 @@ import online.qubiteapp.app.ink.math.Span
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Card
+import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkItem
@@ -19,6 +20,7 @@ import online.qubiteapp.app.ink.model.Layer
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.Scheme
 import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
@@ -132,7 +134,7 @@ private fun InkView.replace(change: (InkItem) -> InkItem) {
     doc.edit(s.page, s.page.items.map { next[it.id] ?: it })
 }
 
-fun InkView.paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); else -> it } }
+fun InkView.paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); is Scheme -> it.painted(color); else -> it } }
 
 fun InkView.deleteSelection() {
     val s = selection ?: return
@@ -199,35 +201,52 @@ fun InkView.selectionPicture(): Cut? {
 // ------------------------------------------------------------ проверка решения
 
 private const val CHECKED = "Проверка"
+private const val COMPARED = "Сравнение"
 private const val RED = 0xFFC33F38.toInt()
 private const val GREEN = 0xFF2F9A58.toInt()
+private const val BLUE = 0xFF2E93D1.toInt()
 
 /** Пометка проверки: место на листе, верно ли, что сказать. */
 class Mark(val box: Box, val ok: Boolean, val note: String)
 
+/** То же содержимое, но слой с этим именем — новый: прошлые пометки больше не нужны. */
+private fun Content.marked(name: String, items: (Place) -> List<InkItem>): Content {
+    val old = layers.firstOrNull { it.name == name }; val layer = Layer.new(name)
+    val kept = if (old == null) this.items else this.items.filterNot { layer(it).id == old.id }
+    return with(kept + items(Place(layer.id, born = System.currentTimeMillis())), layers.filter { it !== old } + layer)
+}
+
+/** Места сравнения двух решений — рамками с номерами: зелёная — стало лучше, красная — хуже. */
+fun InkView.number(first: DocPage, a: List<Triple<Box, Int, String>>, second: DocPage, b: List<Triple<Box, Int, String>>) {
+    fun items(all: List<Triple<Box, Int, String>>, place: Place) = all.flatMap { (box, n, kind) ->
+        val g = box.grown(5f); val color = when (kind) { "better" -> GREEN; "worse" -> RED; else -> BLUE }; val size = settings.textSize * .9f
+        listOf(InkStroke.figure(PenKind.Pen, color, 2.4f, floatArrayOf(g.left, g.top, g.right, g.top, g.right, g.bottom, g.left, g.bottom, g.left, g.top), place),
+            TextBox("**$n**", size, color, Frame(g.left - size * .7f, g.top + size * .5f, size * 1.4f, size * 1.4f), place = place))
+    }
+    select(null)
+    if (first === second) first.content?.let { doc.edit(first, it.marked(COMPARED) { place -> items(a + b, place) }) }
+    else doc.edit(listOf(first to a, second to b).mapNotNull { (page, all) -> page.content?.let { page to it.marked(COMPARED) { place -> items(all, place) } } })
+}
+
 /** Проверка решения — отдельным слоем поверх: посмотрел и скрыл или удалил одним нажатием. */
 fun InkView.mark(page: DocPage, marks: List<Mark>) {
     val content = page.content ?: return
-    val old = content.layers.firstOrNull { it.name == CHECKED }
-    val layer = Layer.new(CHECKED); val place = Place(layer.id, born = System.currentTimeMillis())
-    fun line(vararg xy: Float, color: Int) = InkStroke.figure(PenKind.Pen, color, 2.6f, xy, place)
-    val items = marks.flatMap { m ->
-        val b = m.box.grown(7f)
-        if (m.ok) listOf(line(b.right + 6, b.cy, b.right + 13, b.cy + 8, b.right + 27, b.cy - 11, color = GREEN))
-        else {
-            // Замечание — справа от ошибки, а если там край листа — под ней.
-            val size = settings.textSize * .86f
-            val beside = doc.canvas || page.info.width - b.right > 190f
-            val width = RichText.width(m.note, size, if (beside && !doc.canvas) minOf(320f, page.info.width - b.right - 24f) else 360f)
-            val height = RichText.height(m.note, size, width)
-            val left = if (beside) b.right + 14 else b.left.coerceAtMost(page.info.width - width - 16f); val top = if (beside) b.cy - height / 2 else b.bottom + 6
-            listOfNotNull(line(b.left, b.top, b.right, b.top, b.right, b.bottom, b.left, b.bottom, b.left, b.top, color = RED),
-                if (m.note.isBlank()) null else TextBox(m.note, size, RED, Frame(left + width / 2, top + height / 2, width, height), place = place))
-        }
-    }
     select(null)
-    val kept = if (old == null) content.items else content.items.filterNot { content.layer(it).id == old.id }
-    doc.edit(page, content.with(kept + items, content.layers.filter { it !== old } + layer))
+    doc.edit(page, content.marked(CHECKED) { place -> marks.flatMap { mark(page, it, place) } })
+}
+
+private fun InkView.mark(page: DocPage, m: Mark, place: Place): List<InkItem> {
+    fun line(vararg xy: Float, color: Int) = InkStroke.figure(PenKind.Pen, color, 2.6f, xy, place)
+    val b = m.box.grown(7f)
+    if (m.ok) return listOf(line(b.right + 6, b.cy, b.right + 13, b.cy + 8, b.right + 27, b.cy - 11, color = GREEN))
+    // Замечание — справа от ошибки, а если там край листа — под ней.
+    val size = settings.textSize * .86f
+    val beside = doc.canvas || page.info.width - b.right > 190f
+    val width = RichText.width(m.note, size, if (beside && !doc.canvas) minOf(320f, page.info.width - b.right - 24f) else 360f)
+    val height = RichText.height(m.note, size, width)
+    val left = if (beside) b.right + 14 else b.left.coerceAtMost(page.info.width - width - 16f); val top = if (beside) b.cy - height / 2 else b.bottom + 6
+    return listOfNotNull(line(b.left, b.top, b.right, b.top, b.right, b.bottom, b.left, b.bottom, b.left, b.top, color = RED),
+        if (m.note.isBlank()) null else TextBox(m.note, size, RED, Frame(left + width / 2, top + height / 2, width, height), place = place))
 }
 
 // ------------------------------------------------------------ график
@@ -250,3 +269,18 @@ fun InkView.regraph(old: Graph, new: Graph) {
     selection = Selection(s.page, s.items.map { if (it.id == old.id) new else it })
     doc.edit(s.page, content.with(content.items.map { if (it.id == old.id) new else it }), "graph")
 }
+
+// ------------------------------------------------------------ схема
+
+/** Начисто вместо нарисованного от руки (или рядом, если [replace] пусто). */
+fun InkView.insertScheme(scheme: Scheme, on: DocPage, replace: Set<UUID> = emptySet()) {
+    val item = scheme.copy(place = place(on))
+    select(null)
+    doc.edit(on, on.items.filterNot { it.id in replace } + item)
+    grasp(on, listOf(item))
+}
+fun InkView.newScheme() = insert { page, x, y, _, _ ->
+    listOf(Schemes.lay(listOf(Schemes.Block("1", "Начало", Scheme.Shape.Round, x, y - 90), Schemes.Block("2", "Шаг", Scheme.Shape.Rect, x, y), Schemes.Block("3", "Верно?", Scheme.Shape.Diamond, x, y + 110)),
+        listOf(Scheme.Link("1", "2"), Scheme.Link("2", "3")), settings.textSize, InkStroke.INK_COLOR).copy(place = place(page)))
+}
+fun InkView.rescheme(old: Scheme, new: Scheme) = swap(old, new)

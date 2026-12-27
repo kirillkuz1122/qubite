@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +105,8 @@ fun NewGraph(view: InkView, close: () -> Unit) {
 @Composable
 fun GraphPanel(view: InkView, close: () -> Unit) {
     val item = view.selection?.items?.singleOrNull() as? Graph
-    if (item == null) { close(); return }
+    // Выделение сняли — двигать больше нечего.
+    if (item == null) { LaunchedEffect(Unit) { close() }; return }
     val c = LocalColors.current
     fun put(next: Graph) = view.regraph(item, next)
     Pane("График", close, wide = 360) {

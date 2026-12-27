@@ -41,7 +41,7 @@ data class Frame(val cx: Float, val cy: Float, val width: Float, val height: Flo
 }
 
 /**
- * Предмет в рамке: картинка, текст, таблица, карточка, лента, график. В файле — JSON ([toJson]), поэтому новое поле старое
+ * Предмет в рамке: картинка, текст, таблица, карточка, лента, график, схема. В файле — JSON ([toJson]), поэтому новое поле старое
  * приложение просто не заметит.
  */
 sealed class Framed : InkItem() {
@@ -64,6 +64,7 @@ sealed class Framed : InkItem() {
         const val CARD = 6
         const val TAPE = 7
         const val GRAPH = 8
+        const val SCHEME = 9
 
         /** null — вид из более новой версии приложения. */
         fun of(kind: Int, o: JSONObject, place: Place, id: UUID): Framed? {
@@ -75,6 +76,7 @@ sealed class Framed : InkItem() {
                 CARD -> Card.of(o, frame, place, id)
                 TAPE -> Tape(o.getInt("color"), o.optBoolean("open"), frame, place, id)
                 GRAPH -> Graph.of(o, frame, place, id)
+                SCHEME -> Scheme.of(o, frame, place, id)
                 else -> null
             }
         }
@@ -201,5 +203,31 @@ class Graph(
                 o.getJSONArray("params").objects().map { Param(it.getString("name"), it.getDouble("value"), it.getDouble("from"), it.getDouble("to")) },
                 Span(s.getDouble(0), s.getDouble(1), s.getDouble(2), s.getDouble(3)), frame, place, id)
         }
+    }
+}
+
+/** Схема: блоки и связи между ними. Блок подвинули — стрелки тянутся следом, потому что связь помнит блоки, а не точки. */
+class Scheme(
+    val nodes: List<Node>, val links: List<Link>, val size: Float, val color: Int,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    enum class Shape(val key: String, val title: String) { Rect("rect", "Прямоугольник"), Round("round", "Скруглённый"), Diamond("diamond", "Ромб"), Circle("circle", "Круг"), Text("text", "Подпись"); companion object { fun of(key: String) = entries.firstOrNull { it.key == key } ?: Rect } }
+    /** [box] — в долях рамки схемы. */
+    data class Node(val id: String, val text: String, val shape: Shape, val box: Box)
+    data class Link(val from: String, val to: String, val text: String = "", val arrow: Boolean = true)
+
+    override val kind get() = SCHEME
+    override fun copy(frame: Frame, place: Place, id: UUID) = Scheme(nodes, links, size, color, frame, place, id)
+    override fun turned(turn: Turn) = Scheme(nodes, links, size * turn.scale, color, frame.turned(turn), place)
+    fun painted(color: Int) = Scheme(nodes, links, size, color, frame, place)
+    override fun toJson(): JSONObject = JSONObject().put("size", size.toDouble()).put("color", color)
+        .put("nodes", JSONArray(nodes.map { JSONObject().put("id", it.id).put("text", it.text).put("shape", it.shape.key).put("box", JSONArray(listOf(it.box.left, it.box.top, it.box.right, it.box.bottom).map { v -> v.toDouble() })) }))
+        .put("links", JSONArray(links.map { JSONObject().put("from", it.from).put("to", it.to).put("text", it.text).put("arrow", it.arrow) }))
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) = Scheme(
+            o.getJSONArray("nodes").objects().map { n -> val b = n.getJSONArray("box"); Node(n.getString("id"), n.optString("text"), Shape.of(n.optString("shape")), Box(b.getDouble(0).toFloat(), b.getDouble(1).toFloat(), b.getDouble(2).toFloat(), b.getDouble(3).toFloat())) },
+            o.getJSONArray("links").objects().map { Link(it.getString("from"), it.getString("to"), it.optString("text"), it.optBoolean("arrow", true)) },
+            o.getDouble("size").toFloat(), o.getInt("color"), frame, place, id)
     }
 }

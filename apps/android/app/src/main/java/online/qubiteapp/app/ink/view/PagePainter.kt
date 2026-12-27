@@ -33,6 +33,7 @@ import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
+import online.qubiteapp.app.ink.model.Scheme
 import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
@@ -101,6 +102,7 @@ class PagePainter(private val files: (String) -> File? = { null }) {
             is Card -> card(canvas, item, scale, dark)
             is Tape -> tape(canvas, item)
             is Graph -> framed(canvas, item.frame) { GraphPainter.draw(canvas, item, scale, dark) }
+            is Scheme -> framed(canvas, item.frame) { Schemes.draw(canvas, item, scale, dark) }
             is Foreign -> {}
         }
     }
@@ -124,13 +126,7 @@ class PagePainter(private val files: (String) -> File? = { null }) {
     }
 
     /** Текст левым верхним углом в точке. */
-    private fun text(canvas: Canvas, layout: StaticLayout, x: Float, y: Float, color: Int) {
-        val saved = canvas.save()
-        canvas.translate(x, y); canvas.scale(1 / RichText.SCALE, 1 / RichText.SCALE)
-        // Одну раскладку рисуют несколько потоков, а кисть у неё общая: по очереди.
-        synchronized(layout) { layout.paint.color = color; layout.draw(canvas) }
-        canvas.restoreToCount(saved)
-    }
+    private fun text(canvas: Canvas, layout: StaticLayout, x: Float, y: Float, color: Int) = RichText.draw(canvas, layout, x, y, color)
 
     private fun picture(canvas: Canvas, item: Picture, scale: Float) = framed(canvas, item.frame) { image(canvas, item.file, item.crop, RectF(0f, 0f, item.frame.width, item.frame.height), scale) }
 

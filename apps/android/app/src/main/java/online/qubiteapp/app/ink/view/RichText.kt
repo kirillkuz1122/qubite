@@ -1,5 +1,6 @@
 package online.qubiteapp.app.ink.view
 
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.SpannableStringBuilder
@@ -32,6 +33,15 @@ object RichText {
         val rich = parse(text, size * SCALE)
         return StaticLayout.Builder.obtain(rich, 0, rich.length, paint, ceil(width * SCALE).toInt().coerceAtLeast(1))
             .setAlignment(if (center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.18f).setIncludePad(false).build()
+    }
+
+    /** Готовую раскладку — левым верхним углом в точке; холст в единицах листа. */
+    fun draw(canvas: Canvas, layout: StaticLayout, x: Float, y: Float, color: Int) {
+        val saved = canvas.save()
+        canvas.translate(x, y); canvas.scale(1 / SCALE, 1 / SCALE)
+        // Одну раскладку рисуют несколько потоков, а кисть у неё общая: по очереди.
+        synchronized(layout) { layout.paint.color = color; layout.draw(canvas) }
+        canvas.restoreToCount(saved)
     }
 
     /** Высота текста в единицах листа при такой ширине. */

@@ -83,6 +83,7 @@ import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
+import online.qubiteapp.app.ink.model.Scheme
 import online.qubiteapp.app.ink.model.Stamps
 import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.TextBox
@@ -129,6 +130,7 @@ private sealed interface Window {
     data object Check : Window
     class Crop(val item: Picture) : Window
     class Cells(val item: Table) : Window
+    class Blocks(val item: Scheme) : Window
 }
 
 /** Окошко под панелью инструментов. */
@@ -146,6 +148,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     var window by remember { mutableStateOf<Window?>(null) }
     var pop by remember { mutableStateOf<Pop?>(null) }
     var ask by remember { mutableStateOf<AskState?>(null) }
+    /** Первое решение для сравнения: ждёт, пока обведут второе. */
+    var first by remember { mutableStateOf<Cut?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var typing by remember { mutableStateOf<Typing?>(null) }
     var toText by remember { mutableStateOf<Cut?>(null) }
@@ -263,7 +267,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         ask?.let { state ->
             Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).padding(top = if (wide) 68.dp else 0.dp)) {
-                AskPanel(state, view, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
+                AskPanel(state, view, settings.textSize, first, { first = it; if (it != null) note = "Теперь обведите второе решение и нажмите «Сравнить с первым»" }, { ask = null; pop = Pop.Graph }, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
             }
         }
 
@@ -285,6 +289,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             Window.Rename -> Rename(book?.title.orEmpty(), wide, { Shelf.rename(activity, doc.id, it) }, close)
             is Window.Crop -> CropPanel(view, open.item, close)
             is Window.Cells -> TablePanel(view, open.item, close)
+            is Window.Blocks -> SchemePanel(view, open.item, close)
             null -> {}
         }
     }
@@ -348,6 +353,7 @@ private fun BoxScope.SelectionBar(
                 when {
                     one is TextBox -> QButton("Править", { view.retype() }, kind = ButtonKind.Quiet)
                     one is Table -> QButton("Править", { open(Window.Cells(one)) }, kind = ButtonKind.Quiet)
+                    one is Scheme -> QButton("Править", { open(Window.Blocks(one)) }, kind = ButtonKind.Quiet)
                     one is Picture -> IconButton(DotIcons.Crop, "Обрезать", { open(Window.Crop(one)) })
                     items.any { it is InkStroke } -> IconButton(DotIcons.Text, "Печатным текстом", { view.selectionPicture()?.let(read) })
                 }
