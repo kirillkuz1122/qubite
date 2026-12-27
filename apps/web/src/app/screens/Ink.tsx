@@ -79,7 +79,7 @@ function Drawings() {
         )}
       </div>
       {shelf && SHELF[shelf.state] && <p className="ink-state">{SHELF[shelf.state]}</p>}
-      {inkBin() && (folders.length > 0 || bin || all.length > 0) && (
+      {inkBin() && list.isSuccess && (
         <div className="ink-folders">
           <Segmented
             label="Папки"
