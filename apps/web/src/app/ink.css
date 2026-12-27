@@ -43,11 +43,17 @@
   position: relative;
   min-width: 0;
 }
-/* «Ещё» — справа от названия: на светлой обложке её точки не видны. */
+/* «Ещё» — справа от названия: на светлой обложке её точки не видны. На телефоне — вровень
+   с карточкой: правее уже полоска прокрутки (EdgeScroll, 32 px), и нажатие доставалось ей. */
 .ink-card-menu {
   position: absolute;
-  right: -8px;
+  right: 0;
   bottom: 0;
+}
+@media (min-width: 900px) {
+  .ink-card-menu {
+    right: -8px;
+  }
 }
 .ink-grid li:has(.ink-card-menu) :is(.ink-card-title, .ink-card-when) {
   padding-right: 32px;
