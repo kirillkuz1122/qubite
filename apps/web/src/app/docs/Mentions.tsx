@@ -13,7 +13,7 @@ import {
   KEY_ENTER_COMMAND,
   type LexicalNode,
 } from 'lexical';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { caretPoint } from '../../lab/caret';
 import { $createMentionNode, $isMentionNode } from './MentionNode';
@@ -194,7 +194,8 @@ export function Mentions({ handle, source: supplied }: { handle: DocHandle; sour
     [editor, handle, query, searchKey],
   );
 
-  useEffect(() => {
+  // До показа, а не после: клавиша, нажатая сразу за появлением меню, должна его слушаться.
+  useLayoutEffect(() => {
     const open = (node: LexicalNode | null, newTab = false) => {
       if (!$isMentionNode(node)) return false;
       const link = handle.links.find((value) => value.id === node.getTarget());
