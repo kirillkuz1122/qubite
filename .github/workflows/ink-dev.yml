@@ -62,13 +62,16 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             python3 apps/android/ci/canvas.py checks; echo $? > canvas.code
+            mkdir -p shots && mv shots canvas-shots
             python3 apps/android/ci/tablet.py checks/app-debug.apk; echo $? > tablet.code
             test "$(cat canvas.code)$(cat tablet.code)" = 00
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: shots
-          path: shots
+          path: |
+            shots
+            canvas-shots
           retention-days: 3
   site:
     runs-on: ubuntu-latest
