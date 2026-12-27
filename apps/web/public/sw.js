@@ -19,6 +19,8 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
  * именем с хешем и не меняются, поэтому берутся из копии. Данные (`/api`) сюда не попадают:
  * у дел, входящих и документов своё хранилище на устройстве. */
 const COPY = 'qubite-site';
+/** Содержимое файла задаёт его имя, а не заголовки: `Vary` от сервера копию не прячет. */
+const ANY = { ignoreSearch: true, ignoreVary: true };
 const THEME = '/theme-init.js';
 /** Слабая сеть хуже никакой: дольше страницу не ждём. */
 const PATIENCE = 4000;
@@ -45,7 +47,7 @@ async function refill() {
 
 /** Выложили новую версию — обновить копию; та же — ничего не делать. */
 async function compare(live) {
-  const old = await caches.match('/');
+  const old = await caches.match('/', ANY);
   if (!old || (await old.text()) !== (await live.text())) await refill();
 }
 
@@ -59,7 +61,7 @@ async function page(event) {
   }
   // Сервер лежит или вместо него отвечает прокси — своя копия лучше страницы с ошибкой.
   if (live && live.status < 500) return live;
-  return (await caches.match('/')) ?? live ?? Response.error();
+  return (await caches.match('/', ANY)) ?? live ?? Response.error();
 }
 
 self.addEventListener('fetch', (event) => {
@@ -69,9 +71,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     if (!url.pathname.startsWith('/api/')) event.respondWith(page(event));
   } else if (url.pathname.startsWith('/assets/') || url.pathname === THEME) {
-    event.respondWith(
-      caches.match(request, { ignoreSearch: true }).then((copy) => copy ?? fetch(request)),
-    );
+    event.respondWith(caches.match(request, ANY).then((copy) => copy ?? fetch(request)));
   }
 });
 
