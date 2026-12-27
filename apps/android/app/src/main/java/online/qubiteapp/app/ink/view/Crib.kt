@@ -68,7 +68,7 @@ class Crib(val title: String, val blocks: List<Block>) {
         val pages = ArrayList<ArrayList<Triple<Block, Int, Float>>>().apply { add(ArrayList()) }; var column = 0; var y = top
         for (b in blocks) {
             val need = block(null, b, 0f, 0f, w, size, true)
-            if (y + need > high && y > (if (pages.size == 1) top else 0f)) { if (column == 0) column = 1 else { column = 0; pages += ArrayList() }; y = if (pages.size == 1) top else 0f }
+            if (y + need > high && y > (if (pages.size == 1) top else 0f)) { if (column == 0) column = 1 else { column = 0; pages.add(ArrayList()) }; y = if (pages.size == 1) top else 0f }
             pages.last() += Triple(b, column, y); y += need + size * .7f
         }
         return pages

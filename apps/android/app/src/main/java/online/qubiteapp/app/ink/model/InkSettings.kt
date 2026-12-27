@@ -166,8 +166,8 @@ class InkSettings private constructor(context: Context) {
             Palette("Qubite", PALETTE),
             // Паста и карандаш, как в школьной тетради.
             Palette("Школа", listOf(0xFF1F3F9E, 0xFF1F1A17, 0xFFC8252B, 0xFF1E7F43, 0xFF6B6B6B, 0xFF6A3FA0).map { it.toInt() }),
-            Palette("Маркеры", listOf(0xFFFFE14D, 0xFFFFB066, 0xFFFF8FB1, 0xFF9BE58A, 0xFF7FD8F5, 0xFFC9A6FF).map { it.toInt() }),
-            Palette("Пастель", listOf(0xFFB56B6F, 0xFFC98F5B, 0xFF8E9B5A, 0xFF5E9A93, 0xFF6C86B5, 0xFF9A78AE).map { it.toInt() }),
+            Palette("Яркая", listOf(0xFFFFE14D, 0xFFFFB066, 0xFFFF8FB1, 0xFF9BE58A, 0xFF7FD8F5, 0xFFC9A6FF).map { it.toInt() }),
+            Palette("Мягкая", listOf(0xFFB56B6F, 0xFFC98F5B, 0xFF8E9B5A, 0xFF5E9A93, 0xFF6C86B5, 0xFF9A78AE).map { it.toInt() }),
         )
         private const val RECENT = 12
         /** Толщины в единицах листа: 1 мм ≈ 4,76. */

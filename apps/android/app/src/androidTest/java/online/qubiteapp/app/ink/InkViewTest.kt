@@ -326,10 +326,11 @@ class InkViewTest {
         // Взялись за угол и растянули.
         pen(line(width * .45f, height * .7f, width * .5f, height * .6f))
         assertTrue(items.isEmpty())
-        // Коснулись в стороне — встала; новая линия ещё правится.
+        // Начали стрелку — прямоугольник встал; сама стрелка встаёт сразу.
         settings.shape = ShapeKind.Arrow
         pen(line(width * .6f, height * .4f, width * .8f, height * .55f))
-        val box = items.single() as InkStroke
+        val box = items.first() as InkStroke
+        assertEquals(3, items.size)
         assertTrue(box.shape); assertEquals(5, box.count)
         val scale = on { it.view.scale }
         assertEquals("ширина после правки", width * .2f / scale, box.tight.width, 3f)
@@ -371,8 +372,10 @@ class InkViewTest {
         // 37° с дрожью.
         val a = 37.3f * PI.toFloat() / 180
         pen(List(50) { val r = 6f + it * 9; (cx + r * cos(a)) to (cy - r * sin(a) + 3 * sin(it.toFloat())) })
-        val ray = items.last() as InkStroke; val n = ray.count - 1
-        assertEquals(37.0, Math.toDegrees(kotlin.math.atan2(ray.y(0) - ray.y(n), ray.x(n) - ray.x(0)).toDouble()), .3)
+        val ray = items.last() as InkStroke
+        assertEquals("прямая линия", 2, ray.count)
+        val angle = Math.toDegrees(kotlin.math.atan2(ray.y(0) - ray.y(1), ray.x(1) - ray.x(0)).toDouble())
+        assertTrue("целый угол рядом с 37°: $angle", abs(angle - Math.rint(angle)) < .05 && angle in 36.5..38.5)
         shot("t15-transportir")
         on { it.view.lay(null) }
     }

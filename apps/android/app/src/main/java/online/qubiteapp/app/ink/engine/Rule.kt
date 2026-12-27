@@ -57,7 +57,7 @@ sealed class Rail {
     }
 
     /** Луч из центра транспортира: угол — целыми градусами от основания [zero]. */
-    class Ray(private val cx: Float, private val cy: Float, private val zero: Float) : Rail() {
+    class Ray(val cx: Float, val cy: Float, private val zero: Float) : Rail() {
         private fun degrees(x: Float, y: Float) = round(Math.toDegrees((zero - atan2(y - cy, x - cx)).toDouble())).toInt().mod(360)
         override fun put(x: Float, y: Float): Pair<Float, Float> {
             val length = hypot(x - cx, y - cy)

@@ -503,11 +503,13 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun drawDraft(canvas: Canvas, d: Draft) {
         onSheet(canvas, d.page) { for (one in d.strokes) painter.draw(canvas, one, scale, paperDark(d.page)) }
         if (d.rough) return
-        for (i in 0 until d.at.size / 2) {
+        if (!d.kind.straight) for (i in 0 until d.at.size / 2) {
             val x = d.at[i * 2] * scale + ox(d.page); val y = d.at[i * 2 + 1] * scale + oy(d.page)
-            blot.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(x, y, dp(if (i == grip) 9f else 6.5f), blot); canvas.drawCircle(x, y, dp(if (i == grip) 6f else 4f), dot)
+            canvas.drawCircle(x, y, dp(if (i == grip) 11f else 8f), dot); blot.color = 0xFFFFFFFF.toInt(); canvas.drawCircle(x, y, dp(if (i == grip) 6f else 5f), blot)
         }
-        if (act == Act.Draw && d.at.size == 4) {
+        val ray = rail
+        if (act == Act.Draw && ray != null) ruler.label(canvas, "${ray.label(railX, railY, lastX, lastY, 1f)}, ${Rail.centimetres(d.length / RuleOnScreen.MM)}", lastX, lastY)
+        else if (act == Act.Draw && d.at.size == 4) {
             val w = abs(d.at[2] - d.at[0]) / RuleOnScreen.MM; val h = abs(d.at[3] - d.at[1]) / RuleOnScreen.MM
             ruler.label(canvas, if (d.kind.straight) Rail.centimetres(hypot(w, h)) else "${Rail.centimetres(w)} × ${Rail.centimetres(h)}", lastX, lastY)
         }
@@ -856,7 +858,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         }
         if (loupe) { if (tool != Tool.Erase) tool = Tool.Write; onPen(null) }
         draft?.let { d ->
-            grip = if (tool == Tool.Shape) d.grip(ux(d.page, x), uy(d.page, y), dp(24f) / scale) else -1
+            // Выбрали другую фигуру — начинается новая, даже если перо попало в точку прошлой.
+            grip = if (tool == Tool.Shape && d.kind == settings.shape) d.grip(ux(d.page, x), uy(d.page, y), dp(24f) / scale) else -1
             if (grip >= 0) { act = Act.Draw; page = d.page; snapper = magnets(d.page, emptySet()); return }
             keepDraft()
         }
@@ -877,13 +880,19 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 act = Act.Draw; page = at; snapper = magnets(at, emptySet())
                 val from = snapper?.point(ux(at, x), uy(at, y), dp(SNAP) / scale)
                 val px = from?.x ?: ux(at, x); val py = from?.y ?: uy(at, y); grip = 1
-                draft = Draft(at, settings.shape, if (settings.shape == ShapeKind.Curve) floatArrayOf(px, py) else floatArrayOf(px, py, px, py), InkStroke(kind, settings.color(), settings.size(), FloatArray(0), place = place(at), opacity = settings.opacity()))
+                draft = Draft(at, settings.shape, if (settings.shape == ShapeKind.Curve) floatArrayOf(px, py) else floatArrayOf(px, py, px, py), look(at))
             }
             else -> {
                 act = Act.Write; page = at; sent = 0
                 // По линейке линия и так ровная: сглаживать нечего.
                 rail = rule?.let { onScreen(it).rail(x, y) }
                 rail?.put(x, y)?.let { (rx, ry) -> railX = rx; railY = ry }
+                (rail as? Rail.Ray)?.let { ray ->
+                    // Угол меняется, пока ведут, поэтому луч — прямая линия, которую тянут за конец.
+                    val cx = ux(at, ray.cx); val cy = uy(at, ray.cy)
+                    act = Act.Draw; grip = 1
+                    draft = Draft(at, ShapeKind.Line, floatArrayOf(cx, cy, cx, cy), look(at)); bend(x, y); return
+                }
                 twins = if (settings.symmetry == Symmetry.None) emptyList() else middle(at).let { (cx, cy) -> settings.symmetry.twins(cx, cy) }
                 pen.reset(if (rail != null) settings.steady.copy(rope = false, strength = 0f) else settings.steady)
                 holdX = x; holdY = y
@@ -893,6 +902,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         }
         postInvalidateOnAnimation()
     }
+
+    /** Каким пером и цветом рисуется фигура. */
+    private fun look(page: DocPage) = InkStroke(kind, settings.color(kind), settings.size(kind), FloatArray(0), place = place(page), opacity = settings.opacity(kind))
 
     /** К чему прилипать на этом листе; null — не прилипать. */
     private fun magnets(page: DocPage, skip: Set<UUID>): Snapper? {
@@ -1088,8 +1100,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Тянут точку фигуры или ведут кривую. */
     private fun bend(x: Float, y: Float) {
         val d = draft ?: return
-        lastX = x; lastY = y
-        var px = ux(d.page, x); var py = uy(d.page, y)
+        val ray = rail?.put(x, y)
+        lastX = ray?.first ?: x; lastY = ray?.second ?: y
+        var px = ux(d.page, lastX); var py = uy(d.page, lastY)
+        if (ray != null) { d.put(grip, px, py); return }
         if (!doc.canvas) { px = px.coerceIn(0f, d.page.info.width); py = py.coerceIn(0f, d.page.info.height) }
         if (d.rough) { if (hypot(px - d.at[d.at.size - 2], py - d.at[d.at.size - 1]) * scale > dp(2f)) d.lead(px, py); return }
         val was = hitAt
@@ -1110,7 +1124,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun finishDraft() {
         val d = draft ?: return
         d.settle()
-        if (d.length * scale < dp(10f)) draft = null
+        // Линию править незачем: проще провести снова, зато следующую можно начать прямо от её конца.
+        if (d.length * scale < dp(10f)) draft = null else if (d.kind.straight) keepDraft()
     }
 
     /** Фигура готова — на лист. */
@@ -1175,7 +1190,11 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val r = dp(settings.eraserSize / 2) / scale
             val ax = ux(at, lastX); val ay = uy(at, lastY); val bx = ux(at, x); val by = uy(at, y)
             val struck = ArrayList<Box>()
-            val left = content.items.flatMap { item ->
+            // Закрытая лента защищает то, что под ней: сначала снимается она, а написанное — уже следующим движением.
+            val tapes = content.items.filter { it is Tape && !it.open && content.free(it) && InkGeometry.hit(it, ax, ay, bx, by, r) }
+            peeled += tapes.map { at to (it as Tape).frame }
+            val covered = peeled.any { (page, frame) -> page === at && frame.contains(bx, by, r) }
+            val left = if (covered) content.items.filterNot { it in tapes }.also { struck += tapes.map { it.bounds } } else content.items.flatMap { item ->
                 // Картинки и печатный текст ластик не трогает: их убирают выделением.
                 if (item is Framed && item !is Tape || !content.free(item)) listOf(item)
                 else if (settings.eraseWhole || item !is InkStroke) {
@@ -1192,6 +1211,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         lastX = x; lastY = y
         postInvalidateOnAnimation()
     }
+
+    /** Ленты, снятые этим движением ластика. */
+    private val peeled = ArrayList<Pair<DocPage, Frame>>()
 
     private fun finishErasing() {
         val before = HashMap(erasedFrom)
@@ -1414,7 +1436,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         act = Act.None; pointer = MotionEvent.INVALID_POINTER_ID; byFinger = false; page = null
         active = null; wetTwins.clear(); slow = null
         rail = null; twins = emptyList(); snapper = null; grip = -1
-        lineX = null; lineY = null; hitAt = null; tape = null; sample = null
+        lineX = null; lineY = null; hitAt = null; tape = null; sample = null; peeled.clear()
         postInvalidateOnAnimation()
     }
 

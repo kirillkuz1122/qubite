@@ -60,7 +60,9 @@ fun LoupePanel(main: InkView, doc: InkDocument, settings: InkSettings, first: Do
     var start by remember { mutableStateOf(x) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val zoom = settings.loupeZoom * density * .8f
-    val wide = size.width / zoom; val high = size.height / zoom
+    // Функции, а не числа: размер окна становится известен позже, чем заводятся ответы перу.
+    fun wide() = size.width / (settings.loupeZoom * density * .8f)
+    fun high() = size.height / (settings.loupeZoom * density * .8f)
     var next by remember { mutableStateOf<Job?>(null) }
 
     fun line() {
@@ -69,13 +71,13 @@ fun LoupePanel(main: InkView, doc: InkDocument, settings: InkSettings, first: Do
         // В клетку пишут через строку, в линейку — на каждой.
         y += when (page.info.paper) { Paper.Lines -> step; Paper.Blank -> 48f; else -> step * 2 }
         x = start
-        if (!doc.canvas && y + high * .6f > page.info.height) {
+        if (!doc.canvas && y + high() * .6f > page.info.height) {
             val at = doc.pages.indexOf(page)
             page = doc.pages.getOrNull(at + 1) ?: doc.addPage(at, settings.paper)
             y = 40f
         }
     }
-    fun on() { next?.cancel(); x += wide * .55f; if (!doc.canvas && x > page.info.width - wide * .3f) line() }
+    fun on() { next?.cancel(); x += wide() * .55f; if (!doc.canvas && x > page.info.width - wide() * .3f) line() }
 
     LaunchedEffect(page, x, y, zoom, size) {
         if (size.width == 0) return@LaunchedEffect
@@ -88,7 +90,7 @@ fun LoupePanel(main: InkView, doc: InkDocument, settings: InkSettings, first: Do
         pad.onPen = { box: Area? ->
             next?.cancel()
             // Дописали до правого края и подняли перо: окно едет дальше, начало — сразу за написанным.
-            if (box != null && box.right > x + wide * EDGE) next = scope.launch { delay(PAUSE_MS); x = box.right - wide * .06f; if (!doc.canvas && x > page.info.width - wide * .25f) line() }
+            if (box != null && box.right > x + wide() * EDGE) next = scope.launch { delay(PAUSE_MS); x = box.right - wide() * .06f; if (!doc.canvas && x > page.info.width - wide() * .25f) line() }
         }
         onDispose { pad.finish(); main.pane = null }
     }

@@ -84,13 +84,13 @@ fun ShapesPanel(settings: InkSettings, close: () -> Unit) = Pane("Фигуры",
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
-    QText("Тяните от угла до угла. Пока фигура с точками, её можно поправить; коснитесь в стороне — она встанет на лист.", QText.small, c.mute, Modifier.padding(top = 10.dp, bottom = 6.dp))
+    QText("Тяните от угла до угла. Пока у фигуры видны точки, её можно поправить; коснитесь в стороне — она встанет на лист. Линии встают сразу.", QText.small, c.mute, Modifier.padding(top = 10.dp, bottom = 6.dp))
     QSwitch("Прилипать к фигурам", "К углам, серединам и краям соседних", settings.snaps) { settings.snaps = it }
     QSwitch("Прилипать к клетке", null, settings.snapsToGrid) { settings.snapsToGrid = it }
 }
 
 /** Длинные названия на плитке не помещаются. */
-private val SHORT = mapOf(ShapeKind.Rect to "Прямоуг.", ShapeKind.Slanted to "Параллел.", ShapeKind.Pentagon to "5 углов", ShapeKind.Hexagon to "6 углов", ShapeKind.Curve to "Кривая")
+private val SHORT = mapOf(ShapeKind.Triangle to "Треуг.", ShapeKind.Corner to "Угол 90°", ShapeKind.Rect to "Прямоуг.", ShapeKind.Slanted to "Параллел.", ShapeKind.Pentagon to "5 углов", ShapeKind.Hexagon to "6 углов", ShapeKind.Curve to "Кривая")
 
 @Composable
 private fun Sample(kind: ShapeKind, color: Color) = Canvas(Modifier.size(44.dp, 32.dp)) {

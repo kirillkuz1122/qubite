@@ -85,16 +85,21 @@ pen([(cx + 250 + int(r * __import__("math").cos(i / 5)), cy + 160 + int(r * __im
 tap("Заливка"); tap("Голубой"); pen([(cx + 250, cy + 160), (cx + 251, cy + 160)]); time.sleep(1.5); shot("08-zalivka"); alive("заливка"); tap("Ручка")
 
 # 3в. Цвета, фигуры, линейка, таблица
-tap("Ручка"); tap("Все цвета"); shot("21-cveta"); tap("Пастель"); time.sleep(.5); tap("Qubite"); tap("Закрыть"); alive("цвета")
+tap("Ручка"); tap("Все цвета"); shot("21-cveta"); tap("Мягкая"); time.sleep(.5); tap("Qubite"); tap("Закрыть"); alive("цвета")
 tap("Фигуры"); shot("22-figury"); tap("Звезда"); tap("Закрыть"); pen([(cx - 560, cy + 300), (cx - 480, cy + 360), (cx - 380, cy + 470)]); shot("22-zvezda"); alive("фигуры"); tap("Ручка")
 tap("Инструменты"); shot("23-instrumenty"); tap("Линейка"); time.sleep(1); pen([(cx - 300 + i * 25, h // 2 - 8 + (i % 3) * 7) for i in range(25)]); shot("23-lineika"); alive("линейка")
 tap("Инструменты"); tap("Трансп."); time.sleep(1); shot("23-transportir"); tap("Инструменты"); tap("Трансп."); tap("Закрыть"); alive("транспортир")
 tap("Вставить"); shot("24-vstavit"); tap("Таблица"); tap("Вставить таблицу"); time.sleep(1); shot("24-tablica"); tap("Править"); time.sleep(1); shot("24-tablica-pravka"); tap("Готово"); tap("Удалить"); alive("таблица")
 
+# 3в2. График с живым числом и схема
+tap("Вставить"); tap("График по формуле"); time.sleep(.5); at = find("y = a·x² + b")
+if at: sh(f"input tap {at[0]} {at[1]}"); time.sleep(1); sh("input text 'y=a*x^2-2'"); tap("Построить"); time.sleep(2); shot("31-grafik"); tap("Двигать числа"); time.sleep(1); tap("a: больше"); tap("a: больше"); time.sleep(1); shot("31-grafik-chisla"); tap("Закрыть"); tap("Удалить"); alive("график")
+tap("Вставить"); tap("Схема"); time.sleep(1.5); shot("32-shema"); tap("Править"); time.sleep(1.5); shot("32-shema-pravka"); tap("Блок"); time.sleep(1); shot("32-shema-blok"); tap("Готово"); time.sleep(1); tap("Удалить"); alive("схема")
+
 # 3г. Бумага, листы, кнопка пера, проверка пера, лупа
 tap("Ещё"); tap("Бумага"); shot("25-bumaga"); reach("A5"); time.sleep(1); shot("25-a5"); tap("A4"); tap("Закрыть"); alive("бумага")
 tap("Все листы"); time.sleep(2); shot("26-listy"); tap("Новый лист"); time.sleep(1.5); tap("Все листы"); time.sleep(2); shot("26-dva-lista"); tap("Действия с листом 2"); tap("В корзину"); time.sleep(1.5); shot("26-korzina"); tap("Закрыть"); alive("листы")
-tap("Ещё"); tap("Кнопка пера и жесты"); shot("27-zhesty"); tap("Держать кнопку пера"); shot("27-vybor"); tap("Ластик"); reach("Проверить перо: нажим, наклон, задержка"); time.sleep(1)
+tap("Ещё"); tap("Кнопка пера и жесты"); shot("27-zhesty"); tap("Держать кнопку пера"); shot("27-vybor"); tap("Лазерная указка"); time.sleep(.5); reach("Проверить перо: нажим, наклон, задержка"); time.sleep(1)
 pen([(cx - 500 + i * 25, cy + 200 + (i % 5) * 30) for i in range(40)]); shot("27-proverka-pera"); tap("Закрыть"); tap("Закрыть"); alive("проверка пера")
 tap("Ручка"); tap("Инструменты"); reach("Окно для мелкого письма"); time.sleep(2); pen([(300 + i * 12, h - 260 + (i % 4) * 30) for i in range(30)]); time.sleep(1); shot("28-lupa"); alive("лупа"); tap("Закрыть окно письма")
 tap("Весь лист"); time.sleep(1)
