@@ -60,23 +60,25 @@ import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
 
-private enum class Step { Menu, Table, Link, Library }
+private enum class Step { Menu, Graph, Table, Link, Library }
 
 /** «Вставить»: фото, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
 @Composable
 fun InsertPanel(activity: EditorActivity, view: InkView, close: () -> Unit) {
     var step by remember { mutableStateOf(Step.Menu) }
-    val title = when (step) { Step.Menu -> "Вставить"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки" }
+    val title = when (step) { Step.Menu -> "Вставить"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки" }
     Pane(title, { if (step == Step.Menu) close() else step = Step.Menu }) {
         when (step) {
             Step.Menu -> {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })
                 SheetRow(DotIcons.Camera, "Снять камерой", "Доска, страница учебника, опыт", { close(); activity.takePhoto() })
+                SheetRow(DotIcons.Graph, "График по формуле", "Числа в ней можно двигать", { step = Step.Graph })
                 SheetRow(DotIcons.Table, "Таблица", "Писать в клетках от руки или печатать", { step = Step.Table })
                 SheetRow(DotIcons.Link, "Ссылка или видео", "Карточка с названием и картинкой", { step = Step.Link })
                 SheetRow(DotIcons.Star, "Из моей библиотеки", "Рисунки, которые вы сохранили", { step = Step.Library })
                 SheetRow(DotIcons.Paste, "Вставить скопированное", "Или разведите три пальца на листе", { close(); view.paste() })
             }
+            Step.Graph -> NewGraph(view, close)
             Step.Table -> NewTable { rows, columns -> close(); view.insertTable(rows, columns) }
             Step.Link -> NewLink(activity, view, close)
             Step.Library -> Library(view, close)

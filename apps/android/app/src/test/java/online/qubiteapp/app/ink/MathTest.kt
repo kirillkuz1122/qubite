@@ -82,3 +82,41 @@ class MathTest {
         for (words in listOf("Почему здесь 5?", "объясни шаг 2", "привет")) assertNull(words, Solve.line(words))
     }
 }
+
+/** Графики: что рисовать и где разрывы. */
+class PlotTest {
+    private val window = online.qubiteapp.app.ink.math.Span(-5.0, 5.0, -5.0, 5.0)
+    private fun trace(text: String, x: String = "x", vararg values: Pair<String, Double>) = online.qubiteapp.app.ink.math.Plot.of(text, x).trace(window, values.toMap())
+
+    @Test fun curvesOfEveryKindAreDrawn() {
+        val parabola = trace("y = a*x^2", "x", "a" to 2.0).single()
+        assertTrue((parabola.indices step 2).all { Math.abs(minOf(parabola[it + 1], 15.0) - minOf(2 * parabola[it] * parabola[it], 15.0)) < 1e-9 })
+        assertTrue("запись без y", trace("sin(x)").single().size > 1000)
+        // Круг: неявная запись и полярная.
+        for (points in trace("x² + y² = 9") + trace("r = 3 + 0*t")) for (i in points.indices step 2) assertEquals(3.0, Math.hypot(points[i], points[i + 1]), .02)
+        val side = trace("x = y^2").single(); assertTrue((side.indices step 2).all { side[it] >= 0 })
+        val path = online.qubiteapp.app.ink.math.Plot.of("s = v0*t + a*t^2/2", "t")
+        assertEquals(listOf("v0", "a"), path.params); assertEquals("t", path.across); assertEquals("s", path.up)
+        assertEquals("f(x) — это y", emptyList<String>(), online.qubiteapp.app.ink.math.Plot.of("f(x) = 2x").params)
+        assertThrows(ExprError::class.java) { online.qubiteapp.app.ink.math.Plot.of("a = b = c") }
+    }
+
+    @Test fun gapsStayGaps() {
+        assertEquals("1/x — две ветви", 2, trace("y = 1/x").size)
+        assertTrue("tg x — ветви отдельно", trace("y = tg(x)").size >= 3)
+        for (line in trace("y = 1/x") + trace("y = tg(x)")) for (i in 2 until line.size step 2) assertTrue("нет отвесных линий", !(line[i - 1] > 4.9 && line[i + 1] < -4.9))
+        assertTrue("корень — только справа", trace("y = sqrt(x)").single().let { it[0] >= 0 })
+        assertTrue("нигде не определено", trace("y = sqrt(-1-x^2)").isEmpty())
+    }
+
+    @Test fun windowFitsTheCurve() {
+        val plot = online.qubiteapp.app.ink.math.Plot
+        val span = plot.fit(listOf(plot.of("y = 100 + x^2")), emptyMap(), -10.0, 10.0)
+        assertTrue("$span", span.y0 in 80.0..100.0 && span.y1 in 200.0..215.0)
+        val flat = plot.fit(listOf(plot.of("y = 3")), emptyMap(), 0.0, 5.0); assertTrue("$flat", flat.y0 < 3 && flat.y1 > 3)
+        val steep = plot.fit(listOf(plot.of("y = 1/x")), emptyMap(), -10.0, 10.0); assertTrue("ветви у разрыва не растягивают окно: $steep", steep.high < 30)
+        assertEquals(.5, plot.tick(.21), 1e-12); assertEquals(2.0, plot.tick(1.3), 1e-12); assertEquals(100.0, plot.tick(70.0), 1e-9)
+        assertEquals(listOf(-1.0, 0.0, 1.0), plot.ticks(-1.4, 1.4, 1.0))
+        window.squared(200f, 100f).let { assertEquals(it.wide / 200, it.high / 100, 1e-9) }
+    }
+}

@@ -191,7 +191,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var sample: Int? = null
 
     // --- выделение ---
-    var selection: Selection? = null
+    var selection by mutableStateOf<Selection?>(null)
         internal set
     private val loop = ArrayList<Float>()
     private var lift: Lift? = null

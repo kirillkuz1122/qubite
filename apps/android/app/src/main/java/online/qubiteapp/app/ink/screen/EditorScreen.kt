@@ -77,6 +77,7 @@ import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Deed
+import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
@@ -131,7 +132,7 @@ private sealed interface Window {
 }
 
 /** Окошко под панелью инструментов. */
-enum class Pop { Tool, Steady, Layers, Colors, Shapes, Kit, Insert }
+enum class Pop { Tool, Steady, Layers, Colors, Shapes, Kit, Insert, Graph }
 
 @Composable
 fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings) {
@@ -223,7 +224,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         if (!wide && !bare && !loupe) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, pop, { pop = it }, roomy = true, busy = view.rule != null) }
 
         for (kind in Pop.entries) AnimatedVisibility(
-            pop == kind, Modifier.align(if (!wide) Alignment.BottomCenter else if (kind == Pop.Layers) Alignment.TopEnd else Alignment.TopCenter)
+            pop == kind, Modifier.align(if (!wide) Alignment.BottomCenter else if (kind == Pop.Layers || kind == Pop.Graph) Alignment.TopEnd else Alignment.TopCenter)
                 .safeDrawingPadding().padding(top = if (wide) 72.dp else 0.dp, bottom = if (wide) 0.dp else 72.dp),
             enter = scaleIn(spring(.6f, 500f), .9f) + fadeIn(), exit = scaleOut(targetScale = .95f) + fadeOut(),
         ) {
@@ -236,6 +237,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 Pop.Shapes -> ShapesPanel(settings, close)
                 Pop.Kit -> KitPanel(settings, view, { loupe = true }, { window = Window.Pen }, close)
                 Pop.Insert -> InsertPanel(activity, view, close)
+                Pop.Graph -> GraphPanel(view, close)
             }
         }
 
@@ -256,7 +258,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         if (loupe) (doc.pages.getOrNull(page) ?: doc.pages.firstOrNull())?.let { LoupePanel(view, doc, settings, it, Modifier.align(Alignment.BottomCenter)) { loupe = false } }
 
         selection?.let { box ->
-            if (ask == null && pop != Pop.Layers) SelectionBar(activity, view, settings, box, screenWidth, screenHeight, { ask = AskState(it) }, { toText = it }, { window = it }, { pop = Pop.Steady }, { note = it })
+            if (ask == null && pop != Pop.Layers) SelectionBar(activity, view, settings, box, screenWidth, screenHeight, { ask = AskState(it) }, { toText = it }, { window = it }, { pop = it }, { note = it })
         }
 
         ask?.let { state ->
@@ -326,7 +328,7 @@ private fun More(
 @Composable
 private fun BoxScope.SelectionBar(
     activity: EditorActivity, view: InkView, settings: InkSettings, box: RectF, screenWidth: Dp, screenHeight: Dp,
-    ask: (Cut) -> Unit, read: (Cut) -> Unit, open: (Window) -> Unit, steady: () -> Unit, say: (String) -> Unit,
+    ask: (Cut) -> Unit, read: (Cut) -> Unit, open: (Window) -> Unit, pop: (Pop) -> Unit, say: (String) -> Unit,
 ) {
     val c = LocalColors.current; val density = LocalDensity.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     val bar = minOf(BAR, screenWidth - 16.dp)
@@ -341,6 +343,7 @@ private fun BoxScope.SelectionBar(
                 if (one is Card) QButton(if (one.film) "Смотреть" else "Открыть", {
                     try { context.startActivity(Intent(Intent.ACTION_VIEW, one.url.toUri())) } catch (_: ActivityNotFoundException) { say("Нет приложения, чтобы открыть ссылку") }
                 }, kind = ButtonKind.Fill)
+                else if (one is Graph) QButton("Двигать числа", { pop(Pop.Graph) }, kind = ButtonKind.Fill)
                 else QButton("Спросить", { view.selectionPicture()?.let(ask) }, kind = ButtonKind.Fill)
                 when {
                     one is TextBox -> QButton("Править", { view.retype() }, kind = ButtonKind.Quiet)
@@ -349,13 +352,13 @@ private fun BoxScope.SelectionBar(
                     items.any { it is InkStroke } -> IconButton(DotIcons.Text, "Печатным текстом", { view.selectionPicture()?.let(read) })
                 }
                 Spacer(Modifier.width(4.dp))
-                if (one !is Picture && one !is Card) for (color in settings.palette.colors.ifEmpty { InkSettings.PALETTE }.take(5)) Swatch(color, false, settings.darkPaper, 30) { view.paintSelection(color) }
+                if (one !is Picture && one !is Card && one !is Graph) for (color in settings.palette.colors.ifEmpty { InkSettings.PALETTE }.take(5)) Swatch(color, false, settings.darkPaper, 30) { view.paintSelection(color) }
                 if (view.outline != null) QButton("Оставить фигурой", { view.keepOutline() })
                 IconButton(DotIcons.Copy, "Копия", { view.copySelection() })
                 IconButton(DotIcons.Paste, "Скопировать, чтобы вставить в другом месте", { view.copyOut() })
                 val grouped = view.selection?.grouped == true
                 if (items.size > 1) IconButton(DotIcons.Group, if (grouped) "Разгруппировать" else "Сгруппировать", { view.group() }, chosen = grouped)
-                if (view.steadyable) IconButton(DotIcons.Steady, "Сгладить", steady)
+                if (view.steadyable) IconButton(DotIcons.Steady, "Сгладить", { pop(Pop.Steady) })
                 IconButton(DotIcons.Star, "В мою библиотеку", {
                     scope.launch { withContext(Dispatchers.IO) { Stamps.save(context, items, view.doc.id) }; InkSync.poke(context, (activity.application as QubiteApp).scope); say("Рисунок в библиотеке: «+» → «Из моей библиотеки»") }
                 })

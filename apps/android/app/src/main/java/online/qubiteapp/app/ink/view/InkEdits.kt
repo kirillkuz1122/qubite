@@ -7,10 +7,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 import online.qubiteapp.app.ink.engine.PenStabilizer
 import online.qubiteapp.app.ink.engine.Steady
+import online.qubiteapp.app.ink.math.Span
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Frame
+import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Layer
@@ -226,4 +228,25 @@ fun InkView.mark(page: DocPage, marks: List<Mark>) {
     select(null)
     val kept = if (old == null) content.items else content.items.filterNot { content.layer(it).id == old.id }
     doc.edit(page, content.with(kept + items, content.layers.filter { it !== old } + layer))
+}
+
+// ------------------------------------------------------------ график
+
+fun InkView.insertGraph(curves: List<Graph.Curve>, params: List<Graph.Param>, span: Span, near: Box? = null, on: DocPage? = null) {
+    val size = if (near == null) null else 460f to 320f
+    if (size != null && on != null && on.content != null) {
+        // Рядом с обведённой формулой: справа, а не поместился — под ней.
+        select(null)
+        val (w, h) = size; val x = if (doc.canvas || near!!.right + w + 40 < on.info.width) near!!.right + 30 + w / 2 else near.left.coerceAtMost(on.info.width - w - 20f).coerceAtLeast(20f) + w / 2
+        val y = if (x - w / 2 > near.right) near.cy.coerceAtLeast(h / 2 + 20) else near.bottom + 30 + h / 2
+        val item = Graph(curves, params, span, Frame(x, y, w, h), place(on))
+        add(on, listOf(item)); grasp(on, listOf(item))
+    } else insert { page, x, y, wide, high -> val w = minOf(wide, 520f, high * 1.4f); listOf(Graph(curves, params, span, Frame(x, y, w, w * .7f), place(page))) }
+}
+
+/** Другие числа или формулы: пока тянут ползунок, это один шаг отмены. */
+fun InkView.regraph(old: Graph, new: Graph) {
+    val s = selection ?: return; val content = s.page.content ?: return
+    selection = Selection(s.page, s.items.map { if (it.id == old.id) new else it })
+    doc.edit(s.page, content.with(content.items.map { if (it.id == old.id) new else it }), "graph")
 }

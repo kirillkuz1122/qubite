@@ -25,6 +25,7 @@ import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Foreign
 import online.qubiteapp.app.ink.model.Frame
+import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PageInfo
@@ -99,6 +100,7 @@ class PagePainter(private val files: (String) -> File? = { null }) {
             is Table -> table(canvas, item, scale, dark)
             is Card -> card(canvas, item, scale, dark)
             is Tape -> tape(canvas, item)
+            is Graph -> framed(canvas, item.frame) { GraphPainter.draw(canvas, item, scale, dark) }
             is Foreign -> {}
         }
     }

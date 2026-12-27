@@ -43,7 +43,7 @@ class Content(val items: List<InkItem> = emptyList(), val layers: List<Layer> = 
         item is Picture || item is Card -> 0
         item is Area -> 1
         item is InkStroke && item.pen == PenKind.Highlighter -> 2
-        item is Table -> 3
+        item is Table || item is Graph -> 3
         item is Tape -> 5
         else -> 4
     }

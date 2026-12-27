@@ -4,6 +4,7 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import online.qubiteapp.app.ink.math.Span
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,7 +41,7 @@ data class Frame(val cx: Float, val cy: Float, val width: Float, val height: Flo
 }
 
 /**
- * Предмет в рамке: картинка, текст, таблица, карточка, лента. В файле — JSON ([toJson]), поэтому новое поле старое
+ * Предмет в рамке: картинка, текст, таблица, карточка, лента, график. В файле — JSON ([toJson]), поэтому новое поле старое
  * приложение просто не заметит.
  */
 sealed class Framed : InkItem() {
@@ -62,6 +63,7 @@ sealed class Framed : InkItem() {
         const val TABLE = 5
         const val CARD = 6
         const val TAPE = 7
+        const val GRAPH = 8
 
         /** null — вид из более новой версии приложения. */
         fun of(kind: Int, o: JSONObject, place: Place, id: UUID): Framed? {
@@ -72,6 +74,7 @@ sealed class Framed : InkItem() {
                 TABLE -> Table.of(o, frame, place, id)
                 CARD -> Card.of(o, frame, place, id)
                 TAPE -> Tape(o.getInt("color"), o.optBoolean("open"), frame, place, id)
+                GRAPH -> Graph.of(o, frame, place, id)
                 else -> null
             }
         }
@@ -171,4 +174,32 @@ class Tape(
     fun opened(open: Boolean) = Tape(color, open, frame, place)
     fun painted(color: Int) = Tape(color, open, frame, place)
     override fun toJson(): JSONObject = JSONObject().put("color", color).put("open", open)
+}
+
+/** График: сами формулы, а не картинка, поэтому числа в них можно двигать. */
+class Graph(
+    val curves: List<Curve>, val params: List<Param>, val span: Span,
+    override val frame: Frame, override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+) : Framed() {
+    /** [text] — запись формулы, [x] — от какой буквы график. */
+    data class Curve(val text: String, val color: Int, val x: String = "x")
+    data class Param(val name: String, val value: Double, val from: Double, val to: Double)
+
+    val values: Map<String, Double> get() = params.associate { it.name to it.value }
+    override val kind get() = GRAPH
+    override fun copy(frame: Frame, place: Place, id: UUID) = Graph(curves, params, span, frame, place, id)
+    fun with(curves: List<Curve> = this.curves, params: List<Param> = this.params, span: Span = this.span) = Graph(curves, params, span, frame, place)
+    override fun toJson(): JSONObject = JSONObject()
+        .put("curves", JSONArray(curves.map { JSONObject().put("text", it.text).put("color", it.color).put("x", it.x) }))
+        .put("params", JSONArray(params.map { JSONObject().put("name", it.name).put("value", it.value).put("from", it.from).put("to", it.to) }))
+        .put("span", JSONArray(listOf(span.x0, span.x1, span.y0, span.y1)))
+
+    companion object {
+        fun of(o: JSONObject, frame: Frame, place: Place, id: UUID): Graph {
+            val s = o.getJSONArray("span")
+            return Graph(o.getJSONArray("curves").objects().map { Curve(it.getString("text"), it.getInt("color"), it.optString("x").ifEmpty { "x" }) },
+                o.getJSONArray("params").objects().map { Param(it.getString("name"), it.getDouble("value"), it.getDouble("from"), it.getDouble("to")) },
+                Span(s.getDouble(0), s.getDouble(1), s.getDouble(2), s.getDouble(3)), frame, place, id)
+        }
+    }
 }
