@@ -33,10 +33,13 @@ type TalkState = ReturnType<typeof useTalk>;
 export function TalkSheet({
   state,
   page,
+  hidden = false,
   children,
 }: {
   state: TalkState;
   page: { id: string; width: number; height: number };
+  /** Комментарии закрыты или на этой картинке места не отметить. */
+  hidden?: boolean;
   children: ReactNode;
 }) {
   const { talk, placing, setPlacing, spot, setSpot, open, setOpen } = state;
@@ -61,9 +64,12 @@ export function TalkSheet({
     top: `${(y / page.height) * 100}%`,
   });
   return (
-    <div className={placing ? 'ink-talk-sheet ink-placing' : 'ink-talk-sheet'} onClickCapture={place}>
+    <div
+      className={placing ? 'ink-talk-sheet ink-placing' : 'ink-talk-sheet'}
+      onClickCapture={place}
+    >
       {children}
-      {here.map(({ head, replies }) => (
+      {(hidden ? [] : here).map(({ head, replies }) => (
         <button
           key={head.id}
           type="button"
@@ -106,7 +112,9 @@ export function TalkPanel({ state, pages }: { state: TalkState; pages: { id: str
       )}
       {shown.length === 0 && !spot && (
         <p className="ink-state">
-          {talk.add ? 'Комментариев пока нет: нажмите кнопку и выберите место.' : 'Комментариев пока нет.'}
+          {talk.add
+            ? 'Комментариев пока нет: нажмите кнопку и выберите место.'
+            : 'Комментариев пока нет.'}
         </p>
       )}
       <ul className="ink-threads">

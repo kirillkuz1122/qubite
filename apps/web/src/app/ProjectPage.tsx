@@ -23,6 +23,7 @@ import { Fail, must, say } from '../auth/client';
 import { AgentTimeline } from './AgentTimeline';
 import { Backlinks } from './docs/Backlinks';
 import { SecHead } from './parts';
+import { InkOf } from './screens/InkPlace';
 import { usePlanner } from './planner-context';
 import { iso } from './planner-view';
 import { ProjectBoardSettings, ProjectTasks } from './ProjectTasks';
@@ -201,6 +202,7 @@ export function ProjectPage({ id }: { id: string }) {
         </Swap>
       </SwipeTabs>
       <Backlinks key={id} id={id} kind="planner.project" />
+      <InkOf target={id} />
 
       {local && (
         <>

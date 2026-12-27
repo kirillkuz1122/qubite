@@ -89,4 +89,4 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm --filter @qubite/web exec playwright install --with-deps chromium
-      - run: pnpm --filter @qubite/web exec playwright test e2e/ink.spec.ts --project=chromium
+      - run: pnpm --filter @qubite/web exec playwright test e2e/ink.spec.ts e2e/ink-share.spec.ts --project=chromium

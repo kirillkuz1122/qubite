@@ -1,0 +1,34 @@
+/* Тетрадь по ссылке: своя страница без меню Qubite */
+.ink-shared {
+  max-width: 1180px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 24px clamp(16px, 4vw, 40px) 48px;
+}
+.ink-shared-door {
+  display: grid;
+  gap: 24px;
+  align-content: center;
+  justify-items: center;
+}
+.ink-shared-door .ink-form {
+  width: min(360px, 100%);
+}
+.ink-shared-dots {
+  color: var(--q-orange-ink);
+}
+.ink-shared-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.ink-shared-head > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.ink-shared-head small {
+  font-size: 13px;
+  color: var(--q-mute);
+}

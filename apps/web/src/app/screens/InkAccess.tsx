@@ -18,7 +18,15 @@ const day = (iso: string) =>
   new Date(iso).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
 
 /** «Кому открыто»: сделать ссылку со сроком и паролем, закрыть её, убрать человека. */
-export function InkAccess({ id, open, onClose }: { id: string; open: boolean; onClose: () => void }) {
+export function InkAccess({
+  id,
+  open,
+  onClose,
+}: {
+  id: string;
+  open: boolean;
+  onClose: () => void;
+}) {
   const people = useInkPeople(id, open);
   const links = useInkLinks(id);
   const toast = useToast();
@@ -87,7 +95,12 @@ export function InkAccess({ id, open, onClose }: { id: string; open: boolean; on
         {links.create.isError && <Note tone="bad">{say(links.create.error)}</Note>}
         {made && (
           <div className="ink-link-made">
-            <Field label="Ссылка" value={made} readOnly onFocus={(event) => event.target.select()} />
+            <Field
+              label="Ссылка"
+              value={made}
+              readOnly
+              onFocus={(event) => event.target.select()}
+            />
             <Button size="sm" onClick={() => void copy(made)}>
               Скопировать
             </Button>

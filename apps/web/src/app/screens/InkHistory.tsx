@@ -35,7 +35,9 @@ export function InkHistory({
           </div>
         )}
         {versions.isSuccess && items.length === 0 && (
-          <Note>Прошлых видов пока нет: они откладываются, пока лист правят, раз в десять минут.</Note>
+          <Note>
+            Прошлых видов пока нет: они откладываются, пока лист правят, раз в десять минут.
+          </Note>
         )}
         <ul className="ink-versions" aria-label="Прошлые виды">
           {items.map((one) => (

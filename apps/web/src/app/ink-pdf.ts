@@ -14,7 +14,11 @@ const text = new TextEncoder();
 
 /** Строка PDF: кириллица — в UTF-16BE шестнадцатеричной записью. */
 const hex = (value: string) =>
-  `<FEFF${Array.from({ length: value.length }, (_, i) => value.charCodeAt(i).toString(16).padStart(4, '0')).join('').toUpperCase()}>`;
+  `<FEFF${Array.from({ length: value.length }, (_, i) =>
+    value.charCodeAt(i).toString(16).padStart(4, '0'),
+  )
+    .join('')
+    .toUpperCase()}>`;
 
 export function buildPdf(sheets: PdfSheet[], title: string): Blob {
   const parts: Uint8Array[] = [];
