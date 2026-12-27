@@ -84,6 +84,10 @@ tap("Ручка"); r = 90
 pen([(cx + 250 + int(r * __import__("math").cos(i / 5)), cy + 160 + int(r * __import__("math").sin(i / 5))) for i in range(33)])
 tap("Заливка"); tap("Голубой"); pen([(cx + 250, cy + 160), (cx + 251, cy + 160)]); time.sleep(1.5); shot("08-zalivka"); alive("заливка"); tap("Ручка")
 
+# 3б. Печатный текст: коснулся — напечатал — «Готово»
+tap("Текст"); pen([(cx - 420, cy + 400), (cx - 419, cy + 400)]); time.sleep(1.5); sh("input text 'F=ma'"); time.sleep(1); shot("08-tekst"); tap("Готово"); alive("текст")
+time.sleep(1); shot("08-tekst-na-liste")
+
 # 3в. Цвета, фигуры, линейка, таблица
 tap("Ручка"); tap("Все цвета"); shot("21-cveta"); tap("Мягкая"); time.sleep(.5); tap("Qubite"); tap("Закрыть"); alive("цвета")
 tap("Фигуры"); shot("22-figury"); tap("Звезда"); tap("Закрыть"); pen([(cx - 560, cy + 300), (cx - 480, cy + 360), (cx - 380, cy + 470)]); shot("22-zvezda"); alive("фигуры"); tap("Ручка")
