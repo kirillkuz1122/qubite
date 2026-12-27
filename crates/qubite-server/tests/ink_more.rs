@@ -595,6 +595,7 @@ async fn model_reads_checks_and_listens() {
     assert_eq!(read.body["data"], Value::Null);
     let sent = eyes.last_call().unwrap();
     assert_eq!(sent.images.len(), 2);
+    assert!(sent.quick, "человек ждёт у экрана");
     assert!(
         sent.messages
             .iter()
@@ -611,9 +612,10 @@ async fn model_reads_checks_and_listens() {
         "{}",
         check.body
     );
-    let muddle = me
-        .post_json(address, "/api/v1/ink/think", ask("diagram", 1, false))
-        .await;
+    let mut hard = ask("diagram", 1, false);
+    hard["deep"] = json!(true);
+    let muddle = me.post_json(address, "/api/v1/ink/think", hard).await;
+    assert!(!eyes.last_call().unwrap().quick, "просили подумать");
     assert_eq!(
         (&muddle.body["data"], &muddle.body["text"]),
         (&Value::Null, &json!("не получилось"))

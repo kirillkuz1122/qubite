@@ -45,6 +45,7 @@ fn call(images: Vec<Image>) -> ProviderCall {
         routing: qubite_ai::Routing::default(),
         account_id: Uuid::now_v7(),
         api_key: None,
+        quick: false,
     }
 }
 
@@ -94,6 +95,18 @@ async fn asks_with_full_reasoning_and_ignores_nominal_price() {
         body["messages"][0]["content"][1]["image_url"]["url"],
         "data:image/png;base64,UE5H"
     );
+}
+
+#[tokio::test]
+async fn quick_answer_skips_reasoning() {
+    let fake = FakeHttp::start([], answer("12 м/с")).await;
+    let quick = ProviderCall {
+        quick: true,
+        ..call(vec![])
+    };
+    adapter(fake.base_url()).complete(&quick).await.unwrap();
+    let body: serde_json::Value = serde_json::from_str(&fake.received()[0].body).unwrap();
+    assert_eq!(body["reasoning_effort"], "none");
 }
 
 #[tokio::test]
@@ -264,6 +277,7 @@ async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
         input_tokens: 0,
         max_output_tokens: 100,
         job_id: None,
+        quick: false,
     };
 
     // Занят → повтор → ответ. Условная цена не списана, и модель не заблокирована.

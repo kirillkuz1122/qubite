@@ -180,6 +180,7 @@ fn request(id: &str) -> AiRequest {
         input_tokens: 0,
         max_output_tokens: OUT_060,
         job_id: None,
+        quick: false,
     }
 }
 

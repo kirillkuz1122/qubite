@@ -659,6 +659,7 @@ pub(crate) async fn tutor_request(
         input_tokens: 0,
         max_output_tokens: MAX_OUTPUT_TOKENS,
         job_id: None,
+        quick: false,
     })
 }
 

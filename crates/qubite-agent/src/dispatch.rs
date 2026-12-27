@@ -62,6 +62,7 @@ pub async fn classify(
                 input_tokens: 0,
                 max_output_tokens: 250,
                 job_id: None,
+                quick: false,
             },
         )
         .await?;
@@ -110,6 +111,7 @@ pub async fn answer(
                 input_tokens: 0,
                 max_output_tokens: 480,
                 job_id: None,
+                quick: false,
             },
         )
         .await?;

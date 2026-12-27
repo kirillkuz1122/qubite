@@ -1351,6 +1351,9 @@ pub struct InkAsk {
     /// Прошлые вопросы и ответы про эту же картинку, до 8.
     #[serde(default)]
     history: Vec<InkAskTurn>,
+    /// Подумать дольше: для трудной задачи. Обычно ответ приходит за пару секунд.
+    #[serde(default)]
+    deep: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -1426,6 +1429,7 @@ pub async fn ask(
                 input_tokens: 0,
                 max_output_tokens: 4_000,
                 job_id: None,
+                quick: !input.deep,
             },
             &[Image {
                 mime: mime.to_owned(),
