@@ -71,7 +71,6 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
@@ -223,6 +222,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onViewport = { p, z -> page = p; zoom = z }
         view.onNote = { say(it) }
         view.onCopied = { said = Said("Скопировано. Разведите три пальца там, куда вставить", label = "Вставить") { view.paste() } }
+        // Обвели при открытом агенте — дальше разговор про обведённое.
+        view.onChosen = { if (side.shows(SideTab.Agent)) view.selectionPicture()?.let { agent.cut = it } }
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
         view.onScribed = { writing = it }
@@ -230,8 +231,6 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onDeed = { if (it == Deed.Bare) { bare = !bare; pop = null; side.close() } }
         view.swipes = side
     }
-    // Обвели при открытом агенте — дальше разговор про обведённое.
-    LaunchedEffect(selection, side.shows(SideTab.Agent)) { if (selection != null && side.shows(SideTab.Agent)) { delay(350); view.selectionPicture()?.let { agent.cut = it } } }
     LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb(); view.accent = c.orange.toArgb() }
     // Взяли другой инструмент — недоделанная фигура встаёт на лист, а окошко прошлого инструмента не нужно.
     LaunchedEffect(settings.tool, settings.pen, settings.shape) { view.settleDraft(); if (pop == Pop.Tool || pop == Pop.Shapes && settings.tool != Tool.Shape) pop = null }

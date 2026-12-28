@@ -110,6 +110,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onViewport: (page: Int, zoom: Float) -> Unit = { _, _ -> }
     var onAddPage: () -> Unit = {}
     var onNote: (String) -> Unit = {}
+    /** Обвели или выбрали пальцем — а не вставили новое: об этом и могут спросить агента. */
+    var onChosen: () -> Unit = {}
     /** Выделенное скопировано. */
     var onCopied: () -> Unit = {}
     /** Печатать здесь: новый текст или правка готового. */
@@ -965,6 +967,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                         // Пальцем по картинке или тексту — выделить: лассо для них не нужно.
                         val hit = content?.items?.lastOrNull { it is Framed && content.free(it) && it.frame.contains(ux(at, e.x), uy(at, e.y)) }
                         select(if (at != null && content != null && hit != null) Selection(at, together(content, listOf(hit))) else null)
+                        if (hit != null) onChosen()
                     }
                 }
                 performClick()
@@ -1285,7 +1288,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             InkStroke.figure(kind, settings.color(kind), settings.size(kind), stuck(page, FloatArray(s.size) { if (it % 2 == 0) ux(page, s[it]) else uy(page, s[it]) }), place(page), settings.opacity(kind))
         }
         act = Act.Ignore; this.page = null
-        if (around.isNotEmpty()) { selection = Selection(page, around); outline = neat } else if (neat != null) add(page, listOf(neat) + twins.map { neat.mapped(it::x, it::y) })
+        if (around.isNotEmpty()) { selection = Selection(page, around); outline = neat; onChosen() } else if (neat != null) add(page, listOf(neat) + twins.map { neat.mapped(it::x, it::y) })
         buzz()
         postInvalidateOnAnimation()
     }
@@ -1543,7 +1546,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             if (far < dp(10f)) ringAt(page, loop[0], loop[1])?.let { loop.clear(); buzz(); onRing(it); return }
             val free = content.items.filter(content::free)
             val chosen = if (far < dp(10f)) listOfNotNull(free.lastOrNull { InkGeometry.hit(it, path[0], path[1], path[0], path[1], r) }) else InkGeometry.inside(free, path)
-            if (chosen.isNotEmpty()) selection = Selection(page, together(content, chosen))
+            if (chosen.isNotEmpty()) { selection = Selection(page, together(content, chosen)); onChosen() }
         }
         loop.clear()
         postInvalidateOnAnimation()
