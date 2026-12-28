@@ -75,21 +75,16 @@ import online.qubiteapp.app.ui.Unfold
  * напечатанное). Планшет пишет сам — видно, как появляются буквы.
  */
 @Composable
-fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, start: String, lessons: List<Lesson>, wide: Boolean, letters: () -> Unit, close: () -> Unit) = Sheet("Моим почерком", close, wide) {
+fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, start: String, lessons: List<Lesson>, wide: Boolean, letters: () -> Unit, close: () -> Unit) {
     val c = LocalColors.current; val scope = rememberCoroutineScope()
-    val hand by produceState<Hand?>(null) { value = withContext(Dispatchers.IO) { MyHand.hand(activity) } }
-    val known = hand ?: run { Thinking(); return@Sheet }
-    if (known.size < 15) {
-        QText("Я ещё не знаю, как вы пишете. Пишите конспекты как обычно — буквы запомню сам. Нужно сейчас — впишите их в прописи: это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
-        QButton("Открыть прописи", { close(); EditorActivity.open(activity, MyHand.openBook(activity)) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
-        QButton("Что я уже знаю", letters, Modifier.fillMaxWidth().padding(top = 8.dp), ButtonKind.Quiet)
-        return@Sheet
-    }
+    val known by produceState<Hand?>(null) { value = withContext(Dispatchers.IO) { MyHand.hand(activity) } }
     var topic by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(start) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val ready = lessons.filter { it.text.length > 200 }
+    val hand = known?.takeIf { it.size >= 15 }; val look = settings.scribe
+    val missing = remember(text, hand) { hand?.let { Scribe(it, look).missing(text) }.orEmpty() }
+    fun copybook() { close(); EditorActivity.open(activity, MyHand.openBook(activity)) }
     fun compose(about: String) {
         busy = true; problem = null
         scope.launch {
@@ -105,36 +100,43 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
             busy = false
         }
     }
-    if (start.isEmpty()) Segmented(listOf(false to "Мой текст", true to "Конспект по теме"), topic, { topic = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
-    val shape = RoundedCornerShape(12.dp)
-    BasicTextField(
-        text, { text = it.take(20_000) }, Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 240.dp).clip(shape).background(c.bg2).border(1.dp, c.line2, shape).semantics { contentDescription = if (topic) "Тема конспекта" else "Текст" }.verticalScroll(rememberScrollState()).padding(12.dp),
-        textStyle = QText.body.copy(color = c.ink), cursorBrush = SolidColor(c.orange),
-    )
-    if (topic) {
-        QText("Напишите тему или вставьте материал: параграф, свои тезисы. Агент составит конспект, вы его поправите, планшет запишет.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
-        problem?.let { QText(it, QText.small, c.redInk) }
-        if (busy) Thinking() else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            QButton("Составить конспект", { compose(text) }, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = text.isNotBlank())
-            for (lesson in ready.take(3)) QButton("По уроку «${lesson.title.take(34)}»", { compose("Конспект по расшифровке урока. " + text + "\n\n" + lesson.text.take(50_000)) }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
+    Sheet("Моим почерком", close, wide, if (hand == null || topic) null else ({
+        if (missing.isNotEmpty()) QText("В прописях нет: ${missing.take(20).joinToString(" ")}. На их месте останется пропуск.", QText.small, c.redInk, Modifier.padding(bottom = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QButton("Написать", { close(); view.writeByHand(Note.parse(text), hand, look, (System.nanoTime() % 100_000).toInt()) }, Modifier.weight(1f), ButtonKind.Fill, enabled = text.isNotBlank())
+            if (missing.isNotEmpty()) QButton("Дописать прописи", ::copybook) else QButton("Мой почерк", letters, kind = ButtonKind.Quiet)
         }
-        return@Sheet
-    }
-    QText("# в начале строки — заголовок, - — пункт списка.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
-    val look = settings.scribe
-    Trial(text, known, look, settings.darkPaper)
-    Segmented(Manner.entries.map { it to it.title }, settings.scribeManner, { settings.scribeManner = it }, Modifier.fillMaxWidth())
-    Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(16.dp)) {
-        QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.weight(1f))
-        ThicknessSlider(look.pen, look.size, Modifier.weight(1f)) { settings.nib(settings.nib.copy(size = it)) }
-    }
-    Line(settings)
-    val missing = remember(text, known) { Scribe(known, look).missing(text) }
-    if (missing.isNotEmpty()) QText("В прописях нет: ${missing.take(20).joinToString(" ")}. На их месте останется пропуск.", QText.small, c.redInk, Modifier.padding(bottom = 8.dp))
-    problem?.let { QText(it, QText.small, c.redInk) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-        QButton("Написать", { close(); view.writeByHand(Note.parse(text), known, look, (System.nanoTime() % 100_000).toInt()) }, Modifier.weight(1f), ButtonKind.Fill, enabled = text.isNotBlank())
-        if (missing.isNotEmpty()) QButton("Дописать прописи", { close(); EditorActivity.open(activity, MyHand.openBook(activity)) }) else QButton("Мой почерк", letters, kind = ButtonKind.Quiet)
+    })) {
+        if (known == null) { Thinking(); return@Sheet }
+        if (hand == null) {
+            QText("Я ещё не знаю, как вы пишете. Пишите конспекты как обычно — буквы запомню сам. Нужно сейчас — впишите их в прописи: это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
+            QButton("Открыть прописи", ::copybook, Modifier.fillMaxWidth(), ButtonKind.Fill)
+            QButton("Что я уже знаю", letters, Modifier.fillMaxWidth().padding(top = 8.dp), ButtonKind.Quiet)
+            return@Sheet
+        }
+        if (start.isEmpty()) Segmented(listOf(false to "Мой текст", true to "Конспект по теме"), topic, { topic = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
+        val shape = RoundedCornerShape(12.dp)
+        BasicTextField(
+            text, { text = it.take(20_000) }, Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 240.dp).clip(shape).background(c.bg2).border(1.dp, c.line2, shape).semantics { contentDescription = if (topic) "Тема конспекта" else "Текст" }.verticalScroll(rememberScrollState()).padding(12.dp),
+            textStyle = QText.body.copy(color = c.ink), cursorBrush = SolidColor(c.orange),
+        )
+        if (topic) {
+            QText("Напишите тему или вставьте материал: параграф, свои тезисы. Агент составит конспект, вы его поправите, планшет запишет.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
+            problem?.let { QText(it, QText.small, c.redInk) }
+            if (busy) Thinking() else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                QButton("Составить конспект", { compose(text) }, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = text.isNotBlank())
+                for (lesson in lessons.filter { it.text.length > 200 }.take(3)) QButton("По уроку «${lesson.title.take(34)}»", { compose("Конспект по расшифровке урока. " + text + "\n\n" + lesson.text.take(50_000)) }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
+            }
+            return@Sheet
+        }
+        QText("# в начале строки — заголовок, - — пункт списка.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
+        Trial(text, hand, look, settings.darkPaper)
+        Segmented(Manner.entries.map { it to it.title }, settings.scribeManner, { settings.scribeManner = it }, Modifier.fillMaxWidth())
+        Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(16.dp)) {
+            QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.weight(1f))
+            ThicknessSlider(look.pen, look.size, Modifier.weight(1f)) { settings.nib(settings.nib.copy(size = it)) }
+        }
+        Line(settings)
     }
 }
 

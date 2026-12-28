@@ -149,14 +149,19 @@ fun Head(title: String, close: () -> Unit, closing: String = "Закрыть", e
 
 /**
  * Окно, как `Sheet` на сайте: на планшете вырастает по центру, на телефоне выезжает снизу. Смахнули вниз, нажали мимо
- * или «Назад» — закрылось. Класть в [Keep], чтобы оно уходило, а не пропадало.
+ * или «Назад» — закрылось. [foot] — главная кнопка под прокруткой. Класть в [Keep], чтобы оно уходило, а не пропадало.
  */
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, wide: Boolean, content: @Composable ColumnScope.() -> Unit) = Window(onClose, wide, Modifier.semantics { paneTitle = title }) { most ->
-    Column(Modifier.heightIn(max = most).verticalScroll(rememberScrollState()).then(if (wide) Modifier.padding(24.dp, 8.dp, 24.dp, 24.dp) else Modifier.padding(16.dp, 16.dp, 16.dp, 24.dp).navigationBarsPadding())) {
-        Head(title, onClose)
-        Spacer(Modifier.height(8.dp))
-        content()
+fun Sheet(title: String, onClose: () -> Unit, wide: Boolean, foot: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Window(onClose, wide, Modifier.semantics { paneTitle = title }) { most ->
+    val side = if (wide) 24.dp else 16.dp; val end = if (wide) Modifier else Modifier.navigationBarsPadding()
+    Column(Modifier.heightIn(max = most)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).then(if (foot == null) end else Modifier).padding(side, if (wide) 8.dp else 16.dp, side, if (foot == null) 24.dp else 8.dp)) {
+            Head(title, onClose)
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
+        // Главная кнопка не прокручивается: она на виду, сколько бы ни раскрыли выше.
+        if (foot != null) Column(end.padding(side, 8.dp, side, 24.dp), content = foot)
     }
 }
 
