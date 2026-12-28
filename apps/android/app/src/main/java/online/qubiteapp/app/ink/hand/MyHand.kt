@@ -49,7 +49,7 @@ object MyHand {
         return id
     }
 
-    private class Cache(val stamp: String, val hand: Hand) { val reader by lazy { Reader(hand) } }
+    private class Cache(val stamp: String, val hand: Hand) { val reader by lazy { Reader(hand) }; @Volatile var sums: Sums? = null }
     @Volatile private var cache: Cache? = null
     private var bank: Pair<String, Bank>? = null
     /** Буквы, выученные на конспектах этого аккаунта. */
@@ -58,6 +58,9 @@ object MyHand {
         bank?.let { (owner, bank) -> if (owner == who) return bank }
         return Bank(File(folder(context), "letters.qhnd")).also { bank = who to it }
     }
+
+    /** Читает примеры — по его цифрам и знакам. */
+    fun sums(context: Context): Sums = read(context).let { it.sums ?: Sums(it.hand, common(context)).also { made -> it.sums = made } }
 
     /** Прописи режутся на буквы доли секунды, но не на главном потоке. */
     @Synchronized private fun read(context: Context): Cache {

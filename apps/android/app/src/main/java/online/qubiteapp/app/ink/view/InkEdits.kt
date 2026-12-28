@@ -171,8 +171,16 @@ fun InkView.paintSelection(color: Int) = replace { when (it) { is InkStroke -> i
 fun InkView.deleteSelection() {
     val s = selection ?: return
     drop(); selection = null; outline = null
-    doc.edit(s.page, s.page.items.filterNot { it.id in s.ids })
+    doc.edit(s.page, s.page.items.filterNot { it.id in s.ids }); onChanged(s.page, s.items)
 }
+
+/** Ответ калькулятора [key] теперь такой: [items]. Новый — отдельным шагом отмены, пересчитанный отменяется вместе с правкой примера. */
+internal fun InkView.answer(page: DocPage, key: UUID, items: List<InkItem>, fresh: Boolean) {
+    val now = page.content ?: return; val next = now.with(now.items.filterNot { it.place.group == key } + items)
+    if (fresh) doc.edit(page, next) else doc.extend(page, next)
+}
+/** Поместится ли на листе. */
+internal fun InkView.fits(page: DocPage, area: Box) = doc.canvas || area.left > 0 && area.right < page.info.width - 4 && area.top > 0 && area.bottom < page.info.height
 
 /** Копия рядом. */
 fun InkView.copySelection() {

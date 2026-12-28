@@ -1,0 +1,72 @@
+package online.qubiteapp.app.ink
+
+import kotlin.random.Random
+import online.qubiteapp.app.ink.hand.Hand
+import online.qubiteapp.app.ink.hand.Sums
+import online.qubiteapp.app.ink.math.Count
+import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.PenKind
+import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.Turn
+import online.qubiteapp.app.ink.model.box
+import online.qubiteapp.app.ink.model.tight
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Калькулятор на листе: что написано, где это на листе и сколько выйдет. */
+class SumsTest {
+    /** Знаки простыми линиями: высота цифры — 1, низ — 0. Каждый штрих — в том направлении, в каком ведут перо. */
+    private val shapes: Map<Char, List<List<Pair<Float, Float>>>> = mapOf(
+        '0' to listOf(listOf(.3f to -1f, .05f to -.7f, .05f to -.3f, .3f to 0f, .55f to -.3f, .55f to -.7f, .32f to -1f)), '1' to listOf(listOf(0f to -.7f, .25f to -1f, .25f to 0f)),
+        '2' to listOf(listOf(0f to -.8f, .25f to -1f, .5f to -.8f, .4f to -.5f, 0f to 0f, .55f to 0f)), '3' to listOf(listOf(0f to -1f, .5f to -1f, .2f to -.6f, .5f to -.3f, .3f to 0f, 0f to -.1f)),
+        '4' to listOf(listOf(.3f to -1f, 0f to -.35f, .6f to -.35f), listOf(.45f to -.6f, .45f to 0f)), '5' to listOf(listOf(.1f to -1f, .05f to -.55f, .45f to -.5f, .5f to -.15f, 0f to 0f), listOf(.1f to -1f, .55f to -1f)),
+        '6' to listOf(listOf(.45f to -1f, .1f to -.6f, .05f to -.15f, .35f to 0f, .5f to -.3f, .1f to -.4f)), '7' to listOf(listOf(0f to -1f, .55f to -1f, .15f to 0f)),
+        '8' to listOf(listOf(.45f to -.85f, .2f to -1f, .1f to -.75f, .45f to -.3f, .25f to 0f, .05f to -.25f, .45f to -.8f)), '9' to listOf(listOf(.5f to -.8f, .2f to -1f, .05f to -.7f, .4f to -.55f, .5f to -.85f, .45f to 0f)),
+        '+' to listOf(listOf(0f to -.5f, .6f to -.5f), listOf(.3f to -.8f, .3f to -.2f)), '×' to listOf(listOf(.05f to -.7f, .45f to -.25f), listOf(.45f to -.7f, .05f to -.25f)),
+        '−' to listOf(listOf(0f to -.5f, .6f to -.5f)), '=' to listOf(listOf(0f to -.62f, .6f to -.62f), listOf(0f to -.36f, .6f to -.36f)), ',' to listOf(listOf(.1f to -.1f, .02f to .22f)), '·' to listOf(listOf(.05f to -.5f, .08f to -.47f)),
+        ':' to listOf(listOf(.05f to -.7f, .08f to -.68f), listOf(.05f to -.25f, .08f to -.23f)),
+    )
+    private fun sign(c: Char, size: Float, shake: Random, tilt: Float = 0f): List<InkStroke> = shapes.getValue(c).map { line ->
+        val dense = ArrayList<Pair<Float, Float>>(); for (i in 0 until line.lastIndex) for (k in 0 until 6) dense += line[i].first + (line[i + 1].first - line[i].first) * k / 6 to line[i].second + (line[i + 1].second - line[i].second) * k / 6; dense += line.last()
+        InkStroke(PenKind.Pen, 0, 2f, FloatArray(dense.size * 4) { val (x, y) = dense[it / 4]; when (it % 4) { 0 -> (x + (shake.nextFloat() - .5f) * .03f) * size; 1 -> (y + (shake.nextFloat() - .5f) * .03f) * size; 2 -> .5f; else -> it / 4 * 8f } }).turned(Turn(1f, tilt, 0f, 0f))
+    }
+    /** Строка «12+34=» штрихами по порядку письма; [tilt] — насколько наклонены знаки действий. */
+    private fun row(text: String, size: Float, seed: Int, x0: Float = 100f, y0: Float = 400f, tilt: Float = 0f): List<InkStroke> {
+        val shake = Random(seed); var x = x0; val out = ArrayList<InkStroke>()
+        for (c in text) { val made = sign(c, size, shake, if (c in "+×") tilt else 0f).map { it.turned(Turn.move(x, y0)) }; out += made.map { it.at(Place(born = 1_000L * (out.size + 1))) }; x = made.box()!!.right + size * .16f }
+        return out
+    }
+    private val hand = Hand("01234567890123456789,=+×−".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
+
+    @Test fun answersAreExact() {
+        for ((text, answer) in listOf("12·8=" to "96", "0,1+0,2 =" to "0,3", "S = 5·3 =" to "15", "10:4=" to "2,5", "(3+4)·2=" to "14", "2^10=" to "1024", "√16=" to "4", "7−12=" to "−5", "5²=" to "25", "2 кг · 9,8 м/с² =" to "19,6 Н"))
+            assertEquals(text, answer, Count.answer(text))
+        for (text in listOf("5=", "F =", "x·3=", "7/0=", "2+=", "=", "масса =", "12,5 =")) assertNull(text, Count.answer(text))
+        val known = mapOf("x" to 5.0, "a" to 2.0); assertEquals("15", Count.answer("x·3=", known)); assertEquals("7", Count.answer("x+a=", known)); assertEquals("5", Count.answer("x =", known)); assertNull(Count.answer("x+b=", known))
+        assertEquals("x" to 5.0, Count.given("x = 5")); assertEquals("v₀" to -2.5, Count.given("v₀ = −2,5")); assertNull(Count.given("x = 5 + 3")); assertNull(Count.given("масса = 5"))
+    }
+
+    @Test fun readsWhatIsWritten() {
+        val sums = Sums(hand, emptyMap()); var right = 0; val all = listOf("2+2=", "12+34=", "7×8=", "105−97=", "3,5+1,2=", "64:8=", "9·9=", "250+750=", "48−19+5=", "6×7×2=")
+        for ((i, text) in all.withIndex()) { val read = sums.read(row(text, 30f, 50 + i)) { Count.answer(it) }; if (read?.meaning == Count.answer(text)) right++ else println("$text → ${read?.text}") }
+        assertTrue("верно $right из ${all.size}", right >= all.size - 1)
+        // Плюс, наклонённый почти до умножения, всё равно плюс: перо вело сначала вбок, потом вниз.
+        assertEquals("4+3=", sums.read(row("4+3=", 30f, 9, tilt = .38f)) { Count.answer(it) }?.text)
+        assertNull("не пример", sums.read(row("125=", 30f, 3)) { Count.answer(it) })
+    }
+
+    @Test fun findsTheExampleOnTheSheet() {
+        val above = row("999+1", 30f, 1, y0 = 320f); val line = row("12+34=", 30f, 2); val aside = row("77", 30f, 3, x0 = 700f); val below = row("5", 30f, 4, y0 = 480f)
+        val sheet = above + line + aside + below; val mark = line.takeLast(2)
+        assertTrue("это «=»", Sums.equals(mark[0], mark[1])); assertFalse("цифра с минусом — нет", Sums.equals(line[0], mark[1]))
+        assertFalse("плюс — нет", row("+", 30f, 5).let { Sums.equals(it[0], it[1]) })
+        assertEquals("только эта строка и только до «=»", line.dropLast(2).map { it.id }, Sums.before(mark, sheet).map { it.id })
+        // Дальше по строке через большой пробел — другой пример.
+        val far = row("8+1", 30f, 6, x0 = -300f); assertEquals(line.dropLast(2).map { it.id }, Sums.before(mark, far + sheet).map { it.id })
+        assertNotNull(line.map { it.tight }); assertEquals("ничего слева", 0, Sums.before(row("=", 30f, 7), emptyList()).size)
+    }
+}

@@ -125,6 +125,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onPen: (Box?) -> Unit = {}
     /** Планшет написал текст почерком человека: показать, как появляются буквы. */
     var onScribed: (Timeline) -> Unit = {}
+    /** Написан штрих; с листа что-то ушло: стёрли, зачеркнули, удалили. */
+    var onWrote: (DocPage, InkStroke) -> Unit = { _, _ -> }
+    var onChanged: (DocPage, List<InkItem>) -> Unit = { _, _ -> }
     /** Коснулись кольца на карточке дела: отметить его или вернуть. */
     var onRing: (Card) -> Unit = {}
     /** Идёт повтор или звук урока: пальцем или пером коснулись листа, а не рисуют. */
@@ -1253,6 +1256,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (n > 12) lastStroke = stroke
         add(page, strokes)
         if (loupe) onPen(stroke.bounds)
+        onWrote(page, stroke)
     }
 
     /** Новое — на лист одним шагом отмены. Пока плитки не перерисованы, его показывает сам экран. */
@@ -1287,7 +1291,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (struck.isEmpty()) return false
         dropWet()
         val ids = struck.mapTo(HashSet()) { it.id }
-        doc.edit(page, content.items.filterNot { it.id in ids })
+        doc.edit(page, content.items.filterNot { it.id in ids }); onChanged(page, struck)
         return true
     }
 
@@ -1457,6 +1461,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val before = HashMap(erasedFrom)
         erasedFrom.clear()
         doc.edit(before.keys.mapNotNull { page -> page.content?.let { page to it } }, before = { before[it] })
+        for ((page, was) in before) { val left = page.items.mapTo(HashSet()) { it.id }; onChanged(page, was.items.filter { it.id !in left }) }
     }
 
     /** Залить область под пером. Уже залитая — перекрашивается. */

@@ -113,6 +113,7 @@ import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
+import online.qubiteapp.app.ink.view.Counting
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
@@ -248,6 +249,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
         view.onScribed = { writing = it }
+        val counting = Counting(activity, view, settings, activity.lifecycleScope)
+        view.onWrote = counting::wrote; view.onChanged = counting::changed; doc.onTurned = { counting.changed(it, null) }
         view.onRing = { card -> scope.launch { activity.board.tick(card)?.let(::say) } }
         view.onDeed = { if (it == Deed.Bare) { bare = !bare; pop = null; side.close() } }
         view.swipes = side
@@ -477,6 +480,7 @@ private fun More(
     QSwitch("Ровные фигуры", "Замрите в конце линии, и она выровняется", settings.holdShapes) { settings.holdShapes = it }
     QSwitch("Обвёл и задержал — выделилось", "Без лассо: обведите написанное и замрите", settings.loopSelects) { settings.loopSelects = it }
     QSwitch("Зачеркнул — стёрлось", null, settings.scribbleErases) { settings.scribbleErases = it }
+    QSwitch("Считать на листе", "Пример и «=» — ответ допишется сам, вашим почерком", settings.counts) { settings.counts = it }
     Spacer(Modifier.height(8.dp))
     doc.pages.getOrNull(page)?.let { at -> if (at.items.any { it.place.locked }) SheetRow(DotIcons.Lock, "Открепить всё на листе", null, { close(); view.unlockAll(at) }) }
     out()

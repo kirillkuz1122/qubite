@@ -116,6 +116,8 @@ class InkSettings private constructor(context: Context) {
     var scribeManner by choice("scribe-manner", Manner.Alive)
     /** Высота строчной буквы, единицы листа. */
     var scribeSize by number("scribe-size", 14f)
+    /** Калькулятор на листе: после «=» ответ дописывается сам. */
+    var counts by flag("sums", true)
     /** Почерк учится, пока человек пишет конспекты. */
     var learns by flag("scribe-learns", true)
     /** Нажим: 0 — линия одной толщины, 1 — как в жизни. */
