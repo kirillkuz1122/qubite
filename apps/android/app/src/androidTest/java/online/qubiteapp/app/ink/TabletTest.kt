@@ -76,6 +76,11 @@ abstract class TabletTest {
         val end = SystemClock.uptimeMillis() + limit
         while (true) { find(screen())?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
     }
+    /** Сколько раз эта подпись сейчас на виду: в окне и под ним бывают одинаковые. */
+    protected fun count(label: String): Int {
+        fun all(n: AccessibilityNodeInfo?): Int = if (n == null) 0 else (if (n.isVisibleToUser && (n.text?.toString() == label || n.contentDescription?.toString() == label)) 1 else 0) + (0 until n.childCount).sumOf { all(n.getChild(it)) }
+        return all(screen())
+    }
     /** Ушло с экрана: эмулятор без видеокарты рисует движение и по секунде. */
     protected fun gone(label: String, limit: Long = 10_000): Boolean {
         val end = SystemClock.uptimeMillis() + limit
