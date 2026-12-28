@@ -19,7 +19,8 @@ object Stamps {
      * сайт; без имени — пусто.
      */
     data class Label(val shelf: String = "", val name: String = "") {
-        val text get() = listOf(shelf, name).filter { it.isNotEmpty() }.joinToString(MARK)
+        // Полка без имени — с чертой на конце: иначе она прочитается именем.
+        val text get() = if (shelf.isEmpty() && MARK !in name) name else shelf + MARK + name
         companion object {
             private const val MARK = " / "
             fun of(content: Content): Label {
