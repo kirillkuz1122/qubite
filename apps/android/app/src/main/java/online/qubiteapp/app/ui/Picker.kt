@@ -92,12 +92,12 @@ class Menus { var open by mutableStateOf<Menu?>(null) }
 val LocalMenus = staticCompositionLocalOf { Menus() }
 
 /**
- * Кнопка, за которой несколько инструментов: уголок из точек это и показывает. Нажали — [onClick]. Зажали — под ней выпал список, и,
- * не отпуская, ведут к нужному; отпустили сразу — список ждёт обычного нажатия.
+ * Кнопка, за которой несколько инструментов: уголок из точек это и показывает. Нажали — [onClick]; своего дела у кнопки нет — тоже
+ * список. Зажали — под ней выпал список, и, не отпуская, ведут к нужному; отпустили сразу — список ждёт обычного нажатия.
  */
 @Composable
 fun Many(
-    icon: FloatArray, label: String, options: List<Option>, onClick: () -> Unit, modifier: Modifier = Modifier,
+    icon: FloatArray, label: String, options: List<Option>, onClick: (() -> Unit)?, modifier: Modifier = Modifier,
     chosen: Boolean = false, columns: Int = 1, content: (@Composable BoxScope.(Boolean) -> Unit)? = null,
 ) {
     val c = LocalColors.current; val menus = LocalMenus.current; val view = LocalView.current; val touch = remember { MutableInteractionSource() }
@@ -105,10 +105,12 @@ fun Many(
     val click by rememberUpdatedState(onClick); val all by rememberUpdatedState(options)
     val scale by animateFloatAsState(if (pressed) .86f else 1f, Motion.button, label = "press")
     fun drop(): Menu { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); return Menu(place, all, columns).also { menus.open = it } }
+    fun press() { val mine = menus.open?.anchor == place; menus.open = null; val act = click; if (act != null) act() else if (!mine) menus.open = Menu(place, all, columns) }
     Box(
         modifier.size(44.dp).pointed(label).onGloballyPositioned { place = it.boundsInWindow() }.graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(10.dp)).background(if (chosen) c.panel2 else Color.Transparent).drawWithContent {
                 drawContent()
+                if (click == null) return@drawWithContent
                 val r = 1.1.dp.toPx(); val x = size.width - 6.dp.toPx(); val y = size.height - 6.dp.toPx(); val step = 3.4.dp.toPx()
                 for ((dx, dy) in CORNER) drawCircle(c.dim, r, Offset(x - dx * step, y - dy * step))
             }
@@ -118,7 +120,7 @@ fun Many(
                     val up = try { withTimeout(HOLD_MS) { waitForUpOrCancellation().also { gone = it == null } } } catch (_: PointerEventTimeoutCancellationException) { null }
                     pressed = false
                     if (gone) return@awaitEachGesture
-                    if (up != null) { up.consume(); menus.open = null; click(); return@awaitEachGesture }
+                    if (up != null) { up.consume(); press(); return@awaitEachGesture }
                     val menu = drop()
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
@@ -128,7 +130,7 @@ fun Many(
                     }
                 }
             }
-            .semantics { role = Role.Button; contentDescription = label; selected = chosen; onClick { menus.open = null; click(); true }; onLongClick { drop(); true } },
+            .semantics { role = Role.Button; contentDescription = label; selected = chosen; onClick { press(); true }; onLongClick { drop(); true } },
         contentAlignment = Alignment.Center,
     ) { if (content != null) content(hovered) else DotIcon(icon, if (chosen || hovered) c.ink else c.mute); Tip(label, touch, false) {} }
 }

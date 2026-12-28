@@ -868,7 +868,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val dx = e.getX(i) - lastX; val dy = e.getY(i) - lastY; val xy = drawn()
         if (e.getTouchMajor(i) > dp(PALM) || hypot(dx, dy) < dp(90f) || dx > -dp(20f) && dy > -dp(20f) && hypot(dx, dy) < dp(320f) || spread(xy) < dp(HELPED)) return
         val shut = hypot(xy[xy.size - 2] - xy[0], xy[xy.size - 1] - xy[1]) < spread(xy) * .3f
-        if (shut && recognizeShape(xy, dp(HELPED)) != null) { held(); return }
+        if (shut && recognizeShape(xy, dp(HELPED)) != null) { held(shape = true); return }
         dropWet(); removeCallbacks(hold); act = Act.Draw; grip = 1
         draft = Draft(page, ShapeKind.Line, floatArrayOf(ux(page, xy[0]), uy(page, xy[1]), ux(page, lastX), uy(page, lastY)), look(page))
         buzz(); postInvalidateOnAnimation()
@@ -1375,7 +1375,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         return true
     }
 
-    /** Перо замерло: обведённое выделяется, а похожее на фигуру становится ровной фигурой. */
     /** Размах линии: точка это или уже штрих. */
     private fun spread(xy: FloatArray) = Box.of(xy)?.let { maxOf(it.width, it.height) } ?: 0f
 
@@ -1387,16 +1386,17 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         perform(deed); postInvalidateOnAnimation()
     }
 
-    private fun held() {
+    /** Перо замерло: обведённое выделяется, а похожее на фигуру становится ровной фигурой. [shape] — просят именно фигуру, что бы ни было внутри. */
+    private fun held(shape: Boolean = false) {
         val page = page ?: return
         if (act != Act.Write) return
         val xy = drawn()
         if (spread(xy) < dp(5f)) { rest(); return }
-        val shape = recognizeShape(xy, dp(48f))
-        val around = if (settings.loopSelects) circled(page, xy) else emptyList()
-        if (around.isEmpty() && (shape == null || !settings.holdShapes)) return
+        val found = recognizeShape(xy, dp(if (shape) HELPED else 48f)); val wants = shape || settings.holdShapes
+        val around = if (settings.loopSelects && !shape) circled(page, xy) else emptyList()
+        if (around.isEmpty() && (found == null || !wants)) return
         dropWet()
-        val neat = shape?.takeIf { settings.holdShapes }?.let { s ->
+        val neat = found?.takeIf { wants }?.let { s ->
             InkStroke.figure(kind, settings.color(kind), settings.size(kind), stuck(page, FloatArray(s.size) { if (it % 2 == 0) ux(page, s[it]) else uy(page, s[it]) }), place(page), settings.opacity(kind))
         }
         act = Act.Ignore; this.page = null

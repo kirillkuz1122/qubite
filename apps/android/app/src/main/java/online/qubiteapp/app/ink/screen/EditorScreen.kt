@@ -135,6 +135,7 @@ import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.LocalGuide
 import online.qubiteapp.app.ui.LocalMenus
+import online.qubiteapp.app.ui.Many
 import online.qubiteapp.app.ui.MenuLayer
 import online.qubiteapp.app.ui.Menus
 import online.qubiteapp.app.ui.Mood
@@ -271,7 +272,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     }
     LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb(); view.accent = c.orange.toArgb() }
     // Взяли другой инструмент — недоделанная фигура встаёт на лист, а окошко прошлого инструмента не нужно.
-    LaunchedEffect(settings.tool, settings.pen, settings.shape) { view.settleDraft(); menus.open = null; if (pop == Pop.Tool && settings.tool != Tool.Write || pop == Pop.Shapes && settings.tool != Tool.Shape) pop = null }
+    LaunchedEffect(settings.tool, settings.pen, settings.shape) { view.settleDraft(); menus.open = null; near = null; if (pop == Pop.Tool && settings.tool != Tool.Write || pop == Pop.Shapes && settings.tool != Tool.Shape) pop = null }
 
     fun share(type: String, make: suspend () -> File) {
         window = null
@@ -590,17 +591,22 @@ private fun BoxScope.SelectionBar(
                 Spacer(Modifier.width(4.dp))
                 if (one !is Picture && one !is Card && one !is Graph) for (color in settings.palette.colors.ifEmpty { InkSettings.PALETTE }.take(5)) Swatch(color, false, settings.darkPaper, 30) { view.paintSelection(color) }
                 if (view.outline != null) QButton("Оставить фигурой", { view.keepOutline() })
-                if (hear != null) IconButton(DotIcons.Mic, "Что говорили в этот момент", hear)
-                IconButton(DotIcons.Copy, "Копия", { view.copySelection() })
-                IconButton(DotIcons.Paste, "Скопировать, чтобы вставить в другом месте", { view.copyOut() })
                 val grouped = view.selection?.grouped == true
-                if (items.size > 1) IconButton(DotIcons.Group, if (grouped) "Разгруппировать" else "Сгруппировать", { view.group() }, chosen = grouped)
+                // Нужное не каждый раз: в главном наборе — за «Ещё», словами.
+                val rest = listOfNotNull(
+                    hear?.let { Option(DotIcons.Mic, "Что говорили", "В этот момент урока", pick = it) },
+                    Option(DotIcons.Paste, "Скопировать", "Вставить в другом месте или тетради") { view.copyOut() },
+                    if (items.size > 1) Option(DotIcons.Group, if (grouped) "Разгруппировать" else "Сгруппировать", "Двигается как одно целое", grouped) { view.group() } else null,
+                    Option(DotIcons.Star, "В мою библиотеку", "Потом вставить через «+»") {
+                        scope.launch { withContext(Dispatchers.IO) { Stamps.save(context, items, view.doc.id) }?.let(kept); InkSync.poke(context, (activity.application as QubiteApp).scope) }
+                    },
+                    Option(DotIcons.Lock, "Закрепить", "Не сдвинется и не сотрётся") { view.lock() },
+                )
+                IconButton(DotIcons.Copy, "Копия", { view.copySelection() })
                 if (view.lined) IconButton(DotIcons.Steady, "Линия: толщина, плавность, нажим", { pop(Pop.Line) })
-                IconButton(DotIcons.Star, "В мою библиотеку", {
-                    scope.launch { withContext(Dispatchers.IO) { Stamps.save(context, items, view.doc.id) }?.let(kept); InkSync.poke(context, (activity.application as QubiteApp).scope) }
-                })
-                IconButton(DotIcons.Lock, "Закрепить", { view.lock() })
+                if (settings.fullBar) for (one in rest) one.icon?.let { IconButton(it, one.title, one.pick, chosen = one.on) }
                 IconButton(DotIcons.Trash, "Удалить", { view.deleteSelection() }, tint = c.redInk)
+                if (!settings.fullBar) Many(DotIcons.More, "Ещё с выделенным", rest, null)
             }
         } }
     }

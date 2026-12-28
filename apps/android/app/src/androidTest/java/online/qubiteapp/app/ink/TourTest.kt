@@ -103,7 +103,7 @@ class TourTest : TabletTest() {
         "pick" to { val (x, y) = at(500f, 340f); tap(x, y, hold = 800) },
         "rule" to { kit("Линейка"); pen(at(320f, 330f).let { (x, y) -> line(x, y, x + 400, y) }) },
         "mirror" to { kit(Symmetry.Sides.title); pen(at(560f, 300f).let { (x, y) -> circle(x + 60, y, 60f) }) },
-        "layers" to { finger(width * .7f, height * .55f, width * .4f, height * .55f); press("Слои"); press("Скрыть слой") },
+        "layers" to { finger(width * .7f, height * .55f, width * .4f, height * .55f); press("Слои", top = true); press("Скрыть слой") },
         "ask" to { ring(); press("Реши") },
         "type" to { kit("Текст"); tick(400f, 300f); type("Текст на листе", "Привет"); press("Готово") },
         "insert" to { choose("Вставить", "График"); type("y = a·x² + b", "y = x", top = true); press("Построить") },

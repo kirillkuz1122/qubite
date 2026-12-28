@@ -164,10 +164,13 @@ object Scenes {
             wait(loop.end, hold); pen(pen); note("обвели", round.from, round.to); note("и замерли на полсекунды", hold.from, hold.to + .4f); note("выделилось: что сделать?", hold.to + .5f, seconds)
         }
     }
-    private val MARKS = listOf(DotIcons.Copy, DotIcons.Paste, DotIcons.Group, DotIcons.Steady, DotIcons.Star, DotIcons.Lock, DotIcons.Trash)
+    // Под рукой — три значка, остальное за «Ещё» списком.
+    private val MARKS = listOf(DotIcons.Copy, DotIcons.Steady, DotIcons.Trash, DotIcons.More)
+    private val REST_MARKS = listOf(DotIcons.Paste to "Скопировать", DotIcons.Group to "Сгруппировать", DotIcons.Star to "В мою библиотеку", DotIcons.Lock to "Закрепить")
+    private fun mark(at: Offset, i: Int) = o(at.x + (i - 1.5f) * 22, at.y)
     private fun Stage.marks(at: Offset, alpha: Float, on: Int = -1) {
-        panel(Rect(at.x - 78, at.y - 11, at.x + 78, at.y + 11), alpha, 7f)
-        MARKS.forEachIndexed { i, one -> icon(one, o(at.x + (i - 3) * 21.5f, at.y), i == on, alpha, if (i == MARKS.lastIndex) c.redInk else null) }
+        panel(Rect(at.x - 47, at.y - 11, at.x + 47, at.y + 11), alpha, 7f)
+        MARKS.forEachIndexed { i, one -> icon(one, mark(at, i), i == on, alpha, if (one === DotIcons.Trash) c.redInk else null) }
     }
 
     val move = Scene {
@@ -205,19 +208,21 @@ object Scenes {
     }
 
     val marks = Scene {
-        val text = word("ответ", 160f, 130f, 17f); val area = text.box.inflate(9f); val step = 1.45f; val from = .6f; seconds = from + MARKS.size * step + .5f
-        val says = listOf("Копия рядом", "В буфер — вставить в другом месте", "Склеить в одно целое", "Толщина, плавность, нажим", "В мою библиотеку рисунков", "Закрепить: не сдвинется", "Удалить")
+        val text = word("ответ", 160f, 147f, 17f); val area = text.box.inflate(9f); val step = 1.45f; val from = .6f; val bar = o(160, 17)
+        // Что нажато в ряду и что это сделало; у пунктов списка слова уже есть.
+        val row = listOf(0, 1, 3, 3, 3, 3, 2); val says = mapOf(0 to "Копия рядом", 1 to "Толщина, плавность, нажим", 6 to "Удалить"); seconds = from + row.size * step + .5f
         return@Scene {
-            val at = ((t - from) / step).let { if (it < 0) -1 else it.toInt() }.coerceAtMost(MARKS.lastIndex); val k = if (at < 0) 0f else ((t - from) / step - at).coerceIn(0f, 1f); val go = Trip.smooth(min1(k * 2.2f)); val a = Span(from + at * step, from + (at + 1) * step).seen(t)
+            val at = ((t - from) / step).let { if (it < 0) -1 else it.toInt() }.coerceAtMost(row.lastIndex); val k = if (at < 0) 0f else ((t - from) / step - at).coerceIn(0f, 1f); val go = Trip.smooth(min1(k * 2.2f)); val a = Span(from + at * step, from + (at + 1) * step).seen(t)
             val trash = if (at == 6) go else 0f
-            if (at == 0) moved(o(30f, 18f) * go) { write(text, color = blue, width = 2f, alpha = a) }
-            if (at == 1) moved(o(96f, -4f) * go, mix(1f, .4f, go), pivot = text.box.center) { write(text, color = blue, width = 2.6f, alpha = a) }
-            moved(if (at == 5) o(sin(k * 30) * 2.4f * (1 - k), 0f) else Offset.Zero, 1 - trash * .3f, pivot = text.box.center) { write(text, width = if (at == 3) mix(1.8f, 4.4f, go * a) else 2f, alpha = 1 - trash) }
-            if (at == 2) for (one in text.tracks) scope.drawRect(c.sky.copy(alpha = a * (1 - go) * .9f), one.box.topLeft - o(1.5f, 1.5f), one.box.inflate(1.5f).size, style = Stroke(.9f))
+            if (at == 0) moved(o(30f, -14f) * go) { write(text, color = blue, width = 2f, alpha = a) }
+            if (at == 2) moved(o(104f, -4f) * go, mix(1f, .4f, go), pivot = text.box.center) { write(text, color = blue, width = 2.6f, alpha = a) }
+            moved(if (at == 5) o(sin(k * 30) * 2.4f * (1 - k), 0f) else Offset.Zero, 1 - trash * .3f, pivot = text.box.center) { write(text, width = if (at == 1) mix(1.8f, 4.4f, go * a) else 2f, alpha = 1 - trash) }
+            if (at == 3) for (one in text.tracks) scope.drawRect(c.sky.copy(alpha = a * (1 - go) * .9f), one.box.topLeft - o(1.5f, 1.5f), one.box.inflate(1.5f).size, style = Stroke(.9f))
             frame(area, 1 - trash, knobs = false)
-            if (at == 4) icon(DotIcons.Star, mix(text.box.center, o(286, 24), go), alpha = a, tint = orange, size = 20f)
-            if (at == 5) { dot(area.topRight, 10f, c.panel, a); icon(DotIcons.Lock, area.topRight, alpha = a, tint = orange, size = 13f) }
-            marks(o(160, 36), 1f, at); if (at >= 0) { val x = 160 + (at - 3) * 21.5f; val half = wide(says[at], 8.5f) / 2 + 8; val mid = x.coerceIn(half + 6, 314 - half); panel(Rect(mid - half, 52f, mid + half, 69f), a); label(says[at], o(mid, 60.5f), size = 8.5f, alpha = a) }
+            if (at == 4) icon(DotIcons.Star, mix(text.box.center, o(290, 40), go), alpha = a, tint = orange, size = 20f)
+            if (at == 5) { dot(area.topLeft, 10f, c.panel, a); icon(DotIcons.Lock, area.topLeft, alpha = a, tint = orange, size = 13f) }
+            marks(bar, 1f, row.getOrElse(at) { -1 }); menu(mark(bar, 3), REST_MARKS, at - 2, Span(from + 2 * step, from + 6 * step).seen(t))
+            says[at]?.let { said -> val half = wide(said, 8.5f) / 2 + 8; val mid = mark(bar, row[at]).x.coerceIn(half + 6, 314 - half); panel(Rect(mid - half, 33f, mid + half, 50f), a); label(said, o(mid, 41.5f), size = 8.5f, alpha = a) }
         }
     }
 

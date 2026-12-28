@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import online.qubiteapp.app.ink.engine.Symmetry
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.model.InkSettings
+import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.screen.Pop
@@ -70,8 +71,8 @@ class Coach(start: Topic, private val view: InkView, private val doc: InkDocumen
         point = null; step = 0
         while (doc.pages.first().content == null) delay(LOOK_MS)
         view.finish(); view.select(null); view.lay(null); side.close()
-        // Каждая проба начинается с обычной ручки, что бы ни взяли в прошлой.
-        settings.symmetry = Symmetry.None; settings.tool = Tool.Write; settings.pen = PenKind.Pen
+        // Каждая проба начинается с обычной ручки и обычных цветов, что бы ни взяли в прошлой: на картинке рядом — они же.
+        settings.symmetry = Symmetry.None; settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.palette = settings.palettes.first(); settings.paint(InkStroke.INK_COLOR)
         val given = topic.task?.let { it.sheet(Desk(hand)) }.orEmpty()
         doc.lay(given); view.fitWidth()
         // Лист встаёт на место на следующем кадре: от него и считаем, сдвинули ли его.
