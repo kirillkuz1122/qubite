@@ -115,6 +115,7 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
     private fun shape(slot: Slot, chosen: Piece?): Pair<Piece, Float>? {
         if (chosen == null) return null
         val k = if (chosen.sign == slot.sign) 1f else checkNotNull(hand.find(slot.sign)).second
+        if (hand.drawn) return chosen to k
         if (!fine) return Piece.of(chosen.sign, fresh(chosen)) to k
         val ideal = hand.fine(chosen.sign) ?: return Piece.of(chosen.sign, fresh(chosen)) to k
         // Две одинаковые буквы рядом выдают программу и в красивом письме: чуть-чуть от настоящей пробы.

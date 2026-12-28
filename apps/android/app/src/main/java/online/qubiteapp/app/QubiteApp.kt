@@ -4,6 +4,7 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import online.qubiteapp.app.ink.view.Faces
 import online.qubiteapp.app.ink.view.Mates
 
 class QubiteApp : Application() {
@@ -12,6 +13,6 @@ class QubiteApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Mates.face = resources.getFont(R.font.fira_code)
+        Mates.face = resources.getFont(R.font.fira_code); Faces.start(this)
     }
 }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,11 +43,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.Typeface
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -59,10 +65,14 @@ import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.sync.Think
 import online.qubiteapp.app.ink.view.Cut
+import online.qubiteapp.app.ink.view.Face
+import online.qubiteapp.app.ink.view.Faces
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.RichText
 import online.qubiteapp.app.ink.view.Typing
 import online.qubiteapp.app.ink.view.insertText
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.IconButton
@@ -70,8 +80,10 @@ import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Sheet
+import online.qubiteapp.app.ui.sideways
 
-/** Печать прямо на листе: поле лежит там, где будет текст, того же размера и цвета. */
+/** Печать прямо на листе: поле лежит там, где будет текст, того же размера, цвета и шрифта. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () -> Unit) {
     val c = LocalColors.current
@@ -81,8 +93,10 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
     var size by remember(typing) { mutableFloatStateOf(item?.size ?: settings.textSize) }
     var color by remember(typing) { mutableIntStateOf(item?.color ?: settings.color()) }
     var center by remember(typing) { mutableStateOf(item?.center == true) }
+    var look by remember(typing) { mutableStateOf(if (item != null) RichText.Look(item.font, item.hollow) else RichText.Look(settings.textFont, settings.textHollow)) }; var fonts by remember { mutableStateOf(false) }
+    fun dress(next: RichText.Look) { look = next; settings.textFont = next.font; settings.textHollow = next.hollow }
     val focus = remember { FocusRequester() }
-    val finish by rememberUpdatedState { view.typed(typing, text.text, size, color, center) }
+    val finish by rememberUpdatedState { view.typed(typing, text.text, size, color, center, look) }
     LaunchedEffect(typing) { focus.requestFocus() }
     // Закрыли любым способом — напечатанное остаётся.
     DisposableEffect(typing) { onDispose { finish() } }
@@ -96,20 +110,26 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
             Modifier.offset { IntOffset(x.roundToInt() - 6, y.roundToInt() - 6) }.width(with(density) { (typing.frame.width * scale).toDp() } + 12.dp)
                 .border(1.dp, c.sky, RoundedCornerShape(4.dp)).padding(4.dp).focusRequester(focus),
             textStyle = TextStyle(
-                Color(Brushes.visible(color, settings.darkPaper)), (size * scale / density.density / density.fontScale).sp, fontFamily = FontFamily.SansSerif,
+                Color(Brushes.visible(color, settings.darkPaper)), (size * scale / density.density / density.fontScale).sp, fontFamily = remember(look.font) { FontFamily(Typeface(Faces.type(Face.of(look.font)))) },
+                drawStyle = if (look.hollow) Stroke(size * scale * RichText.HOLLOW, join = StrokeJoin.Round) else null,
                 lineHeight = (size * 1.38f * scale / density.density / density.fontScale).sp, textAlign = if (center) TextAlign.Center else TextAlign.Start,
             ),
             cursorBrush = SolidColor(c.orange),
         )
-        FloatingPanel(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(8.dp)) {
-            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+            if (fonts) FloatingPanel { FlowRow(Modifier.padding(12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                for (face in Face.entries) Chip(face.title, look.font == face.key, Role.RadioButton) { dress(look.copy(font = face.key)) }
+                Chip("Контур", look.hollow, Role.Checkbox) { dress(look.copy(hollow = !look.hollow)) }
+            } }
+            FloatingPanel { Row(Modifier.sideways().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(DotIcons.Text, "Шрифт", { fonts = !fonts }, chosen = fonts || look != RichText.Look())
                 IconButton(DotIcons.Minus, "Мельче", { size = (size / 1.12f).coerceAtLeast(8f); settings.textSize = size })
                 QText("${(size / 1.68f).roundToInt()}", QText.ui, c.ink, Modifier.width(32.dp))
                 IconButton(DotIcons.Plus, "Крупнее", { size = (size * 1.12f).coerceAtMost(160f); settings.textSize = size })
                 IconButton(DotIcons.Center, "По центру", { center = !center }, chosen = center)
                 for (one in InkSettings.PALETTE.take(5)) Swatch(one, color == one, settings.darkPaper, 32) { color = one }
                 QButton("Готово", done, kind = ButtonKind.Fill)
-            }
+            } }
         }
     }
 }

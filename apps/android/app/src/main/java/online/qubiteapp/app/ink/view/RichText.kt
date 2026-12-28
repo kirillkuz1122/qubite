@@ -1,6 +1,7 @@
 package online.qubiteapp.app.ink.view
 
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.SpannableStringBuilder
@@ -20,16 +21,23 @@ import online.qubiteapp.app.ink.model.TextBox
 object RichText {
     /** Раскладываем крупнее, чем рисуем: на мелком кегле буквы вставали бы по целым точкам. */
     const val SCALE = 4f
+    /** Толщина контура пустых букв в долях кегля. */
+    const val HOLLOW = .045f
     /** Кусок текста предмета: у таблицы их столько, сколько клеток. */
     private data class Key(val item: UUID, val part: Int)
     private val layouts = LruCache<Key, StaticLayout>(800)
 
-    fun layout(item: TextBox): StaticLayout = part(item.id, 0) { build(item.text, item.size, item.frame.width, item.center) }
+    fun layout(item: TextBox): StaticLayout = part(item.id, 0) { build(item.text, item.size, item.frame.width, item.center, Look(item.font, item.hollow)) }
+    /** Шрифт и пустые ли буквы внутри. */
+    data class Look(val font: String = "", val hollow: Boolean = false)
     /** Раскладка куска [n] предмета [id]; предметы не меняются, поэтому считать её второй раз не нужно. */
     fun part(id: UUID, n: Int, make: () -> StaticLayout): StaticLayout = Key(id, n).let { key -> layouts[key] ?: make().also { layouts.put(key, it) } }
 
-    fun build(text: String, size: Float, width: Float, center: Boolean): StaticLayout {
-        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG or TextPaint.SUBPIXEL_TEXT_FLAG or TextPaint.LINEAR_TEXT_FLAG).apply { textSize = size * SCALE; typeface = Typeface.SANS_SERIF }
+    fun build(text: String, size: Float, width: Float, center: Boolean, look: Look = Look()): StaticLayout {
+        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG or TextPaint.SUBPIXEL_TEXT_FLAG or TextPaint.LINEAR_TEXT_FLAG).apply {
+            textSize = size * SCALE; typeface = Faces.type(Face.of(look.font))
+            if (look.hollow) { style = Paint.Style.STROKE; strokeWidth = size * SCALE * HOLLOW; strokeJoin = Paint.Join.ROUND }
+        }
         val rich = parse(text, size * SCALE)
         return StaticLayout.Builder.obtain(rich, 0, rich.length, paint, ceil(width * SCALE).toInt().coerceAtLeast(1))
             .setAlignment(if (center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.18f).setIncludePad(false).build()
@@ -45,10 +53,10 @@ object RichText {
     }
 
     /** Высота текста в единицах листа при такой ширине. */
-    fun height(text: String, size: Float, width: Float) = build(text, size, width, false).height / SCALE
+    fun height(text: String, size: Float, width: Float, look: Look = Look()) = build(text, size, width, false, look).height / SCALE
     /** Ширина самой длинной строки без переноса, но не больше [max]. */
-    fun width(text: String, size: Float, max: Float): Float {
-        val layout = build(text, size, max, false)
+    fun width(text: String, size: Float, max: Float, look: Look = Look()): Float {
+        val layout = build(text, size, max, false, look)
         return ((0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) } ?: 0f) / SCALE + 2f
     }
 

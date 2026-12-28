@@ -101,8 +101,10 @@ class InkSettings private constructor(context: Context) {
     var eraserSize by number("eraserSize", 24f)
     /** Какие щели в контуре заливка считает закрытыми, dp. */
     var fillGap by number("fillGap", 6f)
-    /** Кегль печатного текста, единицы листа. */
+    /** Кегль печатного текста, единицы листа, его шрифт и пустые ли буквы внутри. */
     var textSize by number("textSize", TextBox.SIZE)
+    var textFont by word("text-font")
+    var textHollow by flag("text-hollow", false)
     var shape by choice("shape", ShapeKind.Line)
     /** Фигуры и картинки прилипают друг к другу. */
     var snaps by flag("snaps", true)
@@ -112,7 +114,9 @@ class InkSettings private constructor(context: Context) {
     var tapeSize by number("tapeSize", 40f)
     var tapeColor by whole("tapeColor", 0xFFE7B96A.toInt())
 
-    // «Моим почерком»: как писать и чем.
+    // «Моим почерком»: чьими буквами, как и чем.
+    /** Пусто — его собственными, иначе контуром этого шрифта. */
+    var scribeFace by word("scribe-face", OWN_HAND)
     var scribeManner by choice("scribe-manner", Manner.Alive)
     /** Высота строчной буквы, единицы листа. */
     var scribeSize by number("scribe-size", 14f)
@@ -216,6 +220,8 @@ class InkSettings private constructor(context: Context) {
             Palette("Мягкая", listOf(0xFFB56B6F, 0xFFC98F5B, 0xFF8E9B5A, 0xFF5E9A93, 0xFF6C86B5, 0xFF9A78AE).map { it.toInt() }),
         )
         private const val RECENT = 12
+        /** Буквы самого человека, а не шрифт. */
+        const val OWN_HAND = "own"
         /** На глаз один и тот же цвет. */
         internal fun near(a: Int, b: Int) = a == b || a != 0 && b != 0 && listOf(16, 8, 0).sumOf { abs((a shr it and 255) - (b shr it and 255)) } < 40
         /** Толщины в единицах листа: 1 мм ≈ 4,76. */

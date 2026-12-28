@@ -12,7 +12,15 @@ ML Kit Digital Ink Recognition — условия Google APIs (https://developer
 
 Fira Code — Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode).
 Tiny5 — Copyright 2022 The Tiny5 Project Authors (https://github.com/Gissio/font_tiny5).
-SIL Open Font License 1.1.
+Caveat — Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat).
+Pacifico — Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico).
+Rubik — Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik).
+SIL Open Font License 1.1. Из Caveat, Pacifico и Rubik взяты только нужные приложению буквы.
+
+Russian Handwritings Tracked — Dmitry Iatsenko, Konstantin Smirnov
+(https://doi.org/10.17632/3h6h5d7xg2.2). Creative Commons Attribution 4.0
+(https://creativecommons.org/licenses/by/4.0/). Взято и изменено: формы букв и цифр разных людей,
+отобраны и приведены к одному размеру (assets/letters.bin).
 
 ==============================================================================
 

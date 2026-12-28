@@ -61,7 +61,7 @@ class Piece(
  * Почерк человека: его буквы и привычки — просветы, пробелы, наклон, нажим. Буквы берутся из прописей — и клетки, и строки,
  * которые программа сама режет на буквы, — и из обычных конспектов ([Study]).
  */
-class Hand(val pieces: List<Piece>) {
+class Hand(val pieces: List<Piece>, /** Буквы шрифта: пишутся как нарисованы, без смешивания и дрожи. */ val drawn: Boolean = false) {
     constructor(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, List<InkStroke>>>, learned: List<Piece> = emptyList()) : this(gather(cells, rows, learned))
     /** Буква строки: какой знак и какие штрихи по счёту; [cost] — насколько не похоже на образцы. */
     class Cut(val sign: Char, val from: Int, val to: Int, val cost: Float)

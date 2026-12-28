@@ -1522,19 +1522,19 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     fun spot(page: DocPage, frame: Frame) = Triple(ox(page) + (frame.cx - frame.width / 2) * scale, oy(page) + (frame.cy - frame.height / 2) * scale, scale)
 
     /** Напечатанное — на лист; пустое — убрать. */
-    fun typed(t: Typing, text: String, size: Float, color: Int, center: Boolean) {
+    fun typed(t: Typing, text: String, size: Float, color: Int, center: Boolean, look: RichText.Look = RichText.Look()) {
         if (t.closed) return
         t.closed = true
         // Начали печатать в другом месте — прошлый текст всё равно сохраняется.
         if (typing === t) typing = null
         val clean = text.trimEnd()
         val old = t.item
-        if (old != null && clean == old.text && size == old.size && color == old.color && center == old.center) { publish(listOf(old.bounds.moved(t.page.left, t.page.top))); return }
+        if (old != null && clean == old.text && size == old.size && color == old.color && center == old.center && look == RichText.Look(old.font, old.hollow)) { publish(listOf(old.bounds.moved(t.page.left, t.page.top))); return }
         val items = t.page.items
         if (clean.isBlank()) { if (old != null) doc.edit(t.page, items.filter { it !== old }); return }
-        val width = if (old != null) t.frame.width else RichText.width(clean, size, t.frame.width).coerceAtLeast(size)
-        val frame = t.frame.resized(width, RichText.height(clean, size, width))
-        val next = old?.with(text = clean, size = size, color = color, center = center, frame = frame) ?: TextBox(clean, size, color, frame, center, place(t.page))
+        val width = if (old != null) t.frame.width else RichText.width(clean, size, t.frame.width, look).coerceAtLeast(size)
+        val frame = t.frame.resized(width, RichText.height(clean, size, width, look))
+        val next = old?.with(clean, size, color, center, frame, look.font, look.hollow) ?: TextBox(clean, size, color, frame, center, place(t.page), font = look.font, hollow = look.hollow)
         doc.edit(t.page, if (old != null) items.map { if (it === old) next else it } else items + next)
         fresh += Fresh(t.page, next, version)
     }
