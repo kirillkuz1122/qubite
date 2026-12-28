@@ -48,11 +48,15 @@ import online.qubiteapp.app.ui.Unfold
 /** Что делают кнопка пера и жесты пальцев. */
 @Composable
 fun PenPanel(settings: InkSettings, wide: Boolean, check: () -> Unit, close: () -> Unit) = Sheet("Кнопка пера и жесты", close, wide) {
-    Choose("Держать кнопку пера", settings.penButton) { settings.penButton = it }
-    Choose("Щёлкнуть кнопкой над экраном", settings.penClick) { settings.penClick = it }
+    val c = LocalColors.current
+    Choose("Задержать перо на месте", settings.penHold) { settings.penHold = it }
+    Choose("Задержать палец", settings.longPress) { settings.longPress = it }
     Choose("Коснуться двумя пальцами", settings.twoFingers) { settings.twoFingers = it }
     Choose("Коснуться тремя пальцами", settings.threeFingers) { settings.threeFingers = it }
-    Choose("Задержать палец", settings.longPress) { settings.longPress = it }
+    Choose("Коснуться четырьмя пальцами", settings.fourFingers) { settings.fourFingers = it }
+    QText("Кнопка на стилусе. У некоторых планшетов её забирает сама система — тогда эти две строки не сработают.", QText.small, c.mute, Modifier.padding(top = 12.dp, bottom = 4.dp))
+    Choose("Держать кнопку пера", settings.penButton) { settings.penButton = it }
+    Choose("Щёлкнуть кнопкой над экраном", settings.penClick) { settings.penClick = it }
     Spacer(Modifier.height(12.dp))
     QButton("Проверить перо: нажим, наклон, задержка", check, Modifier.fillMaxWidth())
 }
