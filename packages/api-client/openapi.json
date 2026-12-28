@@ -10127,7 +10127,7 @@
     "/api/v1/ink/talk": {
       "post": {
         "tags": ["ink"],
-        "summary": "Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`\n(`{\"t\": \"кусок\"}`), в конце `done` ([`InkTalked`]) или `error` (как обычная ошибка).",
+        "summary": "Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`\n(`{\"t\": \"кусок\"}`), `think` (задача трудная, начал думать), в конце `done` ([`InkTalked`])\nили `error` (как обычная ошибка).",
         "operationId": "ink_talk",
         "requestBody": {
           "content": {
@@ -10141,7 +10141,7 @@
         },
         "responses": {
           "200": {
-            "description": "Поток: `text`, потом `done` или `error`",
+            "description": "Поток: `text` и `think`, потом `done` или `error`",
             "content": {
               "text/event-stream": {
                 "schema": {
@@ -13170,7 +13170,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoicePrefs"
+                  "$ref": "#/components/schemas/VoiceChoice"
                 }
               }
             }
@@ -13217,7 +13217,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoicePrefs"
+                  "$ref": "#/components/schemas/VoiceChoice"
                 }
               }
             }
@@ -14172,6 +14172,23 @@
       "AgentStatus": {
         "type": "string",
         "enum": ["running", "waiting", "done", "idle"]
+      },
+      "AgentTicket": {
+        "type": "object",
+        "description": "Сообщение, на которое ответит агент.",
+        "required": ["id", "seq"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "На это сообщение будет `reply_to` ответа."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Курсор `after`."
+          }
+        }
       },
       "AgentTimelinePage": {
         "type": "object",
@@ -15341,6 +15358,17 @@
         "type": "object",
         "required": ["id", "kind", "confidence", "status", "message", "model", "cost_usd"],
         "properties": {
+          "agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentTicket",
+                "description": "Поручение ушло агенту: его ответ — в `GET /api/v1/agent/chat`, после этого места."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confidence": {
             "type": "number",
             "format": "double"
@@ -17893,6 +17921,11 @@
         },
         "additionalProperties": false
       },
+      "InkPace": {
+        "type": "string",
+        "description": "Сколько думать перед ответом.",
+        "enum": ["auto", "now", "deep"]
+      },
       "InkPage": {
         "type": "object",
         "description": "Страница со штрихами — для другого устройства.",
@@ -18106,10 +18139,6 @@
             "type": "boolean",
             "description": "Картинка — обведённый кусок, а не лист целиком."
           },
-          "deep": {
-            "type": "boolean",
-            "description": "Подумать дольше."
-          },
           "history": {
             "type": "array",
             "items": {
@@ -18124,6 +18153,9 @@
           "notes": {
             "type": "string",
             "description": "Тетрадь словами: название, листы по порядку, уроки."
+          },
+          "pace": {
+            "$ref": "#/components/schemas/InkPace"
           },
           "question": {
             "type": "string",
@@ -21748,6 +21780,20 @@
           },
           "transcribed": {
             "type": "boolean"
+          }
+        }
+      },
+      "VoiceChoice": {
+        "type": "object",
+        "description": "Настройка и кто на самом деле распознаёт в «Облаке»: модель выбирает владелец в консоли AI.",
+        "required": ["method"],
+        "properties": {
+          "cloud": {
+            "type": ["string", "null"],
+            "description": "Сервис облака: `ds_free`, `elevenlabs`…; `null` — не выбран."
+          },
+          "method": {
+            "$ref": "#/components/schemas/VoiceMethod"
           }
         }
       },
