@@ -369,7 +369,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         Keep(pop) { kind ->
             val close = { pop = null }
-            Flyout(close, wide, aside = kind == Pop.Graph) {
+            Flyout(close, wide, aside = kind == Pop.Graph || kind == Pop.Line) {
                 when (kind) {
                     Pop.Tool -> Tuning(settings)
                     Pop.Line -> LinePanel(view)
