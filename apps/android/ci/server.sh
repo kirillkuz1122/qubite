@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Настоящий Qubite рядом с эмулятором: база, сервер и сайт на http://localhost:4180, внутри — Кирилл (owner) и Аня.
+# Настоящий Qubite рядом с эмулятором: база, сервер и сайт на http://localhost:4180, внутри — Кирилл (owner) и Аня;
+# вместо модели — поддельная (model.py).
 #
 #   apps/android/ci/server.sh <папка архива релиза: bin/qubite и web/>
 #
@@ -37,6 +38,9 @@ http://localhost:4180 {
 	}
 }
 CADDY
+# Вместо ds-free — поддельная модель: отвечает известными словами, чтобы проверить путь целиком.
+nohup python3 "$(dirname "$0")/model.py" 4999 > "$work/model.log" 2>&1 < /dev/null &
+export QUBITE_AI_DS_FREE_URL=http://127.0.0.1:4999/v1 QUBITE_AI_DS_FREE_KEY=check
 # Вывод и ввод отвязаны у всей оболочки: иначе она держит их, и шаг с эмулятором ждёт её до самого срока.
 (cd "$work" && QUBITE_BIND=127.0.0.1:18080 QUBITE_COOKIE_SECURE=false QUBITE_DATA_DIR="$work/data" exec nohup "$home/bin/qubite" serve) > "$work/server.log" 2>&1 < /dev/null &
 docker run -d --name qubite-ci-web --network host -v "$home/web:/srv:ro" -v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 > /dev/null

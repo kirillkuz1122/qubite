@@ -61,6 +61,17 @@ abstract class TabletTest {
         val end = SystemClock.uptimeMillis() + limit
         while (true) { node(label)?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
     }
+    /** На экране есть надпись, в которой встречается [part]: длинный ответ, строка состояния. */
+    protected fun heard(part: String, limit: Long = 20_000): AccessibilityNodeInfo? {
+        fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (n == null) return null
+            if (n.isVisibleToUser && n.text?.contains(part) == true) return n
+            for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
+            return null
+        }
+        val end = SystemClock.uptimeMillis() + limit
+        while (true) { find(screen())?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
+    }
     /** Ушло с экрана: эмулятор без видеокарты рисует движение и по секунде. */
     protected fun gone(label: String, limit: Long = 10_000): Boolean {
         val end = SystemClock.uptimeMillis() + limit

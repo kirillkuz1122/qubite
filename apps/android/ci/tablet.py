@@ -93,7 +93,8 @@ tap("Ручка"); tap("Все цвета"); shot("21-cveta"); tap("Мягкая
 tap("Фигуры"); shot("22-figury"); tap("Звезда"); tap("Закрыть"); pen([(cx - 560, cy + 300), (cx - 480, cy + 360), (cx - 380, cy + 470)]); shot("22-zvezda"); alive("фигуры"); tap("Ручка")
 tap("Инструменты"); shot("23-instrumenty"); tap("Линейка"); time.sleep(1); pen([(cx - 300 + i * 25, h // 2 - 8 + (i % 3) * 7) for i in range(25)]); shot("23-lineika"); alive("линейка")
 tap("Инструменты"); tap("Трансп."); time.sleep(1); shot("23-transportir"); tap("Инструменты"); tap("Трансп."); tap("Закрыть"); alive("транспортир")
-tap("Вставить"); shot("24-vstavit"); tap("Таблица"); tap("Вставить таблицу"); time.sleep(1); shot("24-tablica"); tap("Править"); time.sleep(1); shot("24-tablica-pravka"); tap("Готово"); tap("Удалить"); alive("таблица")
+tap("Вставить"); shot("24-vstavit"); tap("Наклейки и украшения"); time.sleep(1); shot("24-nakleiki"); tap("Бумага"); tap("Жёлтая бумажка"); time.sleep(1.5); shot("24-bumazhka"); tap("Удалить"); alive("наклейки")
+tap("Вставить"); tap("Таблица"); tap("Вставить таблицу"); time.sleep(1); shot("24-tablica"); tap("Править"); time.sleep(1); shot("24-tablica-pravka"); tap("Готово"); tap("Удалить"); alive("таблица")
 
 # 3в2. График с живым числом и схема
 tap("Вставить"); tap("График по формуле"); time.sleep(.5); at = find("y = a·x² + b")
@@ -111,7 +112,7 @@ tap("Весь лист"); time.sleep(1)
 # 4. Лассо, меню, вопрос агенту
 tap("Лассо")
 pen([(cx - 560, cy - 330), (cx + 560, cy - 330), (cx + 560, cy + 10), (cx - 560, cy + 10), (cx - 560, cy - 320)]); time.sleep(1); shot("09-lasso"); alive("лассо")
-if tap("Спросить"): shot("10-agent"); tap("Закрыть")
+if tap("Спросить…"): time.sleep(1); shot("10-agent"); tap("Закрыть панель")
 tap("Удалить", 5); shot("11-udaleno"); tap("Отменить", 5); time.sleep(1); shot("12-otmena")
 
 # 5. Меню и выход: рисунок остался в библиотеке и после полного закрытия
