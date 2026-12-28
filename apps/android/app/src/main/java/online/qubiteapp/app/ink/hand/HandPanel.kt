@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -48,6 +47,7 @@ import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.LocalGrip
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 
@@ -150,12 +150,12 @@ fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, 
     DisposableEffect(writing) { onDispose { writing.close() } }
     LaunchedEffect(cleared) { pad?.clear() }
     Column(modifier.fillMaxWidth().background(c.panel).padding(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(LocalGrip.current.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(DotIcons.Close, "Закрыть письмо от руки", onClose)
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (writing.reading) QText("читаю…", QText.small, c.orangeInk)
                 for (one in writing.variants) Box(
-                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(c.panel2).clickable(role = Role.Button) { writing.choose(one) }.padding(horizontal = 14.dp),
+                    Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(c.panel2).clickable(role = Role.Button) { writing.choose(one) }.padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) { QText(one, QText.ui, c.ink, maxLines = 1) }
                 if (writing.variants.isEmpty() && !writing.reading) {
@@ -175,7 +175,7 @@ fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, 
                 view.onChange = writing::changed
                 pad = view
             } },
-            Modifier.fillMaxWidth().height(190.dp).padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(c.bg2),
+            Modifier.fillMaxWidth().height(192.dp).padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(c.bg2),
         )
     }
 }

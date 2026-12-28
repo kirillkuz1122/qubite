@@ -4,13 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.RectF
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +43,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +67,6 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
@@ -80,12 +75,14 @@ import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.lesson.Lessons
 import online.qubiteapp.app.ink.lesson.Timeline
+import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.Mate
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Scheme
@@ -109,21 +106,32 @@ import online.qubiteapp.app.ink.view.selectionPicture
 import online.qubiteapp.app.ink.view.steady
 import online.qubiteapp.app.ink.view.steadyable
 import online.qubiteapp.app.ink.view.unlockAll
+import online.qubiteapp.app.shell.MainActivity
+import online.qubiteapp.app.ui.Bar
+import online.qubiteapp.app.ui.BigSheet
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
+import online.qubiteapp.app.ui.Drawer
 import online.qubiteapp.app.ui.FloatingPanel
+import online.qubiteapp.app.ui.Flyout
+import online.qubiteapp.app.ui.From
+import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.IconButton
+import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.Motion
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QSlider
 import online.qubiteapp.app.ui.QSwitch
 import online.qubiteapp.app.ui.QText
+import online.qubiteapp.app.ui.Said
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.SystemBars
+import online.qubiteapp.app.ui.Toast
 
 /** Окно поверх листа. */
 private sealed interface Window {
@@ -135,6 +143,7 @@ private sealed interface Window {
     data object Check : Window
     data object Crib : Window
     data object Workbook : Window
+    data object History : Window
     class Crop(val item: Picture) : Window
     class Cells(val item: Table) : Window
     class Blocks(val item: Scheme) : Window
@@ -142,11 +151,11 @@ private sealed interface Window {
 }
 
 /** Окошко под панелью инструментов. */
-enum class Pop { Tool, Steady, Layers, Colors, Shapes, Kit, Insert, Graph, Lesson }
+enum class Pop { Tool, Steady, Colors, Shapes, Kit, Insert, Graph }
 
 @Composable
 fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings) {
-    val c = LocalColors.current
+    val c = LocalColors.current; val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val books by store.notebooks.collectAsState()
     val book = books[doc.id]
@@ -158,12 +167,22 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     var ask by remember { mutableStateOf<AskState?>(null) }
     /** Первое решение для сравнения: ждёт, пока обведут второе. */
     var first by remember { mutableStateOf<Cut?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
+    var said by remember { mutableStateOf<Said?>(null) }
+    fun say(text: String) { said = Said(text) }
     var typing by remember { mutableStateOf<Typing?>(null) }
     var toText by remember { mutableStateOf<Cut?>(null) }
     /** Панели спрятаны: виден только лист. */
     var bare by remember { mutableStateOf(false) }
     var loupe by remember { mutableStateOf(false) }
+    // --- боковые панели ---
+    val side = remember { SideMenus(scope, with(density) { 400.dp.toPx() }, if (doc.canvas) SideTab.Layers else SideTab.Pages, with(density) { 500.dp.toPx() }) }
+    // --- вместе ---
+    val people by activity.live.people.collectAsState()
+    val comments by activity.comments.all.collectAsState()
+    val waiting = comments.count { it.parent == null && !it.done }
+    var comment by remember { mutableStateOf<String?>(null) }
+    val access = book?.access ?: Access.Owner
+    LaunchedEffect(access) { doc.closed = access < Access.Edit }
     // --- урок ---
     val recording by LessonService.recording.collectAsState()
     val saved by LessonService.changed.collectAsState()
@@ -174,26 +193,30 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     var writing by remember { mutableStateOf<Timeline?>(null) }
     writing?.let { Writing(view, doc, it) { writing = null } }
     fun listen(lesson: Lesson?, at: Long? = null) {
-        view.finish(); view.select(null); ask = null; pop = null
+        view.finish(); view.select(null); ask = null; pop = null; side.close()
         val made = LessonPlayer(lesson, lesson?.let { Lessons.sound(store, doc.id, it) }, Timeline(doc.pages.flatMap { it.items }))
-        if (made.broken) { note = "Звук этого урока ещё не приехал с другого устройства"; made.release(); return }
+        if (made.broken) { say("Звук этого урока ещё не приехал с другого устройства"); made.release(); return }
         player = made; talk = lesson != null && at == null
         if (at != null) made.seek(at)
         made.play()
     }
     LaunchedEffect(page) { LessonService.page = doc.pages.getOrNull(page)?.info?.id.orEmpty() }
 
+    // Справа место одно: вопрос агенту и текст урока его уже заняли.
+    side.free = ask == null && !talk && !loupe
+    side.onShow = { pop = null; view.finish() }
     LaunchedEffect(view) {
         view.onSelection = { selection = it }
         view.onViewport = { p, z -> page = p; zoom = z }
-        view.onNote = { note = it }
+        view.onNote = { say(it) }
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
         view.onScribed = { writing = it }
-        view.onDeed = { if (it == Deed.Bare) { bare = !bare; pop = null } }
+        view.onRing = { card -> scope.launch { activity.board.tick(card)?.let(::say) } }
+        view.onDeed = { if (it == Deed.Bare) { bare = !bare; pop = null; side.close() } }
+        view.swipes = side
     }
-    LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb() }
-    LaunchedEffect(note) { if (note != null) { delay(4_000); note = null } }
+    LaunchedEffect(c.dark) { view.desk = c.bg2.toArgb(); view.accent = c.orange.toArgb() }
     // Взяли другой инструмент — недоделанная фигура встаёт на лист, а окошко прошлого инструмента не нужно.
     LaunchedEffect(settings.tool, settings.pen, settings.shape) { view.settleDraft(); if (pop == Pop.Tool || pop == Pop.Shapes && settings.tool != Tool.Shape) pop = null }
 
@@ -201,17 +224,15 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         window = null
         scope.launch {
             view.finish(); doc.flush().join()
-            try { Export.send(activity, make(), type) } catch (error: Exception) { note = error.message ?: "Не получилось поделиться" }
+            try { Export.send(activity, make(), type) } catch (error: Exception) { said = Said(error.message ?: "Не получилось поделиться", bad = true) }
         }
     }
 
-    BackHandler(pop != null || ask != null || window != null || selection != null || typing != null || toText != null || bare || loupe || player != null) {
+    // Окна и панели закрывают себя сами: их «Назад» ближе.
+    BackHandler(pop != null || selection != null || typing != null || bare || loupe || player != null) {
         when {
             typing != null -> typing = null
-            toText != null -> toText = null
-            window != null -> window = null
             pop != null -> pop = null
-            ask != null -> ask = null
             selection != null -> view.select(null)
             loupe -> loupe = false
             player != null -> player = null
@@ -225,118 +246,147 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         val wide = maxWidth >= 900.dp
         val screenWidth = maxWidth; val screenHeight = maxHeight
         AndroidView({ view }, Modifier.fillMaxSize())
+        // Лист отъезжает от боковой панели вместе с ней; на телефоне она закрывает лист целиком — двигать незачем.
+        if (wide && !doc.canvas) LaunchedEffect(side) { snapshotFlow { side.right.at }.collect { view.rightInset = it.coerceIn(0f, 1f) * (side.right.size + with(density) { 16.dp.toPx() }) } }
 
         // --- верх: назад и название, инструменты, отмена ---
-        if (!bare) Row(
-            Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.safeDrawingPadding().padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top,
-        ) {
-            FloatingPanel {
-                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(DotIcons.Back, "К рисункам", { activity.finish() })
-                    Row(
-                        Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { window = Window.Rename }.height(44.dp).padding(end = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        QText(book?.title.orEmpty(), QText.ui, c.ink, Modifier.widthIn(max = if (screenWidth >= 1360.dp) 200.dp else 120.dp), maxLines = 1)
-                        SyncDot(doc.saving || book?.waiting == true)
+        Shown(!bare, From.Top) {
+            Row(
+                Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.safeDrawingPadding().padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top,
+            ) {
+                FloatingPanel {
+                    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(DotIcons.Back, "К рисункам", { activity.finish() })
+                        Row(
+                            Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { if (access == Access.Owner) window = Window.Rename else side.left.to(1f) }.height(44.dp).padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            QText(book?.title.orEmpty(), QText.ui, c.ink, Modifier.widthIn(max = if (screenWidth >= 1360.dp) 200.dp else 120.dp), maxLines = 1)
+                            SyncDot(doc.saving || book?.waiting == true)
+                        }
+                    }
+                }
+                if (wide && !doc.closed) Tools(settings, pop, { pop = it }, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp), roomy = screenWidth >= 1360.dp, busy = view.rule != null || loupe)
+                FloatingPanel {
+                    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (people > 1) Counted(DotIcons.Team, people, "Сейчас в тетради: $people", c.green) { say("Сейчас в тетради: $people. Рисуете вместе") }
+                        if (doc.closed) QText(if (access == Access.Comment) "Можно комментировать" else "Только смотреть", QText.small, c.mute, Modifier.padding(horizontal = 12.dp))
+                        if (waiting > 0 || side.shows(SideTab.Talk) || access == Access.Comment) Counted(DotIcons.Talk, waiting, "Комментарии", c.orangeInk, side.shows(SideTab.Talk)) { side.toggle(SideTab.Talk) }
+                        if (!doc.closed) {
+                            IconButton(DotIcons.Mic, "Урок: запись и повтор", { side.toggle(SideTab.Lesson) }, chosen = side.shows(SideTab.Lesson) || player != null, tint = if (recording != null) c.red else null)
+                            IconButton(DotIcons.Layers, "Слои", { side.toggle(SideTab.Layers) }, chosen = side.shows(SideTab.Layers))
+                            IconButton(DotIcons.Undo, "Отменить", { view.finish(); view.select(null); doc.undo() }, enabled = doc.canUndo)
+                            IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
+                        }
+                        IconButton(DotIcons.More, "Ещё", { window = Window.More })
                     }
                 }
             }
-            if (wide) Tools(settings, pop, { pop = it }, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp), roomy = screenWidth >= 1360.dp, busy = view.rule != null || loupe)
-            FloatingPanel {
-                Row(Modifier.padding(4.dp)) {
-                    IconButton(DotIcons.Mic, "Урок: запись и повтор", { pop = if (pop == Pop.Lesson) null else Pop.Lesson }, chosen = pop == Pop.Lesson || player != null, tint = if (recording != null) c.red else null)
-                    IconButton(DotIcons.Layers, "Слои", { pop = if (pop == Pop.Layers) null else Pop.Layers }, chosen = pop == Pop.Layers)
-                    IconButton(DotIcons.Undo, "Отменить", { view.finish(); view.select(null); doc.undo() }, enabled = doc.canUndo)
-                    IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
-                    IconButton(DotIcons.More, "Ещё", { window = Window.More })
-                }
-            }
-        } else FloatingPanel(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp).graphicsLayer { alpha = .7f }) { IconButton(DotIcons.Eye, "Показать панели", { bare = false }) }
-        if (!wide && !bare && !loupe) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp)) { Tools(settings, pop, { pop = it }, roomy = true, busy = view.rule != null) }
-
-        for (kind in Pop.entries) AnimatedVisibility(
-            pop == kind, Modifier.align(if (!wide) Alignment.BottomCenter else if (kind == Pop.Layers || kind == Pop.Graph || kind == Pop.Lesson) Alignment.TopEnd else Alignment.TopCenter)
-                .safeDrawingPadding().padding(top = if (wide) 72.dp else 0.dp, bottom = if (wide) 0.dp else 72.dp),
-            enter = scaleIn(spring(.6f, 500f), .9f) + fadeIn(), exit = scaleOut(targetScale = .95f) + fadeOut(),
-        ) {
-            val close = { pop = null }
-            when (kind) {
-                Pop.Tool -> Tuning(settings, close)
-                Pop.Steady -> SteadyPanel(settings, view.lastStroke, if (selection != null && view.steadyable) ({ view.steady(settings.steady) }) else null, close)
-                Pop.Layers -> doc.pages.getOrNull(page)?.let { LayersPanel(doc, view, it, selection != null, close) }
-                Pop.Colors -> ColorPanel(settings, close)
-                Pop.Shapes -> ShapesPanel(settings, close)
-                Pop.Kit -> KitPanel(settings, view, { loupe = true }, { window = Window.Pen }, close)
-                Pop.Insert -> InsertPanel(activity, view, { window = Window.Hand("") }, close)
-                Pop.Graph -> GraphPanel(view, close)
-                Pop.Lesson -> LessonsPane(activity, doc, lessons, { listen(it) }, close)
-            }
         }
+        Shown(bare, From.Top, Modifier.align(Alignment.TopEnd)) { FloatingPanel(Modifier.safeDrawingPadding().padding(8.dp).graphicsLayer { alpha = .7f }) { IconButton(DotIcons.Eye, "Показать панели", { bare = false }) } }
+        Shown(!wide && !bare && !loupe && !doc.closed, From.Bottom, Modifier.align(Alignment.BottomCenter)) { Box(Modifier.navigationBarsPadding().padding(8.dp)) { Tools(settings, pop, { pop = it }, roomy = true, busy = view.rule != null) } }
 
         // --- низ: лист и масштаб ---
-        if (!bare && !loupe && player == null && (wide || ask == null)) FloatingPanel(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 68.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!doc.canvas) {
-                    doc.pagesVersion
-                    Box(Modifier.clickable(role = Role.Button) { window = Window.Pages }.height(44.dp).padding(horizontal = 14.dp).semantics { contentDescription = "Все листы" }, contentAlignment = Alignment.Center) {
-                        QText("${page + 1} / ${doc.pages.size}", QText.small, c.ink)
+        val low = if (wide) 0.dp else 64.dp
+        Shown(!bare && !loupe && player == null && (wide || ask == null), From.Bottom, Modifier.align(Alignment.BottomEnd)) {
+            FloatingPanel(Modifier.navigationBarsPadding().padding(8.dp).padding(bottom = low)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!doc.canvas) {
+                        doc.pagesVersion
+                        Box(Modifier.clickable(role = Role.Button) { side.toggle(SideTab.Pages) }.height(44.dp).padding(horizontal = 12.dp).semantics { contentDescription = "Все листы" }, contentAlignment = Alignment.Center) {
+                            QText("${page + 1} / ${doc.pages.size}", QText.small, c.ink)
+                        }
+                    }
+                    Box(Modifier.clickable(role = Role.Button) { view.fitWidth() }.height(44.dp).padding(horizontal = 12.dp).semantics { contentDescription = "Весь лист" }, contentAlignment = Alignment.Center) {
+                        QText("${(zoom * 100).roundToInt()}%", QText.small, c.mute)
                     }
                 }
-                Box(Modifier.clickable(role = Role.Button) { view.fitWidth() }.height(44.dp).padding(horizontal = 14.dp).semantics { contentDescription = "Весь лист" }, contentAlignment = Alignment.Center) {
-                    QText("${(zoom * 100).roundToInt()}%", QText.small, c.mute)
-                }
             }
         }
-        RecordingBar(activity, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(8.dp).padding(bottom = if (wide) 0.dp else 68.dp))
-        player?.let { on ->
-            PlayerBar(on, view, talk, { talk = !talk }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(8.dp).widthIn(max = 820.dp)) { player = null }
-            // Описание могло дополниться, пока слушают: расшифровка идёт рядом.
-            val lesson = on.lesson?.let { now -> lessons.firstOrNull { it.id == now.id } ?: now }
-            if (talk && lesson != null) Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.TopCenter).safeDrawingPadding().padding(8.dp).padding(top = 68.dp, bottom = 68.dp)) {
-                TalkPanel(activity, doc, view, lesson, on, if (wide) Modifier.width(400.dp) else Modifier.fillMaxWidth()) { talk = false }
-            }
+        RecordingBar(activity, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(8.dp).padding(bottom = low))
+        Keep(player) { on ->
+            Bar(Modifier.widthIn(max = 820.dp).navigationBarsPadding().padding(8.dp)) { PlayerBar(on, view, talk, { talk = !talk; if (talk) side.right.to(0f) }) { player = null } }
         }
-        if (loupe) (doc.pages.getOrNull(page) ?: doc.pages.firstOrNull())?.let { LoupePanel(view, doc, settings, it, Modifier.align(Alignment.BottomCenter)) { loupe = false } }
+        Keep(loupe) { (doc.pages.getOrNull(page) ?: doc.pages.firstOrNull())?.let { at -> Bar { LoupePanel(view, doc, settings, at) { loupe = false } } } }
 
         selection?.let { box ->
-            if (ask == null && pop != Pop.Layers) SelectionBar(activity, view, settings, box, screenWidth, screenHeight, { ask = AskState(it) }, { toText = it }, { window = it }, { pop = it }, { note = it },
+            if (ask == null && !side.shows(SideTab.Layers)) SelectionBar(activity, view, settings, box, screenWidth, screenHeight, { side.right.to(0f); ask = AskState(it) }, { toText = it }, { window = it }, { pop = it }, ::say,
                 // Обведённое написано на уроке — можно услышать, что тогда говорили.
                 view.selection?.items?.mapNotNull { it.place.born.takeIf { t -> t > 0 } }?.minOrNull()?.let { born -> lessons.firstOrNull { born in it.start..it.end + 5_000 }?.let { { listen(it, born - it.start - 6_000) } } })
         }
 
-        ask?.let { state ->
-            Box(Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).safeDrawingPadding().padding(8.dp).padding(top = if (wide) 68.dp else 0.dp)) {
-                AskPanel(state, view, settings.textSize, first, { first = it; if (it != null) note = "Теперь обведите второе решение и нажмите «Сравнить с первым»" }, { ask = null; pop = Pop.Graph }, { ask = null; window = Window.Hand(it) }, if (wide) Modifier.width(420.dp) else Modifier.fillMaxWidth()) { ask = null }
+        Keep(pop) { kind ->
+            val close = { pop = null }
+            Flyout(close, wide, aside = kind == Pop.Graph) {
+                when (kind) {
+                    Pop.Tool -> Tuning(settings, close)
+                    Pop.Steady -> SteadyPanel(settings, view.lastStroke, if (selection != null && view.steadyable) ({ view.steady(settings.steady) }) else null, close)
+                    Pop.Colors -> ColorPanel(settings, close)
+                    Pop.Shapes -> ShapesPanel(settings, close)
+                    Pop.Kit -> KitPanel(settings, view, { loupe = true; side.close() }, { window = Window.Pen }, close)
+                    Pop.Insert -> InsertPanel(activity, view, { window = Window.Hand("") }, close)
+                    Pop.Graph -> GraphPanel(view, close)
+                }
             }
         }
 
-        val message = note ?: if (activity.broken) "Один из листов не читается. Он не показан и не будет перезаписан." else null
-        if (message != null) FloatingPanel(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp, start = 16.dp, end = 16.dp)) {
-            QText(message, QText.small, c.ink, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        // --- справа: вопрос агенту, текст урока или панель с вкладками ---
+        Keep(ask) { state ->
+            AskPanel(state, view, settings.textSize, first, { first = it; if (it != null) say("Теперь обведите второе решение и нажмите «Сравнить с первым»") }, { ask = null; pop = Pop.Graph }, { ask = null; window = Window.Hand(it) }, wide) { ask = null }
         }
+        Keep(player?.takeIf { talk && it.lesson != null }) { on ->
+            // Описание могло дополниться, пока слушают: расшифровка идёт рядом.
+            on.lesson?.let { now -> LessonText(activity, doc, view, lessons.firstOrNull { it.id == now.id } ?: now, on, wide) { talk = false } }
+        }
+        val tabs = SideTab.entries.filter { when (it) { SideTab.Pages -> !doc.canvas; SideTab.Layers, SideTab.Lesson -> !doc.closed; SideTab.Talk -> book?.created == true } }
+        if (side.tab !in tabs) tabs.firstOrNull()?.let { side.tab = it }
+        if (tabs.isNotEmpty()) Drawer(side.right, From.Right, veiled = !wide) {
+            SideTabs(tabs, side.tab, { side.tab = it }, { side.right.to(0f) }) { tab ->
+                when (tab) {
+                    SideTab.Pages -> PagesTab(doc, view, store, page, { if (!wide) side.right.to(0f) }, { said = it }) { window = Window.Pages }
+                    SideTab.Layers -> doc.pages.getOrNull(page)?.let { LayersTab(doc, view, it, selection != null) }
+                    SideTab.Talk -> CommentsTab(activity.comments, activity.live, doc, view, access >= Access.Comment, access == Access.Owner, comment) { comment = it }
+                    SideTab.Lesson -> LessonTab(activity, doc, lessons, { listen(it) }) { side.right.to(0f) }
+                }
+            }
+        }
+        // --- слева: другие рисунки ---
+        Drawer(side.left, From.Left, veiled = true) { Notebooks(activity, store, doc.id) { side.left.to(0f) } }
+
+        val broken = if (activity.broken) Said("Один из листов не читается. Он не показан и не будет перезаписан.", bad = true) else null
+        Keep(said ?: broken) { Toast(it) { said = null } }
 
         typing?.let { key(it) { TextEditor(it, view, settings) { typing = null } } }
-        toText?.let { ToText(it, view, wide) { toText = null } }
+        Keep(toText) { ToText(it, view, wide) { toText = null } }
 
         val close = { window = null }
-        when (val open = window) {
-            Window.More -> More(activity, store, doc, view, settings, page, wide, ::share, { window = it }, { bare = true; window = null }, close)
-            Window.Pages -> PagesPanel(doc, view, store, page, close)
-            Window.Paper -> doc.pages.getOrNull(page)?.let { PaperPanel(activity, doc, it, settings, wide, close) }
-            Window.Pen -> PenPanel(settings, wide, { window = Window.Check }, close)
-            Window.Check -> PenCheck(settings) { window = Window.Pen }
-            Window.Rename -> Rename(book?.title.orEmpty(), wide, { Shelf.rename(activity, doc.id, it) }, close)
-            Window.Crib -> CribPanel(activity, store, doc, page, close)
-            Window.Workbook -> WorkbookPanel(activity, store, doc, page, wide, close)
-            is Window.Crop -> CropPanel(view, open.item, close)
-            is Window.Cells -> TablePanel(view, open.item, close)
-            is Window.Blocks -> SchemePanel(view, open.item, close)
-            is Window.Hand -> ScribePanel(activity, view, settings, open.text, lessons, wide, close)
-            null -> {}
+        Keep(window) { open ->
+            when (open) {
+                Window.More -> More(activity, store, doc, view, settings, page, wide, access, ::share, { window = it }, { bare = true; window = null; side.close() }, { window = null; side.show(SideTab.Talk) }, close)
+                Window.History -> doc.pages.getOrNull(page)?.let { HistoryPanel(activity, doc, it, wide, ::say, close) }
+                Window.Pages -> BigSheet(close, wide) { Head("Листы", close); PagesTab(doc, view, store, page, close, { said = it }, null) }
+                Window.Paper -> doc.pages.getOrNull(page)?.let { PaperPanel(activity, doc, it, settings, wide, close) }
+                Window.Pen -> PenPanel(settings, wide, { window = Window.Check }, close)
+                Window.Check -> PenCheck(settings) { window = Window.Pen }
+                Window.Rename -> Rename(book?.title.orEmpty(), wide, { Shelf.rename(activity, doc.id, it) }, close)
+                Window.Crib -> CribPanel(activity, store, doc, page, close)
+                Window.Workbook -> WorkbookPanel(activity, store, doc, page, wide, close)
+                is Window.Crop -> CropPanel(view, open.item, close)
+                is Window.Cells -> TablePanel(view, open.item, close)
+                is Window.Blocks -> SchemePanel(view, open.item, close)
+                is Window.Hand -> ScribePanel(activity, view, settings, open.text, lessons, wide, close)
+            }
         }
     }
+}
+
+/** Панель у края экрана: приходит и уходит пружиной, а не пропадает. */
+@Composable
+private fun Shown(on: Boolean, from: From, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val at by animateFloatAsState(if (on) 1f else 0f, Motion.sheet, label = "bar")
+    if (!on && at <= .02f) return
+    Box(modifier.graphicsLayer { alpha = at.coerceIn(0f, 1f); translationY = from.y * (1 - at) * size.height }) { content() }
 }
 
 @Composable
@@ -353,10 +403,22 @@ private fun Rename(title: String, wide: Boolean, save: (String) -> Unit, close: 
 /** «Ещё»: бумага, привычки пера, поделиться. */
 @Composable
 private fun More(
-    activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings, page: Int, wide: Boolean,
-    share: (String, suspend () -> File) -> Unit, open: (Window) -> Unit, hide: () -> Unit, close: () -> Unit,
+    activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings, page: Int, wide: Boolean, access: Access,
+    share: (String, suspend () -> File) -> Unit, open: (Window) -> Unit, hide: () -> Unit, comment: () -> Unit, close: () -> Unit,
 ) = Sheet("Рисунок", close, wide) {
     val c = LocalColors.current
+    val out = @Composable {
+        SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
+        SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
+    }
+    // Всё, что живёт на сервере, появляется, когда тетрадь туда дошла.
+    if (store[doc.id]?.created == true) {
+        if (access >= Access.Comment) SheetRow(DotIcons.Talk, "Комментарии", "К месту на листе: ваши и тех, кому открыто", comment)
+        if (access == Access.Owner) SheetRow(DotIcons.Team, "Открыть другому", "Ссылка: смотреть, комментировать или рисовать вместе", { MainActivity.open(activity, "/ink/${doc.id}?pane=access") })
+        if (access == Access.Owner) SheetRow(DotIcons.Link, "К чему относится", "Предмет, домашка или проект", { MainActivity.open(activity, "/ink/${doc.id}?pane=place") })
+        SheetRow(DotIcons.History, "История листа", "Посмотреть прошлый вид" + (if (doc.closed) "" else " и вернуть его"), { open(Window.History) })
+    }
+    if (doc.closed) { out(); SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист", hide); return@Sheet }
     SheetRow(DotIcons.Paper, "Бумага", if (doc.canvas) "Клетка, цвет, своя основа" else "Клетка, поля, цвет, размер, своя основа", { open(Window.Paper) })
     if (!doc.canvas) SheetRow(DotIcons.Sheets, "Все листы", "Переставить, скопировать, корзина", { open(Window.Pages) })
     SheetRow(DotIcons.Check, "Шпаргалка", "Главное с листа: PDF или лента чекового принтера", { open(Window.Crib) })
@@ -370,8 +432,7 @@ private fun More(
     QSwitch("Зачеркнул — стёрлось", null, settings.scribbleErases) { settings.scribbleErases = it }
     Spacer(Modifier.height(8.dp))
     doc.pages.getOrNull(page)?.let { at -> if (at.items.any { it.place.locked }) SheetRow(DotIcons.Lock, "Открепить всё на листе", null, { close(); view.unlockAll(at) }) }
-    SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
-    SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
+    out()
     QText("Сжать три пальца — скопировать выделенное, развести — вставить. Перо — из открытого проекта Folio (Allient, Apache 2.0).", QText.small, c.dim, Modifier.padding(top = 12.dp))
 }
 
@@ -391,7 +452,11 @@ private fun BoxScope.SelectionBar(
     Box(Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.width(bar), contentAlignment = Alignment.Center) {
         FloatingPanel {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (one is Card) QButton(if (one.film) "Смотреть" else "Открыть", {
+                val mate = (one as? Card)?.mate
+                if (mate != null) {
+                    if (!mate.gone) QButton("Открыть", { if (mate.kind == Mate.Kind.Ink) EditorActivity.open(activity, mate.id) else MainActivity.open(activity, mate.path) }, kind = ButtonKind.Fill)
+                    if (mate.kind == Mate.Kind.Task && !mate.gone) QButton(if (mate.done) "Вернуть" else "Готово", { view.onRing(one) }, kind = ButtonKind.Quiet)
+                } else if (one is Card) QButton(if (one.film) "Смотреть" else "Открыть", {
                     try { context.startActivity(Intent(Intent.ACTION_VIEW, one.url.toUri())) } catch (_: ActivityNotFoundException) { say("Нет приложения, чтобы открыть ссылку") }
                 }, kind = ButtonKind.Fill)
                 else if (one is Graph) QButton("Двигать числа", { pop(Pop.Graph) }, kind = ButtonKind.Fill)
@@ -424,6 +489,17 @@ private fun BoxScope.SelectionBar(
 
 private val BAR = 640.dp
 
+/** Значок с числом: люди рядом, комментарии. */
+@Composable
+private fun Counted(icon: FloatArray, count: Int, label: String, color: Color, on: Boolean = false, open: () -> Unit) {
+    val c = LocalColors.current
+    Row(
+        Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open)
+            .semantics { contentDescription = label; selected = on }.padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) { DotIcon(icon, if (on) c.ink else color); if (count > 0) QText(count.toString(), QText.small, c.ink) }
+}
+
 /** Точка обмена: оранжевая — ещё не на сервере, зелёная — всё видно на компьютере. */
 @Composable
 private fun SyncDot(waiting: Boolean) {
@@ -439,7 +515,7 @@ private fun SyncDot(waiting: Boolean) {
 private fun Tools(settings: InkSettings, pop: Pop?, open: (Pop?) -> Unit, modifier: Modifier = Modifier, roomy: Boolean, busy: Boolean) {
     val c = LocalColors.current
     fun toggle(kind: Pop) = open(if (pop == kind) null else kind)
-    val line = @Composable { Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(24.dp).background(c.line)) }
+    val line = @Composable { Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(24.dp).background(c.line)) }
     FloatingPanel(modifier) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             val icons = mapOf(PenKind.Pen to DotIcons.Pen, PenKind.Fountain to DotIcons.Fountain, PenKind.Pencil to DotIcons.Pencil, PenKind.Highlighter to DotIcons.Highlighter)
@@ -504,7 +580,7 @@ private fun SteadyButton(strength: Float, rope: Boolean, on: Boolean, roomy: Boo
     Row(
         Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open)
             .semantics { contentDescription = "Стабилизация" }.padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) { DotIcon(DotIcons.Steady, if (on) c.ink else c.mute); if (shown != null) QText(shown, QText.small, c.ink, maxLines = 1) }
 }
 

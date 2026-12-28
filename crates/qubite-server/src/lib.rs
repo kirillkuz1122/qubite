@@ -343,6 +343,7 @@ impl AppState {
         agent_skills::archive_skill,
         agent_skills::restore_skill,
         notices::list_notices,
+        notices::upcoming_notices,
         notices::read_notice,
         notices::read_all_notices,
         notices::notice_presence,
@@ -438,6 +439,8 @@ impl AppState {
         ink::put_pdf,
         ink::get_pdf,
         ink::ask,
+        ink::board::find,
+        ink::board::fresh,
         ink::files::put,
         ink::files::get,
         ink::versions::list,
@@ -787,6 +790,9 @@ impl AppState {
         ink::InkAsk,
         ink::InkAskTurn,
         ink::InkAnswer,
+        ink::board::InkBoardAsk,
+        ink::board::InkBoard,
+        ink::board::InkCard,
         ink::versions::InkVersion,
         ink::versions::InkVersions,
         ink::versions::InkVersionData,
@@ -1138,6 +1144,10 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         )
         .route("/api/v1/notifications", get(notices::list_notices))
         .route(
+            "/api/v1/notifications/upcoming",
+            get(notices::upcoming_notices),
+        )
+        .route(
             "/api/v1/notifications/{id}/read",
             post(notices::read_notice),
         )
@@ -1361,6 +1371,10 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             post(ink::think::listen).layer(DefaultBodyLimit::max(ink::think::MAX_LISTEN_BODY)),
         )
         .route("/api/v1/ink/join", post(ink::people::join))
+        .route(
+            "/api/v1/ink/board",
+            get(ink::board::find).post(ink::board::fresh),
+        )
         .route(
             "/api/v1/ink/{id}/pages/{page}",
             get(ink::get_page)

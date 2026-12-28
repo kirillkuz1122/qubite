@@ -26,7 +26,7 @@ object Shelf {
             store.notebooks.value.values.filter { !it.deleted }.map { book ->
                 val cover = store.cover(book.id)
                 JSONObject().put("id", book.id).put("title", book.title).put("kind", if (book.canvas) "canvas" else "pages").put("pages", book.pages.size)
-                    .put("folder", book.folder).put("trashed_at", if (book.trashed > 0) Instant.ofEpochMilli(book.trashed).toString() else JSONObject.NULL)
+                    .put("folder", book.folder).put("access", book.access.key).put("trashed_at", if (book.trashed > 0) Instant.ofEpochMilli(book.trashed).toString() else JSONObject.NULL)
                     .put("updated_at", Instant.ofEpochMilli(book.updated).toString())
                     .put("cover", if (cover.exists()) "/__ink/cover/${book.id}?v=${cover.lastModified()}" else JSONObject.NULL)
             },
@@ -54,9 +54,9 @@ object Shelf {
         send(context)
     }
 
-    /** В корзину, а из корзины — насовсем. */
+    /** В корзину, а из корзины — насовсем. Чужую — убрать у себя. */
     fun delete(context: Context, id: String) {
-        InkStore.of(context).update(id, touch = false) { if (it.trashed > 0) it.copy(deleted = true) else it.copy(trashed = System.currentTimeMillis(), placeWaiting = true) }
+        InkStore.of(context).update(id, touch = false) { if (it.trashed > 0 || !it.mine) it.copy(deleted = true) else it.copy(trashed = System.currentTimeMillis(), placeWaiting = true) }
         send(context)
     }
 

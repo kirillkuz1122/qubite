@@ -10,7 +10,7 @@ type ServerItem = components['schemas']['InkItem'];
 export type InkHit = components['schemas']['InkHit'];
 export type InkItem = Pick<
   ServerItem,
-  'id' | 'title' | 'kind' | 'pages' | 'updated_at' | 'folder'
+  'id' | 'title' | 'kind' | 'pages' | 'updated_at' | 'folder' | 'access'
 > & {
   cover: string | null;
   trashed_at: string | null;
@@ -44,6 +44,7 @@ export function shelfListing(
     .map((item) => ({
       ...item,
       folder: item.folder ?? '',
+      access: item.access ?? 'owner',
       trashed_at: item.trashed_at ?? null,
       hits: found.get(item.id) ?? [],
     }))
@@ -109,7 +110,49 @@ export function useInkNotebook(id: string) {
 export type InkAction =
   | { id: string; do: 'rename'; title: string }
   | { id: string; do: 'move'; folder: string }
-  | { id: string; do: 'trash' | 'restore' | 'purge' };
+  /** `leave` — убрать у себя тетрадь, которую открыл другой человек. */
+  | { id: string; do: 'trash' | 'restore' | 'purge' | 'leave' };
+
+/** К чему относится тетрадь. */
+export interface InkBond {
+  subject: string;
+  /** Дело, домашка или проект. */
+  target_id: string | null;
+}
+
+export function useInkPlace(id: string) {
+  const qc = useQueryClient();
+  const { key } = useKey();
+  return useMutation({
+    mutationFn: (bond: Partial<InkBond>) =>
+      must(api.PATCH('/api/v1/ink/{id}', { params: { path: { id } }, body: bond })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  });
+}
+
+/** Все тетради, как их знает сервер: у планшета своего списка привязок нет. */
+function useServerInk(enabled = true) {
+  const { key, ready } = useKey();
+  return useQuery({
+    queryKey: [...key, 'server'],
+    enabled: ready && enabled,
+    queryFn: async () => (await must(api.GET('/api/v1/ink', { params: { query: {} } }))).items,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** Тетради, привязанные к делу или проекту. */
+export function useInkOf(target: string): InkItem[] {
+  const all = useServerInk();
+  return (all.data ?? []).filter((item) => item.target_id === target).map(fromServer);
+}
+
+/** Предметы, которые уже назывались. */
+export function useInkSubjects(enabled: boolean): string[] {
+  const all = useServerInk(enabled);
+  return [...new Set((all.data ?? []).map((item) => item.subject).filter(Boolean))].sort();
+}
 
 /** Корзина есть на сайте и в приложении с версии 0.3; раньше приложение удаляло сразу. */
 export const inkBin = () => androidApp()?.inkList === undefined || !!androidApp()?.restoreInk;
@@ -121,6 +164,7 @@ export const inkBin = () => androidApp()?.inkList === undefined || !!androidApp(
 export function useInkAction() {
   const qc = useQueryClient();
   const { key } = useKey();
+  const me = useMe();
   return useMutation({
     mutationFn: async (action: InkAction) => {
       const { id } = action;
@@ -135,6 +179,11 @@ export function useInkAction() {
       if (action.do === 'purge') {
         const { error } = await api.DELETE('/api/v1/ink/{id}', { params: { path: { id } } });
         if (error) throw new Error(error.message);
+        return;
+      }
+      if (action.do === 'leave') {
+        const path = { id, account: me.data?.id ?? '' };
+        await must(api.DELETE('/api/v1/ink/{id}/members/{account}', { params: { path } }));
         return;
       }
       const body =

@@ -6,11 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,11 +35,10 @@ import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import online.qubiteapp.app.ink.model.Box as Area
 import online.qubiteapp.app.ink.math.Solve
+import online.qubiteapp.app.ink.model.Box as Area
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.sync.Api
@@ -57,12 +56,14 @@ import online.qubiteapp.app.ink.view.mark
 import online.qubiteapp.app.ink.view.number
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
-import online.qubiteapp.app.ui.FloatingPanel
+import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.IconButton
+import online.qubiteapp.app.ui.Loader
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
+import online.qubiteapp.app.ui.SidePanel
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -159,7 +160,7 @@ class AskState(val cut: Cut) {
 }
 
 @Composable
-fun AskPanel(state: AskState, view: InkView, size: Float, first: Cut?, onFirst: (Cut?) -> Unit, onGraph: () -> Unit, onHand: (String) -> Unit, modifier: Modifier, close: () -> Unit) {
+fun BoxScope.AskPanel(state: AskState, view: InkView, size: Float, first: Cut?, onFirst: (Cut?) -> Unit, onGraph: () -> Unit, onHand: (String) -> Unit, wide: Boolean, close: () -> Unit) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -169,52 +170,48 @@ fun AskPanel(state: AskState, view: InkView, size: Float, first: Cut?, onFirst: 
     LaunchedEffect(state.turns.size, state.waiting) { scroll.animateScrollTo(scroll.maxValue) }
     fun send(text: String) { question = ""; if (!state.count(text)) scope.launch { state.send(api, text) } }
 
-    FloatingPanel(modifier.imePadding()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                QText("Вопрос агенту", QText.window, c.ink, Modifier.weight(1f))
-                IconButton(DotIcons.Close, "Закрыть", close)
-            }
-            val frame = RoundedCornerShape(10.dp)
-            Image(state.cut.picture.asImageBitmap(), "Обведённое", Modifier.fillMaxWidth().heightIn(max = 140.dp).clip(frame).border(1.dp, c.line, frame), contentScale = ContentScale.Fit)
-            Column(Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (turn in state.turns) {
-                    if (turn.question.isNotEmpty()) Asked(turn.question)
-                    SelectionContainer { QText(turn.answer, QText.body, c.ink) }
-                    Row {
-                        QButton("Вставить на лист", { view.insertText(state.cut.page, state.cut.area, turn.answer); close() }, kind = ButtonKind.Quiet)
-                        QButton("Моим почерком", { onHand(turn.answer) }, kind = ButtonKind.Quiet)
-                    }
+    SidePanel(close, wide) {
+        Head("Вопрос агенту", close)
+        val frame = RoundedCornerShape(10.dp)
+        Image(state.cut.picture.asImageBitmap(), "Обведённое", Modifier.fillMaxWidth().heightIn(max = 140.dp).clip(frame).border(1.dp, c.line, frame), contentScale = ContentScale.Fit)
+        Column(Modifier.weight(1f, fill = wide).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (turn in state.turns) {
+                if (turn.question.isNotEmpty()) Asked(turn.question)
+                SelectionContainer { QText(turn.answer, QText.body, c.ink) }
+                Row {
+                    QButton("Вставить на лист", { view.insertText(state.cut.page, state.cut.area, turn.answer); close() }, kind = ButtonKind.Quiet)
+                    QButton("Моим почерком", { onHand(turn.answer) }, kind = ButtonKind.Quiet)
                 }
-                state.waiting?.let { if (it.isNotEmpty()) Asked(it); Thinking() }
-                state.error?.let { QText(it, QText.small, c.redInk) }
             }
-            if (state.waiting == null) {
-                val last = state.turns.lastOrNull()?.question
-                if (last == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QButton("Подсказка", { scope.launch { state.hint(context) } }, Modifier.weight(1f), ButtonKind.Fill)
-                        QButton("Проверь", { scope.launch { state.check(context, view) } }, Modifier.weight(1f), ButtonKind.Plain)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QButton("Реши", { send("Реши по шагам.") }, Modifier.weight(1f), ButtonKind.Plain)
-                        QButton("Объясни", { send("Объясни, что здесь происходит.") }, Modifier.weight(1f), ButtonKind.Plain)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QButton("Посчитай", { scope.launch { state.calc(context) } }, Modifier.weight(1f), ButtonKind.Plain)
-                        QButton("График", { scope.launch { if (state.graph(context, view)) onGraph() } }, Modifier.weight(1f), ButtonKind.Plain)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QButton("Схему начисто", { scope.launch { if (state.scheme(context, view, size)) close() } }, Modifier.weight(1f), ButtonKind.Quiet)
-                        if (first == null) QButton("Сравнить с…", { onFirst(state.cut); close() }, Modifier.weight(1f), ButtonKind.Quiet)
-                        else QButton("Сравнить с первым", { onFirst(null); scope.launch { state.compare(context, view, first) } }, Modifier.weight(1f), ButtonKind.Fill)
-                    }
-                } else if (last == "Подсказка") QButton("Ещё подсказка", { scope.launch { state.hint(context) } }, Modifier.fillMaxWidth(), ButtonKind.Plain)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                QField(question, { question = it.take(2_000) }, "Вопрос или 2,5 кг · 9,8 м/с²", Modifier.weight(1f), action = ImeAction.Send, onAction = { if (question.isNotBlank()) send(question.trim()) })
-                IconButton(DotIcons.Send, "Спросить", { send(question.trim()) }, fill = true, enabled = state.waiting == null && question.isNotBlank())
-            }
+            state.waiting?.let { if (it.isNotEmpty()) Asked(it); Thinking() }
+            state.error?.let { QText(it, QText.small, c.redInk) }
+        }
+        if (state.waiting == null) {
+            val last = state.turns.lastOrNull()?.question
+            if (last == null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Ждут второе решение для сравнения — главная кнопка там.
+                    QButton("Подсказка", { scope.launch { state.hint(context) } }, Modifier.weight(1f), if (first == null) ButtonKind.Fill else ButtonKind.Plain)
+                    QButton("Проверь", { scope.launch { state.check(context, view) } }, Modifier.weight(1f), ButtonKind.Plain)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QButton("Реши", { send("Реши по шагам.") }, Modifier.weight(1f), ButtonKind.Plain)
+                    QButton("Объясни", { send("Объясни, что здесь происходит.") }, Modifier.weight(1f), ButtonKind.Plain)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QButton("Посчитай", { scope.launch { state.calc(context) } }, Modifier.weight(1f), ButtonKind.Plain)
+                    QButton("График", { scope.launch { if (state.graph(context, view)) onGraph() } }, Modifier.weight(1f), ButtonKind.Plain)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QButton("Схему начисто", { scope.launch { if (state.scheme(context, view, size)) close() } }, Modifier.weight(1f), ButtonKind.Quiet)
+                    if (first == null) QButton("Сравнить с…", { onFirst(state.cut); close() }, Modifier.weight(1f), ButtonKind.Quiet)
+                    else QButton("Сравнить с первым", { onFirst(null); scope.launch { state.compare(context, view, first) } }, Modifier.weight(1f), ButtonKind.Fill)
+                }
+            } else if (last == "Подсказка") QButton("Ещё подсказка", { scope.launch { state.hint(context) } }, Modifier.fillMaxWidth(), ButtonKind.Plain)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            QField(question, { question = it.take(2_000) }, "Вопрос или 2,5 кг · 9,8 м/с²", Modifier.weight(1f), action = ImeAction.Send, onAction = { if (question.isNotBlank()) send(question.trim()) })
+            IconButton(DotIcons.Send, "Спросить", { send(question.trim()) }, tint = if (question.isBlank()) null else c.orangeInk, enabled = state.waiting == null && question.isNotBlank())
         }
     }
 }
@@ -227,13 +224,6 @@ private fun Asked(text: String) {
     }
 }
 
-/** Три точки, как `Loader` на сайте. */
+/** Три точки на месте будущего текста. */
 @Composable
-fun Thinking() {
-    var step by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(260); step = (step + 1) % 3 } }
-    val c = LocalColors.current
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-        for (i in 0..2) Box(Modifier.clip(RoundedCornerShape(2.dp)).background(if (i == step) c.orange else c.faint).padding(4.dp))
-    }
-}
+fun Thinking() = Loader(modifier = Modifier.padding(vertical = 8.dp))

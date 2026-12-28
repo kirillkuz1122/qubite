@@ -275,7 +275,7 @@ pub struct DocLinks {
 
 // Каталог использует тот же Policy Gate, что authorize. Права получаем до
 // соединения с БД: каталог сам берёт соединение из пула.
-async fn readable_modules(
+pub(crate) async fn readable_modules(
     state: &AppState,
     session: &Authenticated,
 ) -> Result<Vec<String>, ApiError> {

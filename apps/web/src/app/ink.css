@@ -117,6 +117,37 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* На телефоне первая строка — «назад», название и «Ещё» (по 44 px), остальные кнопки под ней. */
+@media (max-width: 899px) {
+  .ink-head {
+    flex-wrap: wrap;
+  }
+  .ink-title {
+    flex-basis: calc(100% - 104px);
+  }
+  .ink-head > .q-btn {
+    order: 1;
+  }
+}
+.ink-bond {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -8px 0 12px;
+}
+.ink-targets {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  justify-items: start;
+}
+.ink-targets .q-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ink-pages {
   display: grid;
   gap: 16px;
@@ -221,4 +252,182 @@
 .ink-picker {
   max-height: 60dvh;
   overflow-y: auto;
+}
+
+/* Комментарии: метки на листе и список сбоку */
+.ink-with-talk {
+  display: grid;
+  gap: 24px;
+}
+/* На телефоне открыл комментарии — они сразу на виду, над листами. */
+@media (max-width: 899px) {
+  .ink-talk-first .ink-side {
+    order: -1;
+  }
+}
+@media (min-width: 900px) {
+  .ink-with-talk {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    align-items: start;
+  }
+  .ink-side {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100dvh - 180px);
+    overflow-y: auto;
+  }
+}
+.ink-side {
+  display: grid;
+  gap: 16px;
+}
+.ink-talk {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.ink-talk-sheet {
+  position: relative;
+}
+.ink-placing {
+  cursor: crosshair;
+}
+.ink-placing .ink-page {
+  outline: 2px dashed var(--q-orange);
+  outline-offset: 3px;
+}
+.ink-pin {
+  position: absolute;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--q-paper);
+  border-radius: 50% 50% 50% 4px;
+  place-items: center;
+  background: var(--q-orange);
+  color: var(--q-on-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transform: translate(0, -100%);
+}
+.ink-pin.q-on {
+  z-index: 2;
+  outline: 3px solid var(--q-sky);
+}
+.ink-pin-new {
+  pointer-events: none;
+}
+.ink-threads,
+.ink-people,
+.ink-versions {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ink-thread {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--q-line);
+  border-radius: 12px;
+  background: var(--q-panel);
+  justify-items: start;
+}
+.ink-done {
+  opacity: 0.65;
+}
+.ink-said {
+  position: relative;
+  width: 100%;
+  padding-right: 44px;
+  font-size: 14px;
+}
+.ink-said small {
+  color: var(--q-dim);
+}
+.ink-said p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ink-said .q-icon-btn {
+  position: absolute;
+  top: -8px;
+  right: 0;
+}
+.ink-write {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.ink-write > div:last-of-type {
+  display: flex;
+  gap: 8px;
+}
+
+/* Доступ и история */
+.ink-people li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+.ink-people span {
+  display: grid;
+  min-width: 0;
+  font-size: 14px;
+}
+.ink-people b {
+  font-weight: 500;
+}
+.ink-people small,
+.ink-switch small,
+.ink-link-made small {
+  font-size: 12px;
+  color: var(--q-dim);
+}
+/* Переключатель в окне: подпись слева, как в настройках */
+.ink-switch {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.ink-switch span {
+  display: grid;
+  font-size: 14px;
+}
+.ink-link-made {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  justify-items: start;
+}
+.ink-history-pages {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.ink-versions {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+.ink-versions li {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  justify-items: start;
+}
+.ink-versions img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--q-line);
+  border-radius: 8px;
+  background: var(--q-paper);
 }

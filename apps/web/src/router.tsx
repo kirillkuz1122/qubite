@@ -189,6 +189,13 @@ const labEditorRoute = createRoute({
   component: lazyRouteComponent(() => import('./lab/EditorLab'), 'EditorLab'),
 });
 
+/** Тетрадь «Рисования», открытая по ссылке (INK-011): вход не нужен, ничего лишнего вокруг. */
+const sharedInkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/r/$token',
+  component: lazyRouteComponent(() => import('./ink-link/SharedInk'), 'SharedInk'),
+});
+
 /**
  * Qubite Auth (AUTH-005, D-034): одна рамка на вход, регистрацию, письма,
  * «разрешить вход приложению» и юридические страницы. В production это поддомен
@@ -242,6 +249,7 @@ export const router = createRouter({
     authRoute.addChildren(authRoutes),
     designRoute,
     labEditorRoute,
+    sharedInkRoute,
     consoleRoute,
     consoleTabRoute,
   ]),

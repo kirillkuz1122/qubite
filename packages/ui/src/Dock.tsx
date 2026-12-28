@@ -134,8 +134,10 @@ export function Dock<T extends string, M extends string = T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [W]);
 
-  /* подсветка — к текущему разделу */
+  /* подсветка — к текущему разделу. Разделов прибавилось (узнали, что вошёл владелец) — все
+     встают на новые места, иначе новый лёг бы поверх первого */
   const first = useRef(true);
+  const set = items.map((it) => it.id).join(' ');
   useLayoutEffect(() => {
     if (!W) return;
     const i = items.findIndex((it) => it.id === current);
@@ -144,7 +146,7 @@ export function Dock<T extends string, M extends string = T>({
     first.current = false;
     fo.emit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, W]);
+  }, [current, W, set]);
 
   /* раскрытие и закрытие строки */
   const was = useRef(open);

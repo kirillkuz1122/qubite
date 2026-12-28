@@ -35,7 +35,51 @@ export interface QubiteAndroid {
   closeHand?(): void;
   /** Прописи «Мой почерк». */
   openCopybook?(): void;
+  /* С версии 0.5: настройки планшета. */
+  /** Что включено на этом планшете: {@link DeviceState} строкой JSON. */
+  device?(): string;
+  /** Присылать уведомления Qubite; Android спросит разрешение. Итог — событие `qubite:device`. */
+  setNotices?(on: boolean): void;
+  /** Выбрать приложения, чьи уведомления попадают во «Входящие». */
+  openPhoneInbox?(): void;
+  /** Вынести раздел отдельным значком на рабочий стол. */
+  pinSection?(path: string): void;
+  /** Поставить виджет быстрой записи. */
+  pinWidget?(): void;
+  /** Есть ли новая версия приложения; ответ — событие `qubite:device`. */
+  checkUpdate?(): void;
+  /** Скачать новую версию и поставить; ход — теми же событиями. */
+  installUpdate?(): void;
+  /** Открыть файл сервера (`/api/…`) в другой программе: PDF это окно показать не умеет. */
+  openFile?(path: string, name: string, type: string): void;
 }
+
+/** Состояние планшета для «Настройки → Планшет». */
+export interface DeviceState {
+  /** on — приходят, off — выключены, denied — Android запретил. */
+  notices: 'on' | 'off' | 'denied';
+  /** Сколько приложений пишут во «Входящие»; доступ к уведомлениям может быть не дан. */
+  phone: { apps: number; allowed: boolean };
+  /** Рабочий стол умеет принимать значки и виджеты. */
+  pins: boolean;
+  /** Само приложение и его обновление. */
+  app?: AppUpdate;
+}
+
+export interface AppUpdate {
+  /** Какая версия стоит. */
+  version: string;
+  /** Какая вышла; `null` — новее не нашлось или ещё не спрашивали. */
+  latest: string | null;
+  step: 'quiet' | 'asking' | 'fresh' | 'found' | 'loading' | 'installing';
+  /** Доля скачанного, 0…1. */
+  part: number;
+  /** Почему не вышло. */
+  problem: string | null;
+}
+
+/** Состояние планшета изменилось: человек вернулся из системного окна. */
+export const DEVICE_CHANGED = 'qubite:device';
 
 /** Тетради устройства: они здесь раньше, чем на сервере, и видны без сети. */
 export interface InkShelf {
@@ -54,12 +98,16 @@ export interface InkShelf {
     /** До 0.3 папок и корзины не было. */
     folder?: string;
     trashed_at?: string | null;
+    /** С 0.5: своя (`owner`) или что разрешил хозяин. */
+    access?: string;
   }[];
 }
 
 declare global {
   interface Window {
     QubiteAndroid?: QubiteAndroid;
+    /** Приложение просит открыть раздел: значок раздела, уведомление, пункт меню рисунка. */
+    qubiteGo?: (href: string) => void;
   }
 }
 

@@ -13,11 +13,12 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,18 +69,20 @@ import online.qubiteapp.app.ink.view.insertNote
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.FloatingPanel
+import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.SheetRow
+import online.qubiteapp.app.ui.SidePanel
 
 fun clock(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return if (s >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) else String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60) }
 
 /** «Урок»: записать, послушать прошлые, посмотреть, как писался конспект. */
 @Composable
-fun LessonsPane(activity: EditorActivity, doc: InkDocument, lessons: List<Lesson>, play: (Lesson?) -> Unit, close: () -> Unit) = Pane("Урок", close) {
+fun ColumnScope.LessonTab(activity: EditorActivity, doc: InkDocument, lessons: List<Lesson>, play: (Lesson?) -> Unit, close: () -> Unit) = Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val c = LocalColors.current
     val recording by LessonService.recording.collectAsState(); val problem by LessonService.problem.collectAsState()
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { ok -> if (ok[Manifest.permission.RECORD_AUDIO] != false) { LessonService.start(activity, doc.id); close() } }
@@ -92,8 +95,8 @@ fun LessonsPane(activity: EditorActivity, doc: InkDocument, lessons: List<Lesson
         doc.id -> QText("Запись идёт. Пишите как обычно: потом каждая строка помнит, что в этот момент говорили.", QText.small, c.mute)
         else -> QText("Сейчас записывается урок в другой тетради.", QText.small, c.mute)
     }
-    problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 8.dp)) }
-    if (recording == null) QText("Запись идёт и с погашенным экраном. Потом звук расшифруется сам. Предупредите тех, кого записываете.", QText.small, c.mute, Modifier.padding(vertical = 10.dp))
+    problem?.let { QText(it, QText.small, c.redInk) }
+    if (recording == null) QText("Запись идёт и с погашенным экраном. Потом звук расшифруется сам. Предупредите тех, кого записываете.", QText.small, c.mute)
     for (lesson in lessons) SheetRow(DotIcons.Play, lesson.title, "${clock(lesson.length)}" + (if (lesson.marks.isEmpty()) "" else " · важных мест: ${lesson.marks.size}") + (if (lesson.said.isEmpty()) "" else " · есть текст"), { play(lesson); close() })
     SheetRow(DotIcons.Turn, "Повтор без звука", "Как писался конспект, паузы пропущены", { play(null); close() })
 }
@@ -106,7 +109,7 @@ fun RecordingBar(activity: EditorActivity, modifier: Modifier) {
     var time by remember { mutableLongStateOf(0L) }
     LaunchedEffect(recording.start) { while (true) { time = System.currentTimeMillis() - recording.start; delay(500) } }
     FloatingPanel(modifier) {
-        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(if (time / 1000 % 2 == 0L) c.red else c.red.copy(alpha = .35f)))
             QText(clock(time), QText.ui, c.ink)
             QButton(if (recording.marks.isEmpty()) "Важно" else "Важно: ${recording.marks.size}", { LessonService.mark(activity) }, kind = ButtonKind.Quiet)
@@ -144,7 +147,7 @@ class LessonPlayer(val lesson: Lesson?, sound: File?, val timeline: Timeline) {
 
 /** Полоса проигрывателя: играть, перемотка с закладками, скорость, текст урока. */
 @Composable
-fun PlayerBar(player: LessonPlayer, view: InkView, talk: Boolean, onTalk: () -> Unit, modifier: Modifier, close: () -> Unit) {
+fun PlayerBar(player: LessonPlayer, view: InkView, talk: Boolean, onTalk: () -> Unit, close: () -> Unit) {
     val c = LocalColors.current; var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(player) {
         while (true) {
@@ -161,16 +164,16 @@ fun PlayerBar(player: LessonPlayer, view: InkView, talk: Boolean, onTalk: () -> 
         }
         onDispose { view.onTouched = null; view.rewind(null); player.release() }
     }
-    FloatingPanel(modifier) {
+    FloatingPanel {
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(if (player.playing) DotIcons.Pause else DotIcons.Play, if (player.playing) "Пауза" else "Играть", { if (player.playing) player.pause() else player.play() }, fill = true)
-            QText(clock(player.position), QText.small, c.ink, Modifier.width(58.dp).padding(start = 10.dp), maxLines = 1)
+            QText(clock(player.position), QText.small, c.ink, Modifier.width(56.dp).padding(start = 8.dp), maxLines = 1)
             Track(player, Modifier.weight(1f))
-            QText(clock(player.length), QText.small, c.mute, Modifier.width(58.dp).padding(start = 10.dp), maxLines = 1)
+            QText(clock(player.length), QText.small, c.mute, Modifier.width(56.dp).padding(start = 8.dp), maxLines = 1)
             val rates = if (player.lesson != null) listOf(1f, 1.5f, 2f) else listOf(1f, 2f, 5f, 10f)
             QButton("×${if (player.speed == 1.5f) "1,5" else player.speed.toInt().toString()}", { player.rate(rates[(rates.indexOf(player.speed) + 1) % rates.size]) }, kind = ButtonKind.Quiet)
             if (player.lesson != null) QButton("Текст", onTalk, kind = if (talk) ButtonKind.Plain else ButtonKind.Quiet)
-            IconButton(DotIcons.Close, "Закрыть проигрыватель", close)
+            IconButton(DotIcons.Close, "Закрыть проигрыватель", { player.pause(); close() })
         }
     }
 }
@@ -192,48 +195,46 @@ private fun Track(player: LessonPlayer, modifier: Modifier) {
 
 /** Что говорили: текст по минутам, закладки и пересказ. Нажать на строку — слушать с неё. */
 @Composable
-fun TalkPanel(activity: EditorActivity, doc: InkDocument, view: InkView, lesson: Lesson, player: LessonPlayer, modifier: Modifier, close: () -> Unit) {
+fun BoxScope.LessonText(activity: EditorActivity, doc: InkDocument, view: InkView, lesson: Lesson, player: LessonPlayer, wide: Boolean, close: () -> Unit) {
     val c = LocalColors.current
     var tab by remember { mutableStateOf(if (lesson.summary != null) 1 else 0) }
     val progress by Transcript.progress.collectAsState(); val problem by Transcript.problem.collectAsState()
     val mine = progress?.takeIf { it.lesson == lesson.id }
-    FloatingPanel(modifier) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { QText(lesson.title, QText.window, c.ink, Modifier.weight(1f), maxLines = 2); IconButton(DotIcons.Close, "Закрыть текст", close) }
-            Segmented(listOfNotNull(0 to "Текст", 1 to "Главное", if (lesson.marks.isEmpty()) null else 2 to "Важное"), tab, { tab = it }, Modifier.fillMaxWidth())
-            val done = lesson.said.size * 40_000L >= lesson.length
-            if (mine != null) { QText(if (mine.part >= 1f) "Составляю пересказ…" else "Расшифровываю: ${(mine.part * 100).toInt()}%", QText.small, c.mute); Thinking() }
-            else if (!done || (lesson.summary == null && lesson.text.length > 80)) {
-                problem?.let { QText(it, QText.small, c.redInk) }
-                QButton(if (lesson.said.isEmpty()) "Расшифровать" else "Продолжить расшифровку", { Transcript.start(activity.application as QubiteApp, doc.id, lesson) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
-            }
-            when (tab) {
-                0 -> {
-                    val now = lesson.said.indexOfLast { it.at <= player.position }; val list = rememberLazyListState()
-                    LaunchedEffect(now) { if (now > 0 && player.playing) list.animateScrollToItem((now - 1).coerceAtLeast(0)) }
-                    LazyColumn(Modifier.heightIn(max = 420.dp), list) {
-                        itemsIndexed(lesson.said) { i, one ->
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (i == now) c.panel2 else Color.Transparent).clickable(role = Role.Button) { player.seek(one.at); player.play() }.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                QText(clock(one.at), QText.micro, c.orangeInk, Modifier.width(40.dp)); QText(one.text.ifBlank { "…" }, QText.small, c.ink, Modifier.weight(1f))
-                            }
+    SidePanel(close, wide) {
+        Head(lesson.title, close, "Закрыть текст")
+        Segmented(listOfNotNull(0 to "Текст", 1 to "Главное", if (lesson.marks.isEmpty()) null else 2 to "Важное"), tab, { tab = it }, Modifier.fillMaxWidth())
+        val done = lesson.said.size * 40_000L >= lesson.length
+        if (mine != null) { QText(if (mine.part >= 1f) "Составляю пересказ…" else "Расшифровываю: ${(mine.part * 100).toInt()}%", QText.small, c.mute); Thinking() }
+        else if (!done || (lesson.summary == null && lesson.text.length > 80)) {
+            problem?.let { QText(it, QText.small, c.redInk) }
+            QButton(if (lesson.said.isEmpty()) "Расшифровать" else "Продолжить расшифровку", { Transcript.start(activity.application as QubiteApp, doc.id, lesson) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+        }
+        when (tab) {
+            0 -> {
+                val now = lesson.said.indexOfLast { it.at <= player.position }; val list = rememberLazyListState()
+                LaunchedEffect(now) { if (now > 0 && player.playing) list.animateScrollToItem((now - 1).coerceAtLeast(0)) }
+                LazyColumn(Modifier.weight(1f, fill = wide), list) {
+                    itemsIndexed(lesson.said) { i, one ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (i == now) c.panel2 else Color.Transparent).clickable(role = Role.Button) { player.seek(one.at); player.play() }.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QText(clock(one.at), QText.micro, c.orangeInk, Modifier.width(40.dp)); QText(one.text.ifBlank { "…" }, QText.small, c.ink, Modifier.weight(1f))
                         }
                     }
                 }
-                1 -> lesson.summary?.let { s ->
-                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (line in s.main) QText("• $line", QText.small, c.ink)
-                        if (s.terms.isNotEmpty()) QText("Термины", QText.ui, c.ink)
-                        for ((word, about) in s.terms) QText("$word — $about", QText.small, c.ink)
-                        if (s.homework.isNotBlank()) { QText("Домашнее задание", QText.ui, c.ink); QText(s.homework, QText.small, c.ink) }
-                        if (s.questions.isNotEmpty()) QText("Могут спросить", QText.ui, c.ink)
-                        for (one in s.questions) QText("• $one", QText.small, c.ink)
-                    }
-                    QButton("Вставить пересказ на лист", { player.pause(); close(); view.insertNote(note(lesson)) }, Modifier.fillMaxWidth())
-                } ?: QText("Пересказ появится после расшифровки.", QText.small, c.mute)
-                else -> for (mark in lesson.marks) SheetRow(DotIcons.Star, clock(mark.at), lesson.said.lastOrNull { it.at <= mark.at }?.text?.take(90), {
-                    doc.page(mark.page)?.let { view.showPage(doc.pages.indexOf(it)) }; player.seek(mark.at - 4_000); player.play()
-                })
             }
+            1 -> lesson.summary?.let { s ->
+                Column(Modifier.weight(1f, fill = wide).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (line in s.main) QText("• $line", QText.small, c.ink)
+                    if (s.terms.isNotEmpty()) QText("Термины", QText.ui, c.ink)
+                    for ((word, about) in s.terms) QText("$word — $about", QText.small, c.ink)
+                    if (s.homework.isNotBlank()) { QText("Домашнее задание", QText.ui, c.ink); QText(s.homework, QText.small, c.ink) }
+                    if (s.questions.isNotEmpty()) QText("Могут спросить", QText.ui, c.ink)
+                    for (one in s.questions) QText("• $one", QText.small, c.ink)
+                }
+                QButton("Вставить пересказ на лист", { player.pause(); close(); view.insertNote(note(lesson)) }, Modifier.fillMaxWidth())
+            } ?: QText("Пересказ появится после расшифровки.", QText.small, c.mute)
+            else -> for (mark in lesson.marks) SheetRow(DotIcons.Star, clock(mark.at), lesson.said.lastOrNull { it.at <= mark.at }?.text?.take(90), {
+                doc.page(mark.page)?.let { view.showPage(doc.pages.indexOf(it)) }; player.seek(mark.at - 4_000); player.play()
+            })
         }
     }
 }

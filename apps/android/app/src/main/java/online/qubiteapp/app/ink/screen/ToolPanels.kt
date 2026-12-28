@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,7 +83,7 @@ fun ShapesPanel(settings: InkSettings, close: () -> Unit) = Pane("Фигуры",
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
-    QText("Тяните от угла до угла. Пока у фигуры видны точки, её можно поправить; коснитесь в стороне — она встанет на лист. Линии встают сразу.", QText.small, c.mute, Modifier.padding(top = 10.dp, bottom = 6.dp))
+    QText("Тяните от угла до угла. Пока у фигуры видны точки, её можно поправить; коснитесь в стороне — она встанет на лист. Линии встают сразу.", QText.small, c.mute, Modifier.padding(top = 12.dp, bottom = 8.dp))
     QSwitch("Прилипать к фигурам", "К углам, серединам и краям соседних", settings.snaps) { settings.snaps = it }
     QSwitch("Прилипать к клетке", null, settings.snapsToGrid) { settings.snapsToGrid = it }
 }
@@ -114,7 +113,7 @@ private fun Sample(kind: ShapeKind, color: Color) = Canvas(Modifier.size(44.dp, 
 @Composable
 fun KitPanel(settings: InkSettings, view: InkView, loupe: () -> Unit, pen: () -> Unit, close: () -> Unit) = Pane("Инструменты", close) {
     val c = LocalColors.current
-    QText("Чертить по краю", QText.small, c.mute, Modifier.padding(bottom = 6.dp))
+    QText("Чертить по краю", QText.small, c.mute, Modifier.padding(bottom = 8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (kind in RuleKind.entries) Tile(when (kind) { RuleKind.Ruler -> "Линейка"; RuleKind.Even -> "45°"; RuleKind.Sharp -> "30° и 60°"; RuleKind.Protractor -> "Трансп." }, view.rule?.kind == kind, Modifier.weight(1f), {
             val again = view.rule?.kind == kind
@@ -122,7 +121,7 @@ fun KitPanel(settings: InkSettings, view: InkView, loupe: () -> Unit, pen: () ->
         }) { RuleSketch(kind, if (view.rule?.kind == kind) c.orange else c.ink) }
     }
     QText("Двигайте одним пальцем, поворачивайте двумя, коснитесь — выровняется. Перо у края идёт ровно; из центра транспортира — под целым углом.", QText.small, c.mute, Modifier.padding(top = 8.dp, bottom = 12.dp))
-    QText("Симметрия", QText.small, c.mute, Modifier.padding(bottom = 6.dp))
+    QText("Симметрия", QText.small, c.mute, Modifier.padding(bottom = 8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in Symmetry.entries.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (kind in row) Tile(kind.title, settings.symmetry == kind, Modifier.weight(1f), { view.mirror(kind) }) {}

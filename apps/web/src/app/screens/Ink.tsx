@@ -23,9 +23,17 @@ import {
   useInkAction,
   useInkList,
   useInkNotebook,
+  useInkSubjects,
   type InkHit,
   type InkItem,
 } from '../ink';
+import { download, fileName } from '../download';
+import { pdfOf } from '../ink-pdf';
+import { useInkComments, useInkTalk } from '../ink-share';
+import { InkAccess } from './InkAccess';
+import { InkHistory } from './InkHistory';
+import { InkBondLine, InkPlaceSheet } from './InkPlace';
+import { TalkPanel, TalkSheet } from './InkTalk';
 import '../ink.css';
 
 /** Раздел «Рисование» (INK-005): `/ink` — тетради и черновики, `/ink/{id}` — листы одной тетради. */
@@ -263,9 +271,11 @@ function CardMenu({
 
 /** Пункты меню рисунка и их окна: одни и те же у карточки и у открытой тетради. */
 function useInkEdit(
-  item: Pick<InkItem, 'id' | 'title' | 'folder' | 'trashed_at'>,
+  item: Pick<InkItem, 'id' | 'title' | 'folder' | 'trashed_at' | 'access'>,
   folders: string[],
   onChange: () => void,
+  /** Рисунка здесь больше нет: удалён насовсем или убран у себя. */
+  onGone = onChange,
 ) {
   const [title, setTitle] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
@@ -277,47 +287,51 @@ function useInkEdit(
     action.mutate(what, {
       onSuccess: () => {
         said?.();
-        onChange();
+        if (what.do === 'leave' || what.do === 'purge') onGone();
+        else onChange();
       },
       onError: () => toast.show('Не получилось. Попробуйте ещё раз.', { tone: 'bad' }),
     });
   const restore = () => run({ id, do: 'restore' });
-  const items: MenuItem[] = item.trashed_at
-    ? [
-        { label: 'Вернуть', icon: 'undo', onPick: restore },
-        { label: 'Удалить насовсем', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
-      ]
-    : [
-        { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(item.title) },
-        ...(inkBin()
-          ? [
-              {
-                label: item.folder ? 'В другую папку' : 'В папку',
-                icon: 'folder' as const,
-                onPick: () => setFolder(item.folder),
-              },
-              {
-                label: 'В корзину',
-                icon: 'trash' as const,
-                tone: 'bad' as const,
-                onPick: () =>
-                  run({ id, do: 'trash' }, () =>
-                    toast.show(`«${item.title}» в корзине`, {
-                      undo: restore,
-                      undoLabel: 'Вернуть',
-                    }),
-                  ),
-              },
-            ]
-          : [
-              {
-                label: 'Удалить',
-                icon: 'trash' as const,
-                tone: 'bad' as const,
-                onPick: () => setSure(true),
-              },
-            ]),
-      ];
+  const items: MenuItem[] =
+    item.access !== 'owner'
+      ? [{ label: 'Убрать у себя', icon: 'close', onPick: () => run({ id, do: 'leave' }) }]
+      : item.trashed_at
+        ? [
+            { label: 'Вернуть', icon: 'undo', onPick: restore },
+            { label: 'Удалить насовсем', icon: 'trash', tone: 'bad', onPick: () => setSure(true) },
+          ]
+        : [
+            { label: 'Переименовать', icon: 'edit', onPick: () => setTitle(item.title) },
+            ...(inkBin()
+              ? [
+                  {
+                    label: item.folder ? 'В другую папку' : 'В папку',
+                    icon: 'folder' as const,
+                    onPick: () => setFolder(item.folder),
+                  },
+                  {
+                    label: 'В корзину',
+                    icon: 'trash' as const,
+                    tone: 'bad' as const,
+                    onPick: () =>
+                      run({ id, do: 'trash' }, () =>
+                        toast.show(`«${item.title}» в корзине`, {
+                          undo: restore,
+                          undoLabel: 'Вернуть',
+                        }),
+                      ),
+                  },
+                ]
+              : [
+                  {
+                    label: 'Удалить',
+                    icon: 'trash' as const,
+                    tone: 'bad' as const,
+                    onPick: () => setSure(true),
+                  },
+                ]),
+          ];
   const sheets = (
     <>
       <TitleSheet
@@ -406,6 +420,7 @@ function Card({ item, onOpen }: { item: InkItem; onOpen: () => void }) {
           ? 'черновик'
           : `${item.pages} ${plural(item.pages, 'лист', 'листа', 'листов')}`}
         {item.folder && ` · ${item.folder}`}
+        {item.access !== 'owner' && ' · вам открыли'}
       </span>
     </Button>
   );
@@ -466,25 +481,84 @@ function DeleteSheet({
   );
 }
 
+/** Что открыто поверх тетради. */
+type Pane = 'access' | 'history' | 'place' | null;
+
 function Notebook({ id }: { id: string }) {
   const navigate = useNavigate();
+  const toast = useToast();
   const notebook = useInkNotebook(id);
   const others = useInkList('');
+  const [picked, setPane] = useState<Pane>(null);
+  // Приложение открывает окно сразу: `/ink/{id}?pane=access`.
+  const asked = useRouterState({
+    select: (state) => (state.location.search as { pane?: string }).pane,
+  });
+  const pane = picked ?? (asked === 'access' || asked === 'place' ? asked : null);
+  const closePane = () => {
+    setPane(null);
+    if (asked) void navigate({ to: '/ink/$id', params: { id }, search: {}, replace: true });
+  };
+  const [talking, setTalking] = useState(false);
+  const [saving, setSaving] = useState('');
+  const subjects = useInkSubjects(pane === 'place');
   const back = () => void navigate({ to: '/ink' });
   const data = notebook.data;
+  const mine = data?.access === 'owner';
   const edit = useInkEdit(
     {
       id,
       title: data?.title ?? '',
       folder: data?.folder ?? '',
       trashed_at: data?.trashed_at ?? null,
+      access: data?.access ?? 'owner',
     },
     inkFolders(others.data?.items ?? []),
     () => {},
+    back,
   );
   const pages = data?.pages.filter((page) => page.has_preview) ?? [];
+  const endless = data?.kind === 'canvas';
   const app = androidApp();
   const spot = useSpot(pages.length > 0);
+
+  const comments = useInkComments(id);
+  const items = comments.list.data?.items ?? [];
+  const waiting = items.filter((one) => !one.parent_id && !one.resolved_at).length;
+  const state = useInkTalk({
+    items,
+    owner: mine,
+    // У черновика без краёв картинка обрезана по рисунку: место на ней не совпадёт с листом.
+    ...(data && data.access !== 'view' && !endless
+      ? { add: (note) => comments.add.mutateAsync(note) }
+      : {}),
+    ...(data && data.access !== 'view'
+      ? {
+          resolve: (comment, resolved) => comments.resolve.mutate({ comment, resolved }),
+          remove: (comment) => comments.remove.mutate(comment.id),
+        }
+      : {}),
+  });
+
+  const save = async () => {
+    try {
+      const file = await pdfOf(
+        pages.map((page) => ({
+          url: pagePicture(id, page.id, page.revision),
+          width: page.width,
+          height: page.height,
+        })),
+        data?.title ?? '',
+        endless,
+        (done) => setSaving(`Собираю PDF: ${done} из ${pages.length}`),
+      );
+      download(file, fileName(data?.title ?? '', 'pdf', 'Рисунок'));
+    } catch {
+      toast.show('PDF не собрался. Проверьте связь и попробуйте ещё раз.', { tone: 'bad' });
+    }
+    setSaving('');
+  };
+  const bond = { subject: data?.subject ?? '', target_id: data?.target_id ?? null };
 
   return (
     <article aria-label="Рисунок">
@@ -496,53 +570,110 @@ function Notebook({ id }: { id: string }) {
             Рисовать
           </Button>
         )}
-        <Menu label="Ещё" align="end" disabled={!data} items={edit.items} />
+        <Button
+          variant={talking ? 'outline' : 'quiet'}
+          aria-pressed={talking}
+          disabled={!data}
+          onClick={() => setTalking(!talking)}
+        >
+          {waiting > 0 ? `Комментарии: ${waiting}` : 'Комментарии'}
+        </Button>
+        <Menu
+          label="Ещё"
+          align="end"
+          disabled={!data}
+          items={[
+            {
+              label: 'Скачать PDF',
+              icon: 'download',
+              disabled: !!saving || pages.length === 0,
+              onPick: () => void save(),
+            },
+            ...(mine
+              ? [
+                  {
+                    label: 'Открыть другому',
+                    icon: 'team' as const,
+                    onPick: () => setPane('access'),
+                  },
+                  {
+                    label: 'К чему относится',
+                    icon: 'link' as const,
+                    onPick: () => setPane('place'),
+                  },
+                ]
+              : []),
+            { label: 'История листа', icon: 'history', onPick: () => setPane('history') },
+            ...edit.items,
+          ]}
+        />
       </header>
+      {data && <InkBondLine bond={bond} onEdit={() => setPane('place')} />}
+      {saving && <p className="ink-state">{saving}</p>}
       {notebook.isError && <Note tone="bad">Рисунок не найден или нет связи с Qubite.</Note>}
       {data?.trashed_at && <Note>Рисунок в корзине. Вернуть его можно в меню «Ещё».</Note>}
+      {data && !mine && <Note>Это тетрадь другого человека: он открыл её вам по ссылке.</Note>}
       {data && pages.length === 0 && (
         <Note>Листы ещё не приехали с планшета. Они появятся здесь сами.</Note>
       )}
-      <div className="ink-pages">
-        {pages.map((page, index) => (
-          <a
-            key={page.id}
-            id={`ink-${page.id}`}
-            className="ink-page"
-            href={pagePicture(id, page.id, page.revision)}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`Лист ${index + 1}: открыть картинкой`}
-            onClick={(event) => {
-              if (!app) return;
-              event.preventDefault();
-              app.openInk(id);
-            }}
-          >
-            <img
-              src={pagePicture(id, page.id, page.revision)}
-              alt={`Лист ${index + 1}`}
-              loading={index < 2 ? 'eager' : 'lazy'}
-              {...(data?.kind === 'pages'
-                ? { style: { aspectRatio: `${page.width} / ${page.height}` } }
-                : {})}
-            />
-            {spot?.page === page.id && data?.kind === 'pages' && (
-              <span
-                className="ink-spot"
-                style={{
-                  left: `${(spot.at[0] / page.width) * 100}%`,
-                  top: `${(spot.at[1] / page.height) * 100}%`,
-                  width: `${(spot.at[2] / page.width) * 100}%`,
-                  height: `${(spot.at[3] / page.height) * 100}%`,
+      <div className={talking ? 'ink-with-talk ink-talk-first' : undefined}>
+        <div className="ink-pages">
+          {pages.map((page, index) => (
+            <TalkSheet key={page.id} state={state} page={page} hidden={!talking || endless}>
+              <a
+                id={`ink-${page.id}`}
+                className="ink-page"
+                href={pagePicture(id, page.id, page.revision)}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Лист ${index + 1}: открыть картинкой`}
+                onClick={(event) => {
+                  if (!app) return;
+                  event.preventDefault();
+                  app.openInk(id);
                 }}
-              />
+              >
+                <img
+                  src={pagePicture(id, page.id, page.revision)}
+                  alt={`Лист ${index + 1}`}
+                  loading={index < 2 ? 'eager' : 'lazy'}
+                  {...(endless ? {} : { style: { aspectRatio: `${page.width} / ${page.height}` } })}
+                />
+                {spot?.page === page.id && !endless && (
+                  <span
+                    className="ink-spot"
+                    style={{
+                      left: `${(spot.at[0] / page.width) * 100}%`,
+                      top: `${(spot.at[1] / page.height) * 100}%`,
+                      width: `${(spot.at[2] / page.width) * 100}%`,
+                      height: `${(spot.at[3] / page.height) * 100}%`,
+                    }}
+                  />
+                )}
+              </a>
+            </TalkSheet>
+          ))}
+        </div>
+        {talking && (
+          <div className="ink-side">
+            {endless && (
+              <Note>В черновике без краёв место для комментария выбирают на планшете.</Note>
             )}
-          </a>
-        ))}
+            <TalkPanel state={state} pages={pages} />
+          </div>
+        )}
       </div>
 
       {edit.sheets}
+      <InkAccess id={id} open={pane === 'access'} onClose={closePane} />
+      <InkHistory id={id} pages={pages} open={pane === 'history'} onClose={closePane} />
+      <InkPlaceSheet
+        id={id}
+        bond={bond}
+        subjects={subjects}
+        open={pane === 'place'}
+        onClose={closePane}
+      />
     </article>
   );
 }

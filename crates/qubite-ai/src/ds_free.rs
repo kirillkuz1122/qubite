@@ -82,7 +82,7 @@ impl DsFree {
             "model": call.external_id,
             "messages": messages(call),
             "max_tokens": MAX_TOKENS,
-            "reasoning_effort": "max",
+            "reasoning_effort": if call.quick { "none" } else { "max" },
             "stream": delta.is_some(),
         });
         if delta.is_some() {
@@ -131,7 +131,8 @@ impl DsFree {
         if let Some(language) = call.language.as_deref() {
             fields.push(("language", language));
         }
-        let (boundary, body) = crate::elevenlabs::multipart(&fields, &call.audio, &call.mime);
+        let audio = crate::mp4::streamable(&call.audio);
+        let (boundary, body) = crate::elevenlabs::multipart(&fields, &audio, &call.mime);
         let response = self
             .post("audio/transcriptions")
             .header(

@@ -1,9 +1,7 @@
 package online.qubiteapp.app.ink.screen
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,12 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -52,9 +47,10 @@ import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.crop
 import online.qubiteapp.app.ink.view.retable
+import online.qubiteapp.app.ui.BigSheet
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
-import online.qubiteapp.app.ui.FloatingPanel
+import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
@@ -62,18 +58,11 @@ import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QSwitch
 import online.qubiteapp.app.ui.QText
 
-/** Окно почти во весь экран: заголовок, содержимое, кнопки. */
+/** Окно почти во весь экран: заголовок, кнопки, содержимое. */
 @Composable
-fun Wide(title: String, close: () -> Unit, actions: @Composable () -> Unit, content: @Composable () -> Unit) {
-    val c = LocalColors.current
-    Box(Modifier.fillMaxSize().background(c.veil).pointerInput(Unit) { detectTapGestures { close() } }.safeDrawingPadding().imePadding().padding(12.dp), contentAlignment = Alignment.Center) {
-        FloatingPanel(Modifier.widthIn(max = 1_000.dp).fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { QText(title, QText.window, c.ink, Modifier.weight(1f)); actions(); IconButton(DotIcons.Close, "Закрыть", close) }
-                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-            }
-        }
-    }
+fun Wide(title: String, close: () -> Unit, actions: @Composable () -> Unit, content: @Composable () -> Unit) = BigSheet(close, wide = true) {
+    Head(title, close) { actions() }
+    Box(Modifier.padding(top = 8.dp).weight(1f).fillMaxWidth()) { content() }
 }
 
 /** Обрезать картинку: тянут углы, стороны или всю рамку. Файл не меняется, поэтому обрезанное можно вернуть. */
@@ -128,10 +117,10 @@ fun TablePanel(view: InkView, item: Table, close: () -> Unit) {
     var widths by remember(item) { mutableStateOf(item.widths) }
     var head by remember(item) { mutableStateOf(item.head) }
     Wide("Таблица", close, { QButton("Готово", { view.retable(item, rows.toList(), widths, head); close() }, kind = ButtonKind.Fill) }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             QSwitch("Первая строка — заголовок", null, head) { head = it }
-            Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (column in widths.indices) Row(Modifier.width(CELL.dp), horizontalArrangement = Arrangement.Center) {
                         IconButton(DotIcons.Minus, "Уже: столбец ${column + 1}", { widths = widths.mapIndexed { i, w -> if (i == column) (w * .85f).coerceAtLeast(widths.sum() * .04f) else w } })
                         IconButton(DotIcons.Plus, "Шире: столбец ${column + 1}", { widths = widths.mapIndexed { i, w -> if (i == column) w * 1.18f else w } })
@@ -139,7 +128,7 @@ fun TablePanel(view: InkView, item: Table, close: () -> Unit) {
                     }
                 }
                 rows.forEachIndexed { r, row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         row.forEachIndexed { column, cell -> QField(cell, { text -> rows[r] = rows[r].mapIndexed { i, old -> if (i == column) text else old } }, if (head && r == 0) "Заголовок" else "", Modifier.width(CELL.dp), singleLine = false) }
                         IconButton(DotIcons.Trash, "Убрать строку ${r + 1}", { rows.removeAt(r) }, enabled = rows.size > 1)
                     }

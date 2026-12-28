@@ -37,6 +37,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { commandView, loadHistory, remember, saveHistory, type CommandEntry } from './command';
 import { Bell } from './Bell';
 import { EdgeBack } from './EdgeBack';
+import { SideDrawer } from './SideDrawer';
+import { useSideAway } from './side-away';
 import { installHandwriting } from './hand';
 import { canGoBackInApp } from './app-history';
 import { CommandChat } from './CommandChat';
@@ -229,6 +231,7 @@ function subtitle(
 
 export function AppShell() {
   const wide = useMedia(WIDE);
+  const [away, setAway] = useSideAway();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const entryKey = useRouterState({ select: (s) => s.location.state.__TSR_key });
   const navigate = useNavigate();
@@ -674,7 +677,7 @@ export function AppShell() {
       {/* своя прокрутка: точки заголовков у края, на телефоне — выше капли */}
       <EdgeScroll bottom={wide ? 24 : 100} />
       {wide && (
-        <aside className="side" aria-label="Боковая панель">
+        <SideDrawer away={away} onAway={setAway}>
           <div className="side-logo">
             <DotText text="qubite" pitch={3.2} assemble={false} label="Qubite" repel={0} />
             <span className="q-dot" />
@@ -688,9 +691,9 @@ export function AppShell() {
           )}
           <div className="side-foot">
             <SideMe />
-            <Bell wide />
+            {!away && <Bell wide />}
           </div>
-        </aside>
+        </SideDrawer>
       )}
 
       {!wide && <EdgeBack main={main} screen={screen} titleFor={sectionTitle} onBack={swipeBack} />}
@@ -702,7 +705,7 @@ export function AppShell() {
               <span className="head-dots" aria-hidden="true">
                 <DotText text={sec.title} pitch={pitch} label={sec.name} />
               </span>
-              {!wide && <Bell wide={false} />}
+              {(!wide || away) && <Bell wide={false} />}
             </div>
             <div className="head-crew">
               <Crew

@@ -2,6 +2,7 @@ package online.qubiteapp.app.ink.sync
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.work.BackoffPolicy
@@ -22,20 +23,27 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.model.Access
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Gone
 import online.qubiteapp.app.ink.model.InkCodec
+import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Notebook
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.Scheme
+import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.view.PagePainter
@@ -54,21 +62,32 @@ object InkSync {
     private const val WORK = "ink-sync"
     /** Сразу после паузы в письме, но не после каждой буквы. */
     private const val CALM_MS = 4_000L
+    /** Пишут без пауз — отправляем и так: сосед ждёт, да и планшет может разрядиться. */
+    private const val MOST_MS = 20_000L
     private const val PICTURE = 1_600
     private const val COVER = 420
 
     private val lock = Mutex()
     private val current = MutableStateFlow(State.Idle)
     val state: StateFlow<State> = current
+    private val taken = MutableSharedFlow<String>(extraBufferCapacity = 64)
+    /** Сервер принял правки этой тетради. */
+    val pushed: SharedFlow<String> = taken
     private var soon: Job? = null
+    /** Когда попросили отправить в первый раз из тех, что ещё не отправлены; 0 — никто не просил. */
+    private var asked = 0L
 
     /** Что-то изменилось: отправить, когда рука отдохнёт. Не вышло сейчас — доделает [Worker], когда будет сеть. */
-    fun poke(context: Context, scope: CoroutineScope, wait: Long = CALM_MS) {
-        val app = context.applicationContext
+    @Synchronized fun poke(context: Context, scope: CoroutineScope, wait: Long = CALM_MS) {
+        val app = context.applicationContext; val now = SystemClock.elapsedRealtime()
         soon?.cancel()
+        if (asked == 0L) asked = now
+        val left = (asked + MOST_MS - now).coerceIn(0, wait)
         soon = scope.launch(Dispatchers.Default) {
-            delay(wait)
-            if (!run(app)) later(app)
+            delay(left)
+            synchronized(InkSync) { asked = 0 }
+            // Отдельно от ожидания: новая просьба не обрывает начатый обмен.
+            scope.launch(Dispatchers.Default) { if (!run(app)) later(app) }
         }
     }
 
@@ -100,7 +119,9 @@ object InkSync {
             current.value = State.Busy
             try {
                 var clean = true
-                for (book in store.notebooks.value.values.filter { it.waiting }) clean = try { push(store, api, book.id) } catch (error: ApiException) {
+                for (book in store.notebooks.value.values.filter { it.waiting }) clean = try { push(store, api, book.id).also { taken.tryEmit(book.id) } } catch (error: ApiException) {
+                    // Хозяин оставил в своей тетради только просмотр, а здесь уже рисовали: ниже узнаем и перестанем отправлять.
+                    if (error.status == 403 && !book.mine) continue
                     // Одна тетрадь не должна держать остальные. 404 — её удалили на другом устройстве: правки остаются здесь.
                     if (error.status == 401 || error.status == 403 || error.status == 429 || error.status >= 500) throw error
                     Log.w(TAG, "тетрадь ${book.id}: ${error.status} ${error.code}")
@@ -126,7 +147,8 @@ object InkSync {
         val path = "/api/v1/ink/$id"
         var book = store[id] ?: return true
         if (book.deleted) {
-            if (book.created) api.delete(path)
+            // Чужую тетрадь убирают только у себя.
+            if (book.created) api.delete(if (book.mine) path else "$path/members/${api.account}")
             store.forget(id)
             return true
         }
@@ -159,7 +181,7 @@ object InkSync {
             store.update(id, touch = false) { it.copy(gone = it.gone - page) }
         }
         val waiting = store[id]?.pages.orEmpty().filter { it.waiting }
-        if (waiting.isEmpty()) return true
+        if (waiting.isEmpty() || book.access < Access.Edit) return true
         var clean = true
         val painter = PagePainter { store.file(id, it) }
         val pdf = if (book.pdf && store.pdf(id).exists()) try { PdfPages(store.pdf(id)) } catch (error: IOException) { null } else null
@@ -173,8 +195,8 @@ object InkSync {
         val path = "/api/v1/ink/$id/pages/$pageId"
         repeat(3) {
             val book = store[id] ?: return true
-            val info = book.pages.firstOrNull { it.id == pageId } ?: return true
-            val content = store.content(id, pageId) ?: return false
+            val ready = store.ready(id, pageId) ?: return true
+            val info = ready.info; val content = ready.content ?: return false
             val background = info.pdfPage?.let { pdf?.picture(it, PICTURE) }
             val picture = painter.picture(info, content, background, book.canvas, PICTURE)
             if (info.id == book.pages.first().id) store.saveCover(id, shrink(picture))
@@ -183,16 +205,24 @@ object InkSync {
                 .put("pdf_page", info.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content))).put("preview", base64(webp(picture)))
             try {
                 val revision = api.send("PUT", path, body, slow = true).getLong("revision")
-                store.sent(id, pageId, info.edits, revision, content)
+                store.sent(id, ready, revision)
+                Log.i(TAG, "лист $pageId отправлен: версия $revision, предметов ${content.items.size}")
                 return true
             } catch (error: ApiException) {
                 if (error.status != 409) throw error
                 // Лист правили и на другом устройстве: забрать, слить, отправить снова.
-                val server = api.get(path)
-                store.receive(id, pageOf(server), InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT)))
+                take(store, api, id, pageId)
             }
         }
         return false
+    }
+
+    /** Забрать лист с сервера и слить со здешним. */
+    private fun take(store: InkStore, api: Api, id: String, page: String) {
+        val server = api.get("/api/v1/ink/$id/pages/$page"); val info = pageOf(server)
+        val content = InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT))
+        store.receive(id, info, content)
+        Log.i(TAG, "лист $page с сервера: версия ${info.revision}, предметов ${content.items.size}")
     }
 
     private fun pull(store: InkStore, api: Api) {
@@ -204,12 +234,14 @@ object InkSync {
             val trashed = if (item.isNull("trashed_at")) 0L else millis(item.getString("trashed_at"))
             // Чужая корзина этому планшету не нужна: вернут — приедет.
             if (mine?.deleted == true || (mine == null && trashed > 0)) continue
+            val access = Access.of(item.optString("access"))
             // Название, папка и корзина — кто изменил последним; здесь изменённое ещё уйдёт на сервер.
-            if (mine != null && !mine.placeWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title"), folder = item.optString("folder"), trashed = trashed) }
+            if (mine != null && !mine.placeWaiting) store.update(id, touch = false) { it.copy(title = item.getString("title"), folder = item.optString("folder"), trashed = trashed, access = access) }
             val updated = millis(item.getString("updated_at"))
-            if (trashed > 0) continue
-            val full = if (mine == null || item.getInt("pages") != mine.pages.size || updated > mine.updated + 1_000 || mine.pages.any { it.revision == 0L }) api.get("/api/v1/ink/$id") else continue
-            if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true, folder = item.optString("folder")))
+            // По номеру версии, а не по времени: часы планшета и сервера расходятся.
+            if (trashed > 0 || mine?.seen == item.getLong("revision")) continue
+            val full = api.get("/api/v1/ink/$id")
+            if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true, folder = item.optString("folder"), access = access))
             if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
             full.optJSONArray("files")?.let { names -> for (i in 0 until names.length()) {
                 val file = store.file(id, names.getString(i)) ?: continue
@@ -221,15 +253,14 @@ object InkSync {
                 val here = store[id]?.pages?.firstOrNull { it.id == pageId }
                 if (here != null && here.revision >= page.getLong("revision")) continue
                 if (pageId in store[id]?.gone.orEmpty()) continue
-                val server = api.get("/api/v1/ink/$id/pages/$pageId")
-                store.receive(id, pageOf(server), InkCodec.decode(Base64.decode(server.getString("data"), Base64.DEFAULT)))
+                take(store, api, id, pageId)
             }
             // Удалённое на другом устройстве и не тронутое здесь — в корзину и здесь.
             val there = pages.mapTo(HashSet()) { it.getString("id") }
             store.update(id, touch = false) { book ->
                 val (left, gone) = book.pages.partition { it.id in there || it.revision == 0L || it.waiting }
                 val back = book.trash.filter { it.page.id !in there }
-                if (left.isEmpty()) book else book.copy(pages = left, updated = maxOf(book.updated, updated), trash = back + gone.map { Gone(it, System.currentTimeMillis()) })
+                if (left.isEmpty()) book else book.copy(pages = left, updated = maxOf(book.updated, updated), trash = back + gone.map { Gone(it, System.currentTimeMillis()) }, seen = full.getLong("revision"))
             }
             cover(store, id)
         }
@@ -251,16 +282,18 @@ object InkSync {
 
     /** Прочитать почерк на изменившихся листах и отдать текст поиску вместе с местами строк. Не вышло — не беда, попробуем позже. */
     private suspend fun read(context: Context, store: InkStore, api: Api) {
-        val todo = store.notebooks.value.values.filter { it.created && it.shown }
+        val todo = store.notebooks.value.values.filter { it.created && it.shown && it.access >= Access.Edit }
             .flatMap { book -> book.pages.filter { !it.waiting && it.read != it.edits }.map { book.id to it } }
         if (todo.isEmpty()) return
         try {
             Handwriting.open().use { reader ->
-                for ((id, page) in todo) {
-                    val content = store.content(id, page.id) ?: continue
+                for ((id, one) in todo) {
+                    val ready = store.ready(id, one.id) ?: continue
+                    val page = ready.info; val content = ready.content ?: continue
+                    if (page.waiting) continue
                     // Прописи читать незачем: там известно, что написано.
                     val lines = if (content.style.template.startsWith(Copybook.PREFIX)) emptyList() else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
-                    val typed = content.items.filterIsInstance<TextBox>().map { Reading.Line(it.text.take(2_000), "", it.bounds) }
+                    val typed = content.items.mapNotNull { item -> printed(item).takeIf { it.isNotBlank() }?.let { Reading.Line(it.take(2_000), "", item.bounds) } }
                     val all = lines + typed
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
                         .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
@@ -269,13 +302,22 @@ object InkSync {
                         .put("lines", JSONArray(all.filter { it.text.isNotBlank() }.take(2_000).map { JSONObject().put("t", it.text).put("b", JSONArray(listOf(it.box.left, it.box.top, it.box.width, it.box.height).map { v -> v.toDouble() })) }))
                     val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
                         catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
-                    store.sent(id, page.id, page.edits, revision, content)
+                    store.sent(id, ready, revision)
                     store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
                 }
             }
         } catch (error: CancellationException) { throw error }
         catch (error: IOException) { throw error }
         catch (error: Exception) { Log.w(TAG, "почерк не прочитан", error) }
+    }
+
+    /** Текст, который читать не надо: он напечатан. */
+    private fun printed(item: InkItem) = when (item) {
+        is TextBox -> item.text
+        is Card -> "${item.title} ${item.note}"
+        is Table -> item.cells.joinToString(" ") { it.joinToString(" ") }
+        is Scheme -> item.nodes.joinToString(" ") { it.text }
+        else -> ""
     }
 
     private fun pageOf(o: JSONObject) = PageInfo(o.getString("id"), o.getDouble("position"), o.getDouble("width").toFloat(), o.getDouble("height").toFloat(),

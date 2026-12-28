@@ -12,8 +12,17 @@
 import type { Me } from '@qubite/api-client';
 import { QueryClient, type Query } from '@tanstack/react-query';
 
-/** Один кэш запросов на приложение. */
-export const queryClient = new QueryClient();
+/**
+ * Один кэш запросов на приложение. Без сети запрос всё равно пробуем: он сразу отвечает «нет
+ * связи», а разделы открываются со своими данными. Иначе он молча ждал бы сеть, и экран стоял
+ * бы пустым (APP-004). Сеть вернулась — запросы на экране повторяются сами.
+ */
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { networkMode: 'offlineFirst' },
+    mutations: { networkMode: 'offlineFirst' },
+  },
+});
 
 /** Ключ запроса «кто вошёл». */
 export const ME = ['me'] as const;

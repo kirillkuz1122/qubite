@@ -99,7 +99,7 @@ fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settin
         val w = (info.width / MM).roundToInt(); val h = (info.height / MM).roundToInt(); val lying = w > h
         fun size(width: Int, height: Int) = doc.reshape(page) { it.copy(width = width * MM, height = height * MM) }
         fun fits(one: Pair<Int, Int>) = abs(minOf(w, h) - minOf(one.first, one.second)) < 2 && abs(maxOf(w, h) - maxOf(one.first, one.second)) < 2
-        QText("Размер", QText.small, c.ink, Modifier.padding(top = 4.dp, bottom = 6.dp))
+        QText("Размер", QText.small, c.ink, Modifier.padding(top = 4.dp, bottom = 8.dp))
         Segmented(SIZES.map { it.first to it.first }, SIZES.firstOrNull { fits(it.second) }?.first ?: "", { name -> SIZES.first { it.first == name }.second.let { (a, b) -> if (lying) size(b, a) else size(a, b) } }, Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         Segmented(listOf(false to "Стоя", true to "Лёжа"), lying, { if (it != lying) size(h, w) }, Modifier.fillMaxWidth())
@@ -112,13 +112,13 @@ fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settin
     }
 
     if (!pdf && Copybook.sheet(style.template) < 0) {
-        QText("Своя основа", QText.small, c.ink, Modifier.padding(top = 12.dp, bottom = 6.dp))
+        QText("Своя основа", QText.small, c.ink, Modifier.padding(top = 12.dp, bottom = 8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Base("Нет", style.template.isEmpty(), { restyle(style.copy(template = "")) }) {}
             for (file in activity.templates) Base("Основа из файла", style.template == file.name, { activity.useTemplate(page, file) }) { Thumb(file) }
             Base("Добавить из файла", false, { activity.pickTemplate(page) }) { DotIcon(DotIcons.Plus, Color(0xFF5D5650)) }
         }
-        QText("Картинка или PDF: ноты, миллиметровка, бланк. Лягут под рисунок.", QText.small, c.mute, Modifier.padding(top = 6.dp))
+        QText("Картинка или PDF: ноты, миллиметровка, бланк. Лягут под рисунок.", QText.small, c.mute, Modifier.padding(top = 8.dp))
     }
 
     if (doc.pages.size > 1 && !pdf) QButton("Так же на всех листах", {

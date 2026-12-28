@@ -56,7 +56,8 @@ function isBehind(box: HTMLElement, el: Element | null): boolean {
 /**
  * Модальное окно «Частиц» (DS-008, D-431): на ПК вырастает в центре экрана, на телефоне —
  * нижний лист. Фон затемняется, Escape и нажатие мимо закрывают, фокус возвращается туда,
- * откуда открыли. Двигаются только opacity и transform.
+ * откуда открыли. Пальцем или пером окно смахивают на любой ширине: планшет лёжа — тоже сенсорный
+ * экран (D-1143, D-1174); мышь ничего не тянет. Двигаются только opacity и transform.
  */
 export function Sheet({
   open,
@@ -92,7 +93,11 @@ export function Sheet({
     close.current = onClose;
   });
 
+  /** На широком экране окно растёт на месте; когда его ведёт палец — едет за ним (высота окна, px). */
+  const held = useRef(0);
+
   const s = useSpring(0, MASS.sheet, (v) => {
+    if (v === 1) held.current = 0;
     const k = Math.min(1, Math.max(0, v));
     if (veil.current) veil.current.style.opacity = k === 1 ? '' : k.toFixed(3);
     const b = box.current;
@@ -102,7 +107,9 @@ export function Sheet({
         v === 1
           ? ''
           : b.dataset.wide
-            ? `translateY(${((1 - v) * 16).toFixed(2)}px) scale(${(0.95 + 0.05 * v).toFixed(4)})`
+            ? held.current
+              ? `translateY(${((1 - k) * held.current).toFixed(2)}px)`
+              : `translateY(${((1 - v) * 16).toFixed(2)}px) scale(${(0.95 + 0.05 * v).toFixed(4)})`
             : `translateY(${((1 - k) * (b.dataset.top ? -100 : 100)).toFixed(2)}%)`;
     }
     if (!shown.current && s.goal === 0 && v < 0.02 && live.current) {
@@ -123,7 +130,7 @@ export function Sheet({
 
   useEffect(() => {
     const b = box.current;
-    if (!b || wide || !alive || !open) return;
+    if (!b || !alive || !open) return;
     let height = 1;
     const restore = () => settleSwipe(s, 1);
     const wipe = (distance: number) => {
@@ -131,12 +138,13 @@ export function Sheet({
     };
     return swipe(b, {
       axis: 'y',
-      direction: top ? -1 : 1,
+      direction: top && !wide ? -1 : 1,
       scrollBoundary: (target) => target.closest('.q-sheet-head') ?? b,
       filter: (_event, target) =>
         isTop(b) && target.closest('.q-sheet-head, .q-sheet-body') !== null,
       onStart: () => {
         height = Math.max(1, b.offsetHeight);
+        if (wide) held.current = height;
       },
       onMove: wipe,
       onEnd: (distance, velocity) => {

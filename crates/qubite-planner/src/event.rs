@@ -72,7 +72,8 @@ pub fn instant(ms: i64) -> Result<OffsetDateTime> {
         .map_err(|_| Error::Invalid("время вне допустимого диапазона".into()))
 }
 
-async fn local(conn: &mut PgConnection, ms: i64) -> Result<PrimitiveDateTime> {
+/// День и время по часам платформы.
+pub async fn local(conn: &mut PgConnection, ms: i64) -> Result<PrimitiveDateTime> {
     Ok(sqlx::query_scalar(
         "SELECT $1::timestamptz AT TIME ZONE coalesce( \
          (SELECT value #>> '{}' FROM platform_settings WHERE key = 'platform.timezone'), $2)",

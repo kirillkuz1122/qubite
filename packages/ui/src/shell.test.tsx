@@ -64,6 +64,26 @@ describe('оболочка: навигация', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Docs' }));
     expect(screen.getByRole('navigation')).not.toHaveClass('q-open');
   });
+
+  it('разделов прибавилось — у каждого своё место', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(336);
+    const dock = (items: NavItem<Id>[]) => (
+      <LookProvider>
+        <Dock items={items} current="today" onGo={() => {}} open={false} onOpenChange={() => {}}>
+          <input aria-label="Строка Command" />
+        </Dock>
+      </LookProvider>
+    );
+    const { rerender } = render(dock([ITEMS[0]!, ITEMS[2]!]));
+    rerender(dock(ITEMS));
+    act(() => loop().frame(16));
+    const places = ITEMS.map(
+      (it) => screen.getByRole('button', { name: it.label }).style.translate,
+    );
+    expect(places.every((place) => place.endsWith('px'))).toBe(true);
+    expect(new Set(places).size).toBe(3);
+    width.mockRestore();
+  });
 });
 
 describe('оболочка: Command', () => {

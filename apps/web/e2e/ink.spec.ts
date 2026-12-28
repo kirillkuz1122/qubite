@@ -53,6 +53,7 @@ async function mockInk(page: Page) {
     }
     const item = items.find((one) => one.id === id);
     if (!item) return route.fulfill({ status: 404, json: { error: 'not_found', message: 'Нет' } });
+    if (part === 'comments') return route.fulfill({ json: { items: [] } });
     if (part) {
       if (!item.cover) return route.fulfill({ status: 404, json: { error: 'not_found' } });
       return route.fulfill({ contentType: 'image/svg+xml', body: sheet(840, 1188) });
@@ -81,6 +82,10 @@ async function mockInk(page: Page) {
         updated_at: item.updated_at,
         folder: item.folder,
         trashed_at: item.trashed_at,
+        subject: item.subject,
+        access: item.access,
+        files: [],
+        trash: [],
         pdf: false,
         pages: Array.from({ length: item.cover ? Math.min(item.pages, 3) : 0 }, (_, i) => ({
           id: `00000000-0000-4000-9000-0000000000${item.id.slice(-1)}${i}`,

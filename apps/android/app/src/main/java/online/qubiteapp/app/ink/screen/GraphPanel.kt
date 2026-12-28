@@ -97,7 +97,7 @@ fun NewGraph(view: InkView, close: () -> Unit) {
         } catch (error: ExprError) { problem = error.message }
     }
     QField(text, { text = it; problem = null }, "y = a·x² + b", Modifier.fillMaxWidth(), action = ImeAction.Done, onAction = ::add)
-    QText(problem ?: "Степень — ^2 или ², корень — sqrt(x), несколько формул — через «;». Буквы a, b, k станут ползунками. Можно x² + y² = 25 и r = 2·cos(t).", QText.small, if (problem != null) c.redInk else c.mute, Modifier.padding(vertical = 10.dp))
+    QText(problem ?: "Степень — ^2 или ², корень — sqrt(x), несколько формул — через «;». Буквы a, b, k станут ползунками. Можно x² + y² = 25 и r = 2·cos(t).", QText.small, if (problem != null) c.redInk else c.mute, Modifier.padding(vertical = 12.dp))
     QButton("Построить", ::add, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = text.isNotBlank())
 }
 
@@ -110,7 +110,7 @@ fun GraphPanel(view: InkView, close: () -> Unit) {
     val c = LocalColors.current
     fun put(next: Graph) = view.regraph(item, next)
     Pane("График", close, wide = 360) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (p in item.params) key(p.name) {
                 fun set(value: Double) = put(item.with(params = item.params.map { if (it.name == p.name) it.copy(value = value) else it }))
                 QSlider(Expr.pretty(p.name), ((p.value - p.from) / (p.to - p.from)).toFloat(), { v ->
@@ -157,6 +157,6 @@ private fun Line(curve: Graph.Curve, several: Boolean, change: (Graph.Curve) -> 
             QField(text, { text = it; if (try { Plot.of(it, curve.x); true } catch (_: ExprError) { false }) change(curve.copy(text = it)) }, "Формула", Modifier.weight(1f))
             if (several) IconButton(DotIcons.Trash, "Убрать формулу", remove)
         }
-        if (problem != null) QText(problem, QText.micro, c.redInk, Modifier.padding(start = 32.dp, top = 2.dp))
+        if (problem != null) QText(problem, QText.micro, c.redInk, Modifier.padding(start = 32.dp, top = 4.dp))
     }
 }

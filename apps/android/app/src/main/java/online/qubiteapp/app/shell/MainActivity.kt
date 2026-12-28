@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -12,9 +13,11 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -42,10 +45,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +75,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
 import online.qubiteapp.app.ink.hand.MyHand
@@ -73,12 +83,15 @@ import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.screen.LibraryActivity
-import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
+import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
+import online.qubiteapp.app.ui.Keep
+import online.qubiteapp.app.ui.Loader
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.Notice
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.QubiteTheme
@@ -92,7 +105,8 @@ class MainActivity : ComponentActivity() {
     private var offline by mutableStateOf(false)
     /** Растёт после отправки: место для письма пора очистить. */
     private var cleared by mutableIntStateOf(0)
-    private var update by mutableStateOf<Updates.Update?>(null)
+    /** «Позже»: до следующего запуска не напоминать. */
+    private var later by mutableStateOf(false)
     private var pickFiles: ValueCallback<Array<Uri>>? = null
     private var askedByPage: PermissionRequest? = null
     private var askedPlace: Pair<String, GeolocationPermissions.Callback>? = null
@@ -109,6 +123,20 @@ class MainActivity : ComponentActivity() {
         askedPlace?.let { (origin, answer) -> answer.invoke(origin, ok.values.any { it }, false) }
         askedPlace = null
     }
+
+    private val notices = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        Notices.turn(this, true); tellDevice()
+        // Android больше не спрашивает — разрешить можно только в его настройках.
+        if (!ok) startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+    /** Предложить уведомления: один раз, когда человек уже вошёл. */
+    private var offering by mutableStateOf(false)
+    private fun turnNotices(on: Boolean) {
+        offering = false
+        if (on && Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) { notices.launch(Manifest.permission.POST_NOTIFICATIONS); return }
+        Notices.turn(this, on); tellDevice()
+    }
+    private fun tellDevice() { if (ours(web.url?.toUri())) web.evaluateJavascript("window.dispatchEvent(new Event('qubite:device'))", null) }
 
     /** PDF из раздела «Рисование»: тетрадь из него делает экран рисования. */
     private val pdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -133,10 +161,24 @@ class MainActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this) { if (hand != null) closeHand("done") else if (web.canGoBack() && !offline) web.goBack() else moveTaskToBack(true) }
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        if (web.url == null) web.loadUrl(Api.SITE + "/home")
-        lifecycleScope.launch { update = Updates.check(this@MainActivity) }
+        val path = path(intent)
+        if (path != null && savedInstanceState == null) web.loadUrl(SITE + path) else if (web.url == null) web.loadUrl(SITE + "/home")
+        // Настройки показывают ход обновления.
+        lifecycleScope.launch { Updates.state.collect { tellDevice() } }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
+    }
+
+    /** Раздел сайта, который просят открыть: значок раздела, уведомление, рисунок. */
+    private fun path(intent: Intent?) = intent?.getStringExtra(PATH)?.takeIf { it.startsWith("/") && !it.startsWith("//") }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val path = path(intent) ?: return
+        val load = { web.loadUrl(SITE + path) }
+        // Сайт уже открыт — он перейдёт сам, без загрузки заново.
+        if (offline || !ours(web.url?.toUri())) load() else web.evaluateJavascript("window.qubiteGo ? (window.qubiteGo(${JSON(path)}), 1) : 0") { if (it != "1") load() }
     }
 
     private var bars = Insets.NONE
@@ -177,8 +219,12 @@ class MainActivity : ComponentActivity() {
         // Вернулись с экрана рисования: документу пора обновить картинку.
         if (ours(web.url?.toUri())) web.evaluateJavascript("window.dispatchEvent(new Event('qubite:drawing'))", null)
         InkSync.poke(this, (application as QubiteApp).scope, wait = 1_500)
+        // Могли что-то разрешить в настройках Android; колокольчик на экране — системные уведомления не нужны.
+        lifecycleScope.launch { Updates.check(applicationContext) }
+        tellDevice(); Notices.watching = true; Notices.soon(this); Outbox.later(this)
     }
     override fun onPause() {
+        Notices.watching = false
         // Иначе вход, сделанный минуту назад, пропадёт, если систему закроет приложение.
         CookieManager.getInstance().flush()
         super.onPause()
@@ -214,7 +260,8 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, frame).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
     }
 
-    private fun ours(uri: Uri?) = uri?.scheme == "https" && uri.host == Api.SITE.toUri().host
+    private val site = SITE.toUri()
+    private fun ours(uri: Uri?) = uri != null && uri.scheme == site.scheme && uri.authority == site.authority
 
     /** Открыт наш сайт, а не страница входа через другой сервис: мост отвечает только ему. */
     @Volatile private var home = false
@@ -274,12 +321,12 @@ class MainActivity : ComponentActivity() {
 
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    /** Файлы сайт собирает сам (`blob:`): забираем их через мост и кладём в «Загрузки». */
+    /** Собранное на странице (`blob:`) забираем через мост и кладём в «Загрузки», а то, что лежит на сервере, качает сам Android. */
     private fun download(url: String, disposition: String?, type: String?) {
+        if (!url.startsWith("blob:")) { if (ours(url.toUri())) toast(Downloads.fetch(this, url, disposition, type)) else outside(url.toUri()); return }
         val name = URLUtil.guessFileName(url, disposition, type)
-        val source = if (url.startsWith("blob:")) url else if (ours(url.toUri())) url else { outside(url.toUri()); return }
         web.evaluateJavascript("""(async () => { try {
-            const b = await (await fetch(${JSON(source)}, { credentials: 'include' })).blob();
+            const b = await (await fetch(${JSON(url)})).blob();
             const a = [...document.querySelectorAll('a[download]')].find((x) => x.href === ${JSON(url)});
             const r = new FileReader();
             r.onload = () => QubiteAndroid.save((a && a.download) || ${JSON(name)}, b.type, String(r.result).split(',')[1] || '');
@@ -336,8 +383,23 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun setTheme(dark: Boolean) = ui { ThemeChoice.save(this@MainActivity, dark); paint(dark) }
         @JavascriptInterface fun signedIn(account: String) = ui {
             try { if (InkStore.signedIn(this@MainActivity, account)) InkSync.poke(this@MainActivity, (application as QubiteApp).scope, wait = 0) } catch (_: IllegalArgumentException) {}
+            if (Notices.ask(this@MainActivity)) offering = true
+            Outbox.later(this@MainActivity)
         }
+        /** Настройки → Планшет: что включено здесь. Зовут не с главного потока. */
+        @JavascriptInterface fun device(): String = if (!home) "" else deviceState(this@MainActivity)
+        @JavascriptInterface fun setNotices(on: Boolean) = ui { turnNotices(on) }
+        @JavascriptInterface fun openPhoneInbox() = ui { startActivity(Intent(this@MainActivity, PhoneInboxActivity::class.java)) }
+        @JavascriptInterface fun pinSection(path: String) = ui { Section.of(path)?.pin(this@MainActivity) }
+        @JavascriptInterface fun pinWidget() = ui { NoteWidget.pin(this@MainActivity) }
+        /** Есть ли новая версия приложения; ответ — событие `qubite:device`. */
+        @JavascriptInterface fun checkUpdate() = ui { lifecycleScope.launch { Updates.check(applicationContext, asked = true) } }
+        @JavascriptInterface fun installUpdate() = ui { Updates.install(application as QubiteApp) }
         @JavascriptInterface fun save(name: String, type: String, data: String) = ui { saveFile(name, type, data) }
+        /** Открыть файл сайта (`/api/…`) в другой программе: PDF окно сайта показать не умеет. */
+        @JavascriptInterface fun openFile(path: String, name: String, type: String) = ui {
+            if (path.startsWith("/api/")) lifecycleScope.launch { toast("Открываю «$name»"); Downloads.open(this@MainActivity, path, name, type)?.let(::toast) }
+        }
     }
 
     @Composable
@@ -353,31 +415,61 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        hand?.let { writing ->
-            val scope = rememberCoroutineScope()
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                HandPanel(writing, { closeHand("keyboard") }, {
-                    scope.launch { writing.settle(); tellHand(JSONObject().put("text", writing.text).put("send", true)); writing.reset(); cleared++ }
-                }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; frame.post { place() } }.navigationBarsPadding(), cleared)
+        val scope = rememberCoroutineScope()
+        Box(Modifier.fillMaxSize()) {
+            Keep(hand) { writing ->
+                Bar(close = { closeHand("done") }) {
+                    HandPanel(writing, { closeHand("keyboard") }, {
+                        scope.launch { writing.settle(); tellHand(JSONObject().put("text", writing.text).put("send", true)); writing.reset(); cleared++ }
+                    }, { closeHand("done") }, Modifier.onSizeChanged { handHeight = it.height; frame.post { place() } }.navigationBarsPadding(), cleared)
+                }
             }
-        }
-        update?.let { news ->
-            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.TopCenter) {
-                FloatingPanel(Modifier.padding(top = 32.dp).widthIn(max = 460.dp)) {
-                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QText("Есть Qubite ${news.name}", QText.ui, c.ink, Modifier.weight(1f, fill = false))
-                        QButton("Позже", { update = null }, kind = ButtonKind.Quiet)
-                        QButton("Скачать", { outside(news.url.toUri()); update = null }, kind = ButtonKind.Fill)
+            Keep(offering && !offline) {
+                Notice({ turnNotices(false) }) {
+                    FloatingPanel {
+                        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QText("Присылать напоминания о делах на этот планшет?", QText.ui, c.ink, Modifier.weight(1f, fill = false))
+                            QButton("Не надо", { turnNotices(false) }, kind = ButtonKind.Quiet)
+                            QButton("Присылать", { turnNotices(true) }, kind = ButtonKind.Fill)
+                        }
                     }
+                }
+            }
+            val news by Updates.state.collectAsState()
+            Keep(!later && !offering && news.update != null) { Notice({ later = true }) { UpdateCard(news, { Updates.install(application as QubiteApp) }) { later = true } } }
+        }
+    }
+
+    /** «Вышла новая версия»: обновить отсюда же, с ходом скачивания. */
+    @Composable
+    private fun UpdateCard(now: Updates.State, install: () -> Unit, close: () -> Unit) {
+        val c = LocalColors.current; val name = now.update?.name.orEmpty()
+        FloatingPanel {
+            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QText(
+                        now.problem ?: when (now.step) { Updates.Step.Loading -> "Скачиваю Qubite $name"; Updates.Step.Installing -> "Ставлю Qubite $name: он закроется на несколько секунд"; else -> "Вышел Qubite $name" },
+                        QText.ui, if (now.problem != null) c.redInk else c.ink, Modifier.weight(1f, fill = false),
+                    )
+                    if (!now.busy) { QButton("Позже", close, kind = ButtonKind.Quiet); QButton(if (now.problem != null) "Ещё раз" else "Обновить", install, kind = ButtonKind.Fill) }
+                    else Box(Modifier.heightIn(min = 44.dp).padding(end = 8.dp), contentAlignment = Alignment.Center) { if (now.step == Updates.Step.Loading) QText("${(now.part * 100).toInt()}%", QText.small, c.mute) else Loader() }
+                }
+                if (now.step == Updates.Step.Loading) Box(Modifier.padding(end = 8.dp, bottom = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.panel2)) {
+                    Box(Modifier.fillMaxWidth(now.part.coerceIn(0f, 1f)).height(4.dp).background(c.orange))
                 }
             }
         }
     }
 
-    private companion object {
-        const val COVERS = "/__ink/cover/"
+    companion object {
+        private const val PATH = "path"
+        /** Открыть Qubite на странице сайта: `/today`, `/ink/…`. */
+        fun intent(context: Context, path: String): Intent = Intent(context, MainActivity::class.java).putExtra(PATH, path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun open(context: Context, path: String) = context.startActivity(intent(context, path))
+
+        private const val COVERS = "/__ink/cover/"
         /** Сайт старой версии сам аккаунт не назовёт — спросим его же сессией. */
-        const val WHO = "fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.ok ? r.json() : null).then((m) => { const id = m && (m.id || m.account_id || (m.account && m.account.id)); if (id) QubiteAndroid.signedIn(id); }).catch(() => {});" +
+        private const val WHO = "fetch('/api/auth/me', { credentials: 'include' }).then((r) => r.ok ? r.json() : null).then((m) => { const id = m && (m.id || m.account_id || (m.account && m.account.id)); if (id) QubiteAndroid.signedIn(id); }).catch(() => {});" +
             "try { QubiteAndroid.setTheme(document.documentElement.dataset.theme !== 'light'); } catch (e) {}"
     }
 }

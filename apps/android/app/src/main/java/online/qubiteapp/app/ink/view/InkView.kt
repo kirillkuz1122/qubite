@@ -63,6 +63,7 @@ import online.qubiteapp.app.ink.engine.twins
 import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.Frame
@@ -80,6 +81,15 @@ import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.model.tight
+
+/** Метка комментария на листе: [n] — сколько в нём сообщений, [on] — он открыт. */
+class Pin(val id: String, val page: String, val x: Float, val y: Float, val n: Int, val on: Boolean)
+
+/**
+ * Боковые панели, которые вытягивают пальцем прямо с листа: вправо — левую, влево — правую, а открытую тем же движением
+ * задвигают обратно. [start] отвечает, есть ли что двигать.
+ */
+interface Swipes { fun start(right: Boolean): Boolean; fun move(dx: Float); fun end(velocity: Float) }
 
 /** [loupe] — окно для мелкого письма: тот же лист крупно, двигается только [aimAt], пишут и стирают. */
 @SuppressLint("ViewConstructor")
@@ -106,8 +116,21 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onPen: (Box?) -> Unit = {}
     /** Планшет написал текст почерком человека: показать, как появляются буквы. */
     var onScribed: (Timeline) -> Unit = {}
+    /** Коснулись кольца на карточке дела: отметить его или вернуть. */
+    var onRing: (Card) -> Unit = {}
     /** Идёт повтор или звук урока: пальцем или пером коснулись листа, а не рисуют. */
     var onTouched: ((DocPage, Float, Float) -> Unit)? = null
+    /** Метки комментариев: видны, пока открыт их список. */
+    var pins: List<Pin> = emptyList()
+        set(value) { field = value; postInvalidateOnAnimation() }
+    var onPin: (String) -> Unit = {}
+    var swipes: Swipes? = null
+    private enum class Swipe { No, Maybe, Yes }
+    private var swipe = Swipe.No
+    /** Сколько места справа занимает боковая панель, px: лист отъезжает от неё. */
+    var rightInset = 0f
+        set(value) { if (field != value) { field = value; if (fitted) { constrain(); settle() }; postInvalidateOnAnimation() } }
+    private val room get() = width - rightInset
     /** Лупу сдвинули пальцем. */
     var onSlide: () -> Unit = {}
     /** Место листа, которое сейчас в лупе. */
@@ -235,9 +258,14 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SKY }
     private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF968D82.toInt(); textSize = dp(14f); textAlign = Paint.Align.CENTER; typeface = resources.getFont(online.qubiteapp.app.R.font.fira_code) }
     private val photo = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val number = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B1106.toInt(); textSize = dp(13f); textAlign = Paint.Align.CENTER; typeface = resources.getFont(online.qubiteapp.app.R.font.fira_code) }
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f); color = 0xFFFF7A2F.toInt() }
     private val blot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val frameLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2f); color = SKY }
+
+    /** Оранжевый нынешней темы: метки комментариев. */
+    var accent = 0xFFFF9852.toInt()
+        set(value) { field = value; postInvalidateOnAnimation() }
 
     /** Цвет стола вокруг листов. */
     var desk = 0xFFE9E2D6.toInt()
@@ -251,7 +279,11 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         contentDescription = "Лист для рисования"
     }
     private val watch: (DocPage?, List<Box>?) -> Unit = { page, boxes ->
-        selection?.let { s -> val now = s.page.items.mapTo(HashSet()) { it.id }; if (lift == null && !now.containsAll(s.ids)) selection = null }
+        selection?.let { s -> if (lift == null) {
+            val now = s.page.items.filter { it.id in s.ids }.associateBy { it.id }
+            // Предмет стёрли — выделять нечего; карточка узнала новое — в выделении тоже новая.
+            if (now.size < s.ids.size) selection = null else if (s.items.any { now[it.id] !== it }) selection = Selection(s.page, s.items.map { now.getValue(it.id) })
+        } }
         publish(if (page == null || boxes == null) page?.let { if (doc.canvas) null else listOf(it.box) } else boxes.map { it.moved(page.left, page.top) })
     }
 
@@ -400,7 +432,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 tx = width / 2f - content.cx * scale
                 ty = (height + topInset) / 2f - content.cy * scale
             } else { tx = dp(24f); ty = topInset + dp(24f) }
-        } else { tx = width / 2f; ty = topInset + dp(16f) }
+        } else { tx = room / 2f; ty = topInset + dp(16f) }
         settle()
         aimed?.let { aimed = null; it() }
     }
@@ -412,7 +444,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (doc.canvas || loupe) return
         val half = doc.widest * scale / 2
         val pad = dp(16f)
-        tx = if (half * 2 + pad * 2 <= width) width / 2f else tx.coerceIn(width - half - pad, half + pad)
+        tx = if (half * 2 + pad * 2 <= room) room / 2f else tx.coerceIn(room - half - pad, half + pad)
         val top = topInset + pad
         val low = height - (doc.bottom + InkDocument.GAP + ADD) * scale - dp(24f)
         ty = if (low >= top) top else ty.coerceIn(low, top)
@@ -423,9 +455,19 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     fun showPage(index: Int) {
         val page = doc.pages.getOrNull(index) ?: return
-        finish(); scroller.forceFinished(true)
-        ty = topInset + dp(16f) - page.top * scale
-        constrain(); settle(); invalidate()
+        finish()
+        glideTo(tx, topInset + dp(16f) - page.top * scale)
+    }
+
+    /** Подвести лист плавно; издалека — сразу поближе, чтобы не листать всю тетрадь. */
+    private fun glideTo(x: Float, y: Float) {
+        scroller.forceFinished(true)
+        val fromX = tx; val fromY = ty
+        tx = x; ty = y; constrain(); settle()
+        val toX = tx; val toY = ty
+        tx = fromX; ty = if (abs(fromY - toY) > height * 2) toY + height * if (fromY > toY) 1f else -1f else fromY
+        scroller.startScroll(tx.toInt(), ty.toInt(), (toX - tx).toInt(), (toY - ty).toInt(), GLIDE_MS)
+        postInvalidateOnAnimation()
     }
 
     /** Место, которое надо показать, и до какого времени его подсвечивать. */
@@ -442,11 +484,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
     private var aimed: (() -> Unit)? = null
     private fun aimAt(page: DocPage, at: Box?) {
-        finish(); scroller.forceFinished(true)
+        finish()
         if (at == null) { showPage(doc.pages.indexOf(page)); return }
         if (doc.canvas) scale = base
-        tx = width / 2f - (page.left + at.cx) * scale; ty = (height + topInset) / 2f - (page.top + at.cy) * scale
-        constrain(); settle(); invalidate()
+        glideTo(room / 2f - (page.left + at.cx) * scale, (height + topInset) / 2f - (page.top + at.cy) * scale)
     }
 
     fun fitWidth() { finish(); scroller.forceFinished(true); fitted = false; invalidate() }
@@ -480,7 +521,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             canvas.translate(ox(page), oy(page)); canvas.scale(scale, scale)
             slowRenderer.draw(canvas, live, Matrix().apply { setScale(scale, scale); postTranslate(ox(page), oy(page)) })
         } } }
-        if (!doc.canvas && !loupe) addPlace().let { place ->
+        if (!doc.canvas && !loupe && !doc.closed) addPlace().let { place ->
             if (place.top < height) {
                 canvas.drawRoundRect(place, dp(10f), dp(10f), ring.apply { pathEffect = line.pathEffect })
                 canvas.drawText("Новый лист", place.centerX(), place.centerY() + dp(5f), hint)
@@ -503,6 +544,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         tape?.let { t -> page?.let { onSheet(canvas, it) { painter.draw(canvas, t, scale, paperDark(it)) } } }
         drawSelection(canvas)
         drawGuides(canvas)
+        drawPeople(canvas)
         rule?.let { ruler.draw(canvas, onScreen(it), scale, dark, width, height) }
         if (act == Act.Write) rail?.let { ruler.label(canvas, it.label(railX, railY, lastX, lastY, RuleOnScreen.MM * scale), lastX, lastY) }
         if (laser.draw(canvas)) postInvalidateOnAnimation()
@@ -576,6 +618,26 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (settings.symmetry != Symmetry.Sides) canvas.drawLine(if (doc.canvas) 0f else ox(on), y, if (doc.canvas) width.toFloat() else ox(on) + on.info.width * scale, y, line)
         canvas.drawCircle(x, y, dp(5f), dot)
     }
+
+    /** Кто-то рисует рядом: подпись у его последней линии. */
+    private class Guest(val page: String, val place: Box, val until: Long)
+    private val guests = HashMap<String, Guest>()
+    fun near(page: String, place: Box, who: String) { guests[who.ifBlank { "Рядом" }] = Guest(page, place, System.currentTimeMillis() + GUEST_MS); postInvalidateOnAnimation() }
+
+    /** Метки комментариев и подписи тех, кто рисует рядом. */
+    private fun drawPeople(canvas: Canvas) {
+        for (pin in pins) doc.page(pin.page)?.let { page ->
+            val x = ox(page) + pin.x * scale; val y = oy(page) + pin.y * scale; val r = dp(if (pin.on) 16f else 13f)
+            blot.color = accent; canvas.drawCircle(x, y, r, blot)
+            if (pin.on) canvas.drawCircle(x, y, r + dp(3f), guide)
+            canvas.drawText(pin.n.toString(), x, y + dp(4.5f), number)
+        }
+        if (guests.isEmpty()) return
+        val now = System.currentTimeMillis(); guests.values.removeAll { it.until < now }
+        for ((who, one) in guests) doc.page(one.page)?.let { ruler.label(canvas, who, ox(it) + one.place.cx * scale, oy(it) + one.place.top * scale + dp(24f)) }
+        postInvalidateDelayed(GUEST_MS / 8)
+    }
+    private fun pinAt(x: Float, y: Float) = pins.lastOrNull { pin -> doc.page(pin.page)?.let { hypot(ox(it) + pin.x * scale - x, oy(it) + pin.y * scale - y) < dp(24f) } == true }
 
     /** Страницы PDF рядом с экраном — картинками; далёкие отдают память. */
     private fun prepare() {
@@ -734,16 +796,31 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val x = e.getX(i); val y = e.getY(i)
             ruling = rule?.let { onScreen(it).holds(x, y) } == true
             val onSelection = selectionBox()?.let { grown(it).contains(x, y) } == true
-            if (!ruling && (settings.fingerDraws || onSelection)) { begin(e, i, finger = true); if (act != Act.None) return }
+            val rim = dp(if (settings.fingerDraws) 24f else 48f)
+            fromEdge = x < rim || x > width - rim
+            // Рисуют пальцем или лист без краёв — панель тянут только от края экрана.
+            swipe = if (swipes != null && !ruling && !onSelection && (fromEdge || !settings.fingerDraws && !doc.canvas)) Swipe.Maybe else Swipe.No
+            if (swipe == Swipe.No && !ruling && !doc.closed && (settings.fingerDraws || onSelection)) { begin(e, i, finger = true); if (act != Act.None) return }
             postDelayed(press, PRESS_MS)
             heldFinger = e.getPointerId(i)
-        } else if (byFinger && act != Act.None) abort()
+        } else {
+            if (byFinger && act != Act.None) abort()
+            dropSwipe(0f)
+        }
         scroller.forceFinished(true)
         panning = true
         freeAngle = rule?.angle ?: 0f
         aim(e)
         if (e.pointerCount >= 3) { pinch = span; calm() }
     }
+
+    private var fromEdge = false
+    /** Листу ещё есть куда ехать в эту сторону: тогда палец двигает его, а не панель (D-1140). */
+    private fun rides(right: Boolean): Boolean {
+        val half = doc.widest * scale / 2; val pad = dp(16f)
+        return half * 2 + pad * 2 > room && if (right) tx < half + pad - 1 else tx > room - half - pad + 1
+    }
+    private fun dropSwipe(velocity: Float) { if (swipe == Swipe.Yes) swipes?.end(velocity); swipe = Swipe.No }
 
     /** Запомнить середину и размах пальцев: от них считается движение. */
     private fun aim(e: MotionEvent, except: Int = -1) {
@@ -760,6 +837,14 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     private fun pan(e: MotionEvent) {
         velocity?.addMovement(e)
+        if (swipe == Swipe.Maybe) {
+            val dx = e.x - downX; val dy = e.y - downY
+            if (hypot(dx, dy) < dp(10f)) return // ещё не ясно, куда ведут
+            tapMoved = true; removeCallbacks(press)
+            swipe = if (abs(dy) <= abs(dx) * SLOPE && (fromEdge || !rides(dx > 0)) && swipes?.start(dx > 0) == true) Swipe.Yes else Swipe.No
+            aim(e) // лист поедет отсюда, без рывка
+        }
+        if (swipe == Swipe.Yes) { swipes?.move(e.x - downX); return }
         val oldX = focusX; val oldY = focusY; val oldSpan = span; val oldAngle = fingersAngle
         aim(e)
         if (!tapMoved && (hypot(focusX - oldX, focusY - oldY) > slop / 2 || hypot(e.x - downX, e.y - downY) > slop)) { tapMoved = true; removeCallbacks(press) }
@@ -780,7 +865,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
 
     private fun pinching() {
-        if (pinched || pinch <= 0f) return
+        if (pinched || pinch <= 0f || doc.closed) return
         if (abs(span - pinch) > slop) tapMoved = true
         if (span < pinch * .72f) { pinched = true; copyOut() } else if (span > pinch * 1.35f) { pinched = true; paste(focusX, focusY) }
     }
@@ -791,7 +876,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Палец задержали на месте. */
     private val press = Runnable {
         val deed = settings.longPress
-        if (!panning || tapMoved || tapFingers != 1 || ruling || loupe || deed == Deed.Nothing) return@Runnable
+        if (!panning || tapMoved || tapFingers != 1 || ruling || loupe || doc.closed || deed == Deed.Nothing) return@Runnable
         panning = false; tapMoved = true
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         // Пипетка — под пальцем: ведёшь и видишь цвет, отпустил — взял.
@@ -803,6 +888,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         removeCallbacks(press)
         if (!panning) return
         panning = false
+        if (swipe == Swipe.Yes) { velocity?.computeCurrentVelocity(1000); dropSwipe(velocity?.xVelocity ?: 0f); return }
+        swipe = Swipe.No
         calm()
         val quick = e.eventTime - tapTime < TAP_MS && !tapMoved
         when {
@@ -810,10 +897,11 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             ruling -> if (quick && tapFingers == 1) straighten()
             quick && tapFingers == 2 -> perform(settings.twoFingers)
             quick && tapFingers == 3 -> perform(settings.threeFingers)
+            quick && tapFingers == 1 && pinAt(e.x, e.y) != null -> pinAt(e.x, e.y)?.let { onPin(it.id) }
             quick && tapFingers == 1 && onTouched != null -> pageAt(e.x, e.y)?.let { onTouched?.invoke(it, ux(it, e.x), uy(it, e.y)) }
             quick && tapFingers == 1 -> {
-                if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else {
-                    val at = pageAt(e.x, e.y); val content = at?.content
+                val at = pageAt(e.x, e.y); val content = at?.content; val ring = at?.let { ringAt(it, e.x, e.y) }
+                if (doc.closed) {} else if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else if (ring != null) { buzz(); onRing(ring) } else {
                     if (at == null || !peel(at, ux(at, e.x), uy(at, e.y))) {
                         // Пальцем по картинке или тексту — выделить: лассо для них не нужно.
                         val hit = content?.items?.lastOrNull { it is Framed && content.free(it) && it.frame.contains(ux(at, e.x), uy(at, e.y)) }
@@ -835,7 +923,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     override fun performClick(): Boolean { super.performClick(); return true }
     private fun buzz() = performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
 
-    private fun stopFingers() { removeCallbacks(press); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
+    private fun stopFingers() { removeCallbacks(press); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
 
     // ------------------------------------------------------------ линейка и симметрия
 
@@ -894,8 +982,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             if (hypot(x - kx, y - ky) < dp(22f)) { act = Act.Rotate; take(); return }
             if (grown(checkNotNull(selectionBox())).contains(x, y)) { act = Act.Move; take(); return }
         }
+        pinAt(x, y)?.let { act = Act.Ignore; onPin(it.id); return }
         // Во время повтора перо показывает место, а не пишет.
         onTouched?.let { tell -> act = Act.Ignore; pageAt(x, y)?.let { tell(it, ux(it, x), uy(it, y)) }; return }
+        if (doc.closed) { act = Act.Ignore; onNote("Эту тетрадь вам дали только смотреть"); return }
         clicked = 0; kind = settings.pen
         var tool = settings.tool
         if (e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER) tool = Tool.Erase
@@ -915,8 +1005,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         select(null)
         if (!doc.canvas && !loupe && !finger && addPlace().contains(x, y)) { act = Act.Ignore; onAddPage(); return }
         val at = pageAt(x, y)
+        // Текст и заливка срабатывают сразу, поэтому кольцо дела — до них; письмо и лассо решают в конце.
+        if (tool == Tool.Text || tool == Tool.Fill) at?.let { ringAt(it, x, y) }?.let { act = Act.Ignore; buzz(); onRing(it); return }
         when {
-            tool == Tool.Erase -> { act = Act.Erase; erasedFrom.clear(); erase(x, y) }
+            tool == Tool.Erase -> { act = Act.Erase; doc.hold = true; erasedFrom.clear(); erase(x, y) }
             tool == Tool.Lasso -> { act = Act.Lasso; loop.clear(); loop.add(x); loop.add(y) }
             tool == Tool.Laser -> { act = Act.Laser; laser.add(x, y, start = true) }
             tool == Tool.Pick -> { act = Act.Pick; probe(x, y) }
@@ -1061,6 +1153,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val page = page ?: return
         if (pen.count == 0) { dropWet(); return }
         pen.finish()
+        if (ticked(page)) return
         if (settings.scribbleErases && kind != PenKind.Highlighter && rail == null && twins.isEmpty() && scratch(page)) return
         val n = pen.count
         val points = FloatArray(n * InkStroke.STRIDE) { val i = it / 4; when (it % 4) { 0 -> lineX(page, i); 1 -> lineY(page, i); 2 -> pen.line[it].coerceIn(0f, 1f); else -> pen.line[it] } }
@@ -1089,6 +1182,21 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     internal fun add(page: DocPage, items: List<InkItem>) {
         doc.edit(page, page.items + items)
         for (item in items) if (item.id !in hidden) fresh += Fresh(page, item, version)
+    }
+
+    /** Карточка дела, в кольцо которой попала точка экрана. */
+    private fun ringAt(page: DocPage, x: Float, y: Float): Card? {
+        val content = page.content ?: return null
+        return content.items.lastOrNull { it is Card && content.layer(it).visible && Mates.ring(it, ux(page, x), uy(page, y)) } as Card?
+    }
+
+    /** Точка или галочка пером в кольце дела — это «готово», а не рисунок. */
+    private fun ticked(page: DocPage): Boolean {
+        val b = Box.of(drawn()) ?: return false
+        val card = ringAt(page, b.left, b.top) ?: return false
+        if (ringAt(page, b.right, b.bottom)?.id != card.id) return false
+        dropWet(); buzz(); onRing(card)
+        return true
     }
 
     /** Зачеркнул написанное — оно стёрлось вместе с зачёркиванием. */
@@ -1373,6 +1481,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val path = FloatArray(loop.size) { if (it % 2 == 0) ux(page, loop[it]) else uy(page, loop[it]) }
             val r = dp(8f) / scale
             val far = loop.indices.step(2).maxOf { hypot(loop[it] - loop[0], loop[it + 1] - loop[1]) }
+            if (far < dp(10f)) ringAt(page, loop[0], loop[1])?.let { loop.clear(); buzz(); onRing(it); return }
             val free = content.items.filter(content::free)
             val chosen = if (far < dp(10f)) listOfNotNull(free.lastOrNull { InkGeometry.hit(it, path[0], path[1], path[0], path[1], r) }) else InkGeometry.inside(free, path)
             if (chosen.isNotEmpty()) selection = Selection(page, together(content, chosen))
@@ -1402,6 +1511,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     private fun carry(x: Float, y: Float) {
         val s = selection ?: return; val l = lift ?: return
+        // Рука чуть дрогнула — это ещё не перенос.
+        if (act == Act.Move && !l.moved && hypot(x - lastX, y - lastY) < dp(3f)) return
+        l.moved = true
         val px = ux(s.page, x); val py = uy(s.page, y); val b = s.box
         lineX = null; lineY = null
         l.turn = when (act) {
@@ -1457,7 +1569,12 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Act.Write -> finishWriting()
             Act.Erase -> finishErasing()
             Act.Lasso -> finishLasso()
-            Act.Move, Act.Resize, Act.Rotate -> drop()
+            Act.Move -> {
+                val held = lift; drop()
+                // Выделенную карточку не сдвинули, а коснулись её кольца.
+                if (held?.moved == false) ringAt(held.page, downX, downY)?.let { buzz(); onRing(it) }
+            }
+            Act.Resize, Act.Rotate -> drop()
             Act.Draw -> finishDraft()
             Act.Tape -> finishTape()
             Act.Pick -> finishPick()
@@ -1489,6 +1606,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         active = null; wetTwins.clear(); slow = null
         rail = null; twins = emptyList(); snapper = null; grip = -1
         lineX = null; lineY = null; hitAt = null; tape = null; sample = null; peeled.clear()
+        doc.hold = false
         postInvalidateOnAnimation()
     }
 
@@ -1498,6 +1616,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         /** Ширина нового текста, единицы листа. */
         const val NEW_TEXT = 520f
         const val SKY = 0xFF3EA9E8.toInt()
+        /** Сколько видна подпись того, кто рисует рядом. */
+        const val GUEST_MS = 2_400L
         /** Высота места «Новый лист», единицы листа. */
         const val ADD = 120f
         const val PDF_PIXELS = 2_000
@@ -1512,7 +1632,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val SNAP = 11f
         const val OVERLAP_MS = 100L
         const val SPOT_MS = 3_500L
+        const val GLIDE_MS = 380
         const val LIMIT = 10_000_000
         const val STRAIGHT = (PI / 12).toFloat()
+        /** Вбок — это не круче 30° (D-1140). */
+        const val SLOPE = .577f
     }
 }

@@ -11,7 +11,10 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import online.qubiteapp.app.BuildConfig
+import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.model.InkStore
 import org.json.JSONObject
 
@@ -23,7 +26,8 @@ class ApiException(val status: Int, val code: String, message: String) : IOExcep
  * приложения; аккаунт называем явно, чтобы чужая сессия не приняла наши рисунки (D-894).
  */
 class Api(context: Context) {
-    private val account = InkStore.account(context)
+    /** Кто вошёл. */
+    val account = InkStore.account(context)
     private val cookies = CookieManager.getInstance()
 
     val signedIn get() = account != null && cookie("qubite_session") != null
@@ -49,12 +53,15 @@ class Api(context: Context) {
             read(response)
         }
 
+    fun bytes(path: String): ByteArray = call(request("GET", path, null)) { it.body.bytes() }
     fun get(path: String): JSONObject = call(request("GET", path, null)) { JSONObject(it.body.string()) }
     fun send(method: String, path: String, body: JSONObject, slow: Boolean = false): JSONObject =
         call(request(method, path, body.toString().toRequestBody(JSON)), slow) { JSONObject(it.body.string().ifEmpty { "{}" }) }
     /** Уже удалено — тоже успех. */
     fun delete(path: String) = try { call(request("DELETE", path, null)) { } } catch (error: ApiException) { if (error.status != 404) throw error else Unit }
     fun upload(path: String, file: File, type: String) = call(request("PUT", path, file.asRequestBody(type.toMediaType())), slow = true) { }
+    /** Живое соединение; сайт обязан назвать себя, иначе сервер не пустит. */
+    fun socket(path: String, listener: WebSocketListener): WebSocket = live.newWebSocket(request("GET", path, null).newBuilder().header("Origin", SITE).build(), listener)
     fun download(path: String, to: File) = call(request("GET", path, null), slow = true) { response ->
         val temp = File(to.path + ".tmp")
         temp.outputStream().use { response.body.byteStream().copyTo(it) }
@@ -62,10 +69,10 @@ class Api(context: Context) {
     }
 
     companion object {
-        const val SITE = "https://app.qubiteapp.online"
         private val JSON = "application/json".toMediaType()
         private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
         /** Для PDF и вопроса агенту: модель может думать пару минут. */
         private val patient = client.newBuilder().readTimeout(5, TimeUnit.MINUTES).writeTimeout(5, TimeUnit.MINUTES).build()
+        private val live = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).pingInterval(30, TimeUnit.SECONDS).build()
     }
 }

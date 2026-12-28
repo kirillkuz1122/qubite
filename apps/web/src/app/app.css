@@ -69,11 +69,30 @@ a {
     background: var(--q-bg);
   }
   .main {
-    margin-left: 248px;
+    margin-left: var(--side, 248px);
   }
   .main-in {
     padding: 0 40px 140px;
   }
+}
+/* Меню спрятано (SideDrawer): страница занимает его место. Кнопка «Показать меню» стоит в поле
+   слева; разделам во всю ширину поле нужно шире, чтобы она не легла на заголовок. */
+:root[data-side='away'] {
+  --side: 0px;
+}
+:root[data-side='away'] .main:has(.calendar, .pult, .docs-workspace) .main-in {
+  padding-left: 76px;
+}
+.side-hide {
+  position: absolute;
+  top: 16px;
+  right: 8px;
+}
+.side-show {
+  position: fixed;
+  z-index: 19;
+  top: 16px;
+  left: 16px;
 }
 .side-logo {
   display: flex;
@@ -906,6 +925,13 @@ a.set {
   display: block;
   margin-top: 10px;
 }
+/* «Планшет»: разделы, которые можно вынести значком */
+.device-pins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 8px 0 0 -12px;
+}
 .preview {
   display: flex;
   gap: 10px;
@@ -951,8 +977,8 @@ a.set {
   position: fixed;
   z-index: 40;
   bottom: 22px;
-  left: calc(248px + (100vw - 248px) / 2);
-  width: min(660px, calc(100vw - 248px - 64px));
+  left: calc(var(--side, 248px) + (100vw - var(--side, 248px)) / 2);
+  width: min(660px, calc(100vw - var(--side, 248px) - 64px));
   height: 60px;
   display: flex;
   align-items: center;
@@ -976,9 +1002,12 @@ a.set {
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + 70px);
 }
 .suggest.wide {
-  left: calc(248px + (100vw - 248px) / 2 - min(330px, (100vw - 248px - 64px) / 2));
+  left: calc(
+    var(--side, 248px) + (100vw - var(--side, 248px)) / 2 -
+      min(330px, (100vw - var(--side, 248px) - 64px) / 2)
+  );
   right: auto;
-  width: min(660px, calc(100vw - 248px - 64px));
+  width: min(660px, calc(100vw - var(--side, 248px) - 64px));
   bottom: 92px;
 }
 
@@ -2875,9 +2904,12 @@ html[data-motion='less'] .rec-dot {
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + 70px);
 }
 .voice-toast.wide {
-  left: calc(248px + (100vw - 248px) / 2 - min(330px, (100vw - 248px - 64px) / 2));
+  left: calc(
+    var(--side, 248px) + (100vw - var(--side, 248px)) / 2 -
+      min(330px, (100vw - var(--side, 248px) - 64px) / 2)
+  );
   right: auto;
-  width: min(660px, calc(100vw - 248px - 64px));
+  width: min(660px, calc(100vw - var(--side, 248px) - 64px));
   bottom: 92px;
 }
 /* «Настройки → Голос» */

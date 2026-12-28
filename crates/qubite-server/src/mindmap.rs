@@ -149,6 +149,7 @@ pub async fn suggest(
                 input_tokens: 600,
                 max_output_tokens: 200,
                 job_id: None,
+                quick: false,
             },
         )
         .await?;

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Виджет: мысль во «Входящие». -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="20" android:viewportHeight="20">
+    <path android:fillColor="@color/widget_accent" android:pathData="M8.3,4a1.7,1.7 0,1 1,3.4 0a1.7,1.7 0,1 1,-3.4 0 M1.6,8a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M1.6,12a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M1.6,16a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M5.6,16a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M8.6,13a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M11.6,16a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M15.6,16a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M15.6,12a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0 M15.6,8a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0" />
+</vector>

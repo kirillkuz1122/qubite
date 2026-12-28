@@ -64,7 +64,7 @@ fun SteadyPanel(settings: InkSettings, last: InkStroke?, again: (() -> Unit)?, c
             QText(
                 if (now.rope) "Линию тянет за пером на верёвке: для спокойных длинных кривых."
                 else "Линия идёт вплотную за пером и выравнивается сразу следом.",
-                QText.small, c.mute, Modifier.padding(top = 6.dp, bottom = 10.dp),
+                QText.small, c.mute, Modifier.padding(top = 8.dp, bottom = 12.dp),
             )
             if (!now.rope) {
                 val on = Steady.PRESETS.firstOrNull { (_, one) -> same(one, now) }?.first

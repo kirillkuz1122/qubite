@@ -66,6 +66,9 @@ jobs:
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -Pabi=x86_64
           mkdir -p "$RUNNER_TEMP/checks"
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/checks/"
+          # Та же сборка, но новее: на неё приложение обновляет себя само (ci/update.py).
+          ./gradlew --no-daemon :app:assembleDebug -Pabi=x86_64 -PversionCode=2 -PversionName=0.1.2
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/checks/app-debug-next.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: checks
@@ -109,6 +112,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             python3 apps/android/ci/canvas.py checks
+            python3 apps/android/ci/update.py checks
             python3 apps/android/ci/tablet.py apk/*x86_64.apk
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

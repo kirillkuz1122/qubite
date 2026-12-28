@@ -1,12 +1,27 @@
 import { defineConfig } from 'vitest/config';
+import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // Адрес Rust-сервера в разработке: запросы /api/* проксируются туда,
 // поэтому сайт и API работают с одного адреса (как будет в production).
 const apiTarget = process.env.QUBITE_API ?? 'http://127.0.0.1:8080';
 
+/** Список файлов сборки: по нему `sw.js` в приложении держит весь сайт на планшете (APP-004). */
+const precache = (): Plugin => ({
+  name: 'qubite-precache',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    const files = Object.keys(bundle).filter((file) => file.startsWith('assets/'));
+    this.emitFile({
+      type: 'asset',
+      fileName: 'precache.json',
+      source: JSON.stringify(files.map((file) => `/${file}`)),
+    });
+  },
+});
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), precache()],
   server: {
     // временные ссылки туннелей, чтобы открыть сайт с телефона: Cloudflare (cloudflared),
     // localhost.run и Pinggy (через ssh), Tailscale (MagicDNS / Funnel)

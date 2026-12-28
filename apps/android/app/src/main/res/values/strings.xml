@@ -2,4 +2,11 @@
     <string name="app_name">Qubite</string>
     <string name="drawing">Рисование</string>
     <string name="new_canvas">Новый черновик</string>
+    <string name="widget_name">Быстрая запись</string>
+    <string name="widget_about">Новый черновик, мысль во «Входящие» или последняя тетрадь</string>
+    <string name="widget_draft">Черновик</string>
+    <string name="widget_thought">Мысль</string>
+    <string name="widget_book">Тетрадь</string>
+    <string name="thought">Мысль</string>
+    <string name="phone_inbox">Уведомления планшета во «Входящие»</string>
 </resources>

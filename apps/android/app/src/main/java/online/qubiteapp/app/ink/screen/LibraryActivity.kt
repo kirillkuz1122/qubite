@@ -14,7 +14,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,10 +27,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -53,9 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -83,10 +78,12 @@ import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.DotTitle
 import online.qubiteapp.app.ui.IconButton
+import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.NarrowPitch
 import online.qubiteapp.app.ui.QButton
@@ -123,7 +120,7 @@ class LibraryActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         when (intent.action) {
-            "online.qubiteapp.app.NEW_CANVAS" -> create(canvas = true, settings.paper)
+            NEW_CANVAS -> create(canvas = true, settings.paper)
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importPdf)
             Intent.ACTION_VIEW -> intent.data?.let(::importPdf)
         }
@@ -184,7 +181,7 @@ class LibraryActivity : ComponentActivity() {
             .sortedByDescending { if (bin) it.trashed else it.updated }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
-            val wide = maxWidth >= 700.dp
+            val wide = maxWidth >= 900.dp
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = if (wide) 40.dp else 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                     DotTitle("РИСОВАНИЕ", c.ink, if (wide) WidePitch else NarrowPitch)
@@ -200,7 +197,7 @@ class LibraryActivity : ComponentActivity() {
                         sync == InkSync.State.Error -> "часть рисунков ещё не отправлена, попробую снова"
                         else -> "тетради и черновики · видны на компьютере"
                     },
-                    QText.small, c.mute, Modifier.padding(top = 10.dp, bottom = 20.dp),
+                    QText.small, c.mute, Modifier.padding(top = 8.dp, bottom = 24.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     QField(query, { query = it }, "Поиск по названию и почерку", Modifier.weight(1f, fill = false).widthIn(max = 460.dp).fillMaxWidth(), action = ImeAction.Search)
@@ -221,19 +218,19 @@ class LibraryActivity : ComponentActivity() {
                 } else LazyVerticalGrid(
                     GridCells.Adaptive(if (wide) 190.dp else 148.dp), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 24.dp, bottom = 40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) { items(shown, key = { it.id }) { Cover(it, { if (it.trashed > 0) chosen = it else EditorActivity.open(this@LibraryActivity, it.id) }, { chosen = it }) } }
             }
 
-            if (adding) Sheet("Новый рисунок", { adding = false }, wide) {
+            Keep(adding) { Sheet("Новый рисунок", { adding = false }, wide) {
                 var paper by remember { mutableStateOf(settings.paper) }
                 Segmented(Paper.entries.map { it to it.title }, paper, { paper = it }, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 SheetRow(DotIcons.Paper, "Тетрадь", "Листы A4 один за другим", { adding = false; create(false, paper) })
                 SheetRow(DotIcons.Canvas, "Черновик без краёв", "Место не кончается ни в одну сторону", { adding = false; create(true, paper) })
                 SheetRow(DotIcons.Upload, "Файл PDF", "Писать поверх задачника или учебника", { adding = false; pick.launch(arrayOf("application/pdf")) })
-            }
-            chosen?.let { book ->
+            } }
+            Keep(chosen) { book ->
                 var name by remember(book.id) { mutableStateOf(book.title) }
                 var place by remember(book.id) { mutableStateOf(book.folder) }
                 var sure by remember(book.id) { mutableStateOf(false) }
@@ -248,6 +245,9 @@ class LibraryActivity : ComponentActivity() {
                         QButton("Вернуть", { Shelf.restore(this@LibraryActivity, book.id); chosen = null }, kind = ButtonKind.Fill)
                         QButton(if (sure) "Точно насовсем?" else "Удалить насовсем", { if (!sure) sure = true else { Shelf.delete(this@LibraryActivity, book.id); chosen = null } })
                     }
+                } else if (!book.mine) Sheet("Вам открыли", { chosen = null }, wide) {
+                    QText("«${book.title}» — тетрадь другого человека. Уберёте у себя — у него она останется.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
+                    QButton("Убрать у себя", { Shelf.delete(this@LibraryActivity, book.id); chosen = null })
                 } else Sheet("Рисунок", { chosen = null }, wide) {
                     QField(name, { name = it }, "Название", Modifier.fillMaxWidth(), onAction = ::save)
                     Spacer(Modifier.height(8.dp))
@@ -265,16 +265,6 @@ class LibraryActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun Chip(text: String, on: Boolean, pick: () -> Unit) {
-        val c = LocalColors.current; val shape = RoundedCornerShape(10.dp)
-        Box(
-            Modifier.heightIn(min = 40.dp).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
-                .clickable(role = Role.Tab, onClick = pick).semantics { selected = on }.padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
-    }
-
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun Cover(book: Notebook, open: () -> Unit, more: () -> Unit) {
@@ -290,10 +280,10 @@ class LibraryActivity : ComponentActivity() {
                 if (image != null) Image(image, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = if (book.canvas) ContentScale.Fit else ContentScale.Crop)
                 else DotIcon(if (book.canvas) DotIcons.Canvas else DotIcons.Paper, Color(0xFF968D82), 32.dp)
             }
-            Row(Modifier.padding(top = 8.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = 8.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     QText(book.title, QText.ui, c.ink, maxLines = 1)
-                    QText(whenChanged(book) + (if (book.canvas) " · черновик" else " · ${book.pages.size} л.") + if (book.folder.isEmpty()) "" else " · ${book.folder}", QText.micro, c.dim, maxLines = 1)
+                    QText(whenChanged(book) + (if (book.canvas) " · черновик" else " · ${book.pages.size} л.") + if (book.folder.isEmpty()) "" else " · ${book.folder}", QText.micro, c.mute, maxLines = 1)
                 }
                 IconButton(DotIcons.More, "Название, папка и корзина", more)
             }
@@ -305,5 +295,9 @@ class LibraryActivity : ComponentActivity() {
         return if (time.toLocalDate() == LocalDate.now()) time.format(DateTimeFormatter.ofPattern("HH:mm")) else time.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru")))
     }
 
-    private companion object { const val MAX_PDF = 80L * 1024 * 1024 }
+    companion object {
+        private const val MAX_PDF = 80L * 1024 * 1024
+        /** Сразу новый черновик: значок на рабочем столе и виджет. */
+        const val NEW_CANVAS = "online.qubiteapp.app.NEW_CANVAS"
+    }
 }

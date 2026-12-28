@@ -3,11 +3,15 @@ package online.qubiteapp.app.ink
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import kotlin.math.PI
 import kotlin.math.abs
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Card
@@ -20,6 +24,7 @@ import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkMerge
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Layer
+import online.qubiteapp.app.ink.model.Mate
 import online.qubiteapp.app.ink.model.Notebook
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.PageStyle
@@ -31,6 +36,11 @@ import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Turn
+import online.qubiteapp.app.ink.screen.talks
+import online.qubiteapp.app.ink.screen.whenWas
+import online.qubiteapp.app.ink.sync.Comment
+import online.qubiteapp.app.ink.sync.LiveNote
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -128,7 +138,7 @@ class InkModelTest {
 
     @Test fun notebookRemembersFolderAndTrash() {
         val page = PageInfo.blank(1.0, Paper.Lines, 705f, 1000f)
-        val book = Notebook("0190a000-0000-7000-8000-000000000001", "Физика", false, 5, listOf(page), created = true, placeWaiting = true, folder = "9 класс", trashed = 77, trash = listOf(Gone(page.copy(id = "x", pdfPage = 3), 42)))
+        val book = Notebook("0190a000-0000-7000-8000-000000000001", "Физика", false, 5, listOf(page), created = true, placeWaiting = true, folder = "9 класс", trashed = 77, trash = listOf(Gone(page.copy(id = "x", pdfPage = 3), 42)), access = Access.Comment, seen = 9)
         assertEquals(book, Notebook.fromJson(org.json.JSONObject(book.toJson().toString())))
         assertTrue(!book.shown && book.waiting)
         // Файл прошлой версии: папок и корзины ещё не было.
@@ -177,6 +187,73 @@ class InkModelTest {
         val merged = InkMerge.merge(base, Content(listOf(common, erasedThere, mine)), Content(listOf(common, erasedHere, other), Layer.START + theirs + empty))
         assertEquals(listOf(common, mine, other), merged.items)
         assertEquals(Layer.START + theirs, merged.layers)
+        // Слои и бумагу здесь не трогали — берём те, что на сервере: сосед мог их поменять.
+        val renamed = listOf(Layer(Layer.FIRST, "Чертёж"), theirs); val lined = PageStyle(step = 30f)
+        val same = InkMerge.merge(base, Content(listOf(common, mine)), Content(listOf(common), renamed, lined), ours = false)
+        assertEquals(renamed, same.layers); assertEquals(lined, same.style); assertEquals(listOf(common, mine), same.items)
+    }
+
+    @Test fun undoKeepsWhatTheOtherPersonDrew() {
+        val a = line(0f, 0f, 10f, 0f); val b = line(0f, 9f, 10f, 9f); val c = line(0f, 20f, 10f, 20f)
+        val mine = line(5f, 5f, 6f, 6f); val theirs = line(50f, 50f, 60f, 60f)
+        val was = Content(listOf(a, b, c)); val now = Content(listOf(a, c, mine))
+        // Пока я стирал одно и рисовал другое, рядом нарисовали своё и стёрли «a».
+        val together = Content(listOf(c, mine, theirs))
+        val undone = InkMerge.replay(together, now, was)
+        assertEquals("стёртое мной вернулось на своё место, стёртое другим — нет", listOf(b, c, theirs).map { it.id }, undone.items.map { it.id })
+        assertEquals(listOf(c, theirs, mine).map { it.id }.toSet(), InkMerge.replay(undone, was, now).items.map { it.id }.toSet())
+        // Рядом ничего не меняли — возвращается ровно то, что было.
+        assertTrue(InkMerge.replay(now, now, was) === was)
+    }
+
+    @Test fun liveNoteCrossesTheWire() {
+        val drawn = line(1f, 2f, 30f, 40f, place = Place(born = 1_798_300_000_123)); val gone = UUID.randomUUID()
+        val back = checkNotNull(LiveNote.decode(JSONObject(checkNotNull(LiveNote("p1", listOf(drawn), setOf(gone), "Аня").encode()))))
+        assertEquals("p1", back.page); assertEquals("Аня", back.who); assertEquals(setOf(gone), back.gone)
+        assertEquals(drawn.id, back.added.single().id); assertEquals(drawn.place, back.added.single().place)
+        assertNull("мусор — не повод падать", LiveNote.decode(JSONObject("""{"type":"ink","page":"p","add":"!!!"}""")))
+        assertNull(LiveNote.decode(JSONObject("""{"type":"ink"}""")))
+        // Огромная правка сразу не пересылается: придёт обычным обменом.
+        val random = kotlin.random.Random(1)
+        assertNull(LiveNote("p1", List(60) { line(*FloatArray(4_000) { random.nextFloat() * 1000 }) }, emptySet(), "").encode())
+    }
+
+    @Test fun commentsAreGroupedAndDated() {
+        fun one(id: String, parent: String?) = Comment(id, "p", parent, 0f, 0f, "Аня", false, "текст", 0, false)
+        val talks = talks(listOf(one("1", null), one("2", null), one("3", "1"), one("4", "1")))
+        assertEquals(listOf("1" to listOf("3", "4"), "2" to emptyList()), talks.map { it.head.id to it.replies.map { r -> r.id } })
+        val zone = ZoneId.of("Asia/Yekaterinburg"); val today = LocalDate.of(2026, 12, 27)
+        fun at(text: String) = whenWas(OffsetDateTime.parse(text).toInstant().toEpochMilli(), today, zone)
+        assertEquals("сегодня в 1:05", at("2026-12-26T20:05:00Z"))
+        assertEquals("вчера в 23:59", at("2026-12-26T18:59:00Z"))
+        assertEquals("1 декабря, 15:00", at("2026-12-01T10:00:00Z"))
+    }
+
+    @Test fun qubiteCardsStayThemselves() {
+        val mate = Mate(Mate.Kind.Task, "01900000-0000-7000-8000-0000000000a3", "me", date = "2027-01-15", time = "16:00")
+        val card = Card("https://q.test/planner?task=1", "Решить № 5", "Сила", "", false, Frame(200f, 50f, 400f, 80f), Place(1), mate = mate)
+        val link = Card("https://ya.ru", "Яндекс", "ya.ru", "", false, Frame(200f, 250f, 400f, 80f), Place(1))
+        val back = InkCodec.decode(InkCodec.encode(Content(listOf(card, link)))).items.map { it as Card }
+        assertEquals(listOf(mate, null), back.map { it.mate }); assertEquals(card.id, back[0].id)
+        assertEquals("копия — про то же дело", mate, (card.moved(10f, 0f) as Card).mate)
+        // Узнала новое — но для отмены и слияния это прежний предмет.
+        val news = back[0].known("Решить № 5 и № 7", "", mate.copy(done = true), back[0].frame)
+        assertEquals(card.id, news.id); assertEquals(card.place, news.place); assertTrue(news.mate!!.done)
+        assertEquals(1, InkMerge.merge(setOf(card.id), Content(listOf(news)), Content(listOf(card))).items.size)
+        assertNull("вид из новой версии — просто ссылка", Mate.of(mate.toJson().put("kind", "music.album")))
+    }
+
+    @Test fun qubiteCardsSayTheMainThing() {
+        val today = LocalDate.of(2026, 12, 27)
+        fun line(mate: Mate, note: String = "") = mate.line(note, today)
+        val task = Mate(Mate.Kind.Task, "1", "me"); val project = Mate(Mate.Kind.Project, "1", "me")
+        assertEquals("Без срока", line(task)); assertEquals("Пн, 28 дек", line(task.copy(date = "2026-12-28")))
+        assertEquals("Пт, 15 янв 2027, 16:00 · Сила", line(task.copy(date = "2027-01-15", time = "16:00"), "Сила"))
+        assertEquals("Сделано", line(task.copy(date = "2026-12-28", done = true)))
+        assertEquals("Дел пока нет", line(project)); assertEquals("3 из 21 дела", line(project.copy(count = 21, ready = 3))); assertEquals("3 из 11 дел", line(project.copy(count = 11, ready = 3)))
+        assertEquals("Листов: 5", line(Mate(Mate.Kind.Ink, "1", "me", count = 5))); assertEquals("Удалено в Qubite", line(task.copy(gone = true)))
+        assertTrue(task.copy(date = "2026-12-26").late(today)); assertFalse(task.copy(date = "2026-12-27").late(today)); assertFalse(task.copy(date = "2026-12-26", done = true).late(today))
+        assertEquals("/planner?task=1", task.path); assertEquals("/docs/1", Mate(Mate.Kind.Doc, "1", "me").path)
     }
 
     @Test fun layersDecideWhatIsSeenAndFree() {

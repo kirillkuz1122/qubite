@@ -22,6 +22,8 @@ class Selection(val page: DocPage, val items: List<InkItem>) {
  */
 class Lift(val page: DocPage, val items: List<InkItem>, val box: Box) {
     var turn = Turn.NONE
+    /** Рука уже повела, а не просто коснулась. */
+    var moved = false
     var picture: Bitmap? = null
     var scale = 1f
     var landed = -1L

@@ -1,10 +1,12 @@
 package online.qubiteapp.app.ink.view
 
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +17,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Framed
 import online.qubiteapp.app.ink.model.Gone
@@ -23,16 +27,24 @@ import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkMerge
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Layer
+import online.qubiteapp.app.ink.model.OutsideChange
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.Sheet
 import online.qubiteapp.app.ink.model.box
 
 /** Лист на экране: содержимое и место на общем полотне. */
 class DocPage(var info: PageInfo) {
     /** null — ещё читается с диска (или не читается вовсе — тогда [broken]). */
-    var content: Content? = null
+    var sheet: Sheet? = null
+    /** Что на экране. */
+    var content: Content?
+        get() = sheet?.shown
+        set(value) { sheet?.shown = checkNotNull(value) }
     var broken = false
+    /** Новость, которая пришла, пока лист читался или писался. */
+    var late: OutsideChange? = null
     var left = 0f
     var top = 0f
     /** Страница PDF картинкой. */
@@ -81,11 +93,16 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
     var saving by mutableStateOf(false); private set
     /** Кому сказать, что лист поменялся: какие места перерисовать (в единицах листа); null — весь. */
     private val watchers = ArrayList<(DocPage?, List<Box>?) -> Unit>()
+    /** Своя правка: новые предметы и стёртые. Уходит тем, кто рисует рядом ([online.qubiteapp.app.ink.sync.Live]). */
+    var onEdit: ((page: String, added: List<InkItem>, gone: Set<UUID>) -> Unit)? = null
     fun watch(who: (DocPage?, List<Box>?) -> Unit) { watchers += who }
     fun unwatch(who: (DocPage?, List<Box>?) -> Unit) { watchers -= who }
     private fun onChange(page: DocPage?, places: List<Box>?) = watchers.toList().forEach { it(page, places) }
+    /** Ластик ещё на листе: на экране уже новое, а правка не записана. Чужое пока ждёт. */
+    var hold = false
+        set(value) { field = value; while (!field) (later.removeFirstOrNull() ?: break)() }
+    private val later = ArrayDeque<() -> Unit>()
     private val writing = Mutex()
-    private val dirty = LinkedHashSet<String>()
     private var saveJob: Job? = null
     /** Сколько занимает запись: большой черновик незачем писать на диск после каждой буквы. */
     private var saveCost = 0L
@@ -113,16 +130,20 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
     }
 
     private suspend fun read(page: DocPage) {
-        if (page.content != null) return
-        val content = withContext(Dispatchers.IO) { store.content(id, page.info.id) }
-        if (page.content == null) { page.content = content; page.broken = content == null }
+        if (page.sheet != null) return
+        val (content, news) = withContext(Dispatchers.IO) { store.open(id, page.info.id) }
+        if (page.sheet == null) { page.sheet = content?.let { Sheet(it, news) }; page.broken = content == null }
         version++; onChange(page, null)
+        catchUp(page)
     }
+
+    /** Чужая тетрадь, где можно только смотреть: лист не меняется, что ни нажми. */
+    var closed by mutableStateOf(!book.mine && book.access < Access.Edit)
 
     /** Новое содержимое листов одним шагом отмены. [before] — если лист уже показан в новом виде (ластик). */
     fun edit(changes: List<Pair<DocPage, Content>>, key: String? = null, before: (DocPage) -> Content? = { it.content }) {
         val edits = changes.mapNotNull { (page, after) -> before(page)?.let { Edit(page.info.id, it, after) } }
-        if (edits.isEmpty()) return
+        if (edits.isEmpty() || closed) return
         val last = done.lastOrNull()
         if (key != null && last?.key == key && System.currentTimeMillis() - last.time < SAME_MS && last.edits.map { it.page } == edits.map { it.page })
             done[done.lastIndex] = Step(edits.mapIndexed { i, edit -> Edit(edit.page, last.edits[i].before, edit.after) }, key)
@@ -135,13 +156,49 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
     fun edit(page: DocPage, after: Content, key: String? = null) = edit(listOf(page to after), key)
 
     private fun put(page: DocPage, before: Content, after: Content) {
-        page.content = after
+        val difference = Difference(before, after); val gone = difference.gone.mapTo(HashSet()) { it.id }
+        page.sheet?.edit(before, after, difference.added.mapTo(HashSet()) { it.id }, gone)
         canUndo = done.isNotEmpty(); canRedo = undone.isNotEmpty()
-        dirty += page.info.id
         saving = true
-        if (saveJob?.isActive != true) saveJob = scope.launch(Dispatchers.Main.immediate) { delay(maxOf(SAVE_MS, saveCost * 5)); save() }
+        saveSoon()
         version++
-        onChange(page, changed(before, after))
+        onChange(page, difference.places)
+        if (difference.added.isNotEmpty() || gone.isNotEmpty()) onEdit?.invoke(page.info.id, difference.added, gone)
+    }
+    private fun saveSoon(wait: Long = maxOf(SAVE_MS, saveCost * 5)) { if (saveJob?.isActive != true) saveJob = scope.launch(Dispatchers.Main.immediate) { delay(wait); save() } }
+
+    /** Правка того, кто рисует рядом. Отмена её не трогает: у каждого своя. */
+    fun live(id: String, added: List<InkItem>, gone: Set<UUID>) {
+        if (hold) { later.addLast { live(id, added, gone) }; return }
+        look(page(id) ?: return) { it.live(added, gone, System.currentTimeMillis()) }
+    }
+    /** Связь с теми, кто рисует рядом, пропала. */
+    fun parted() { for (page in pages) page.sheet?.parted() }
+    /** Убрать с экрана чужое, которое так и не дошло до сервера. */
+    fun fade() { if (!hold) for (page in pages) look(page) { it.fade(System.currentTimeMillis()) } }
+
+    /** Перемена на экране, которой нет в отмене: перерисовать только её. */
+    private fun look(page: DocPage, change: (Sheet) -> Unit) {
+        val sheet = page.sheet ?: return; val before = sheet.shown
+        change(sheet)
+        if (sheet.shown === before) return
+        val difference = Difference(before, sheet.shown)
+        if (difference.added.isEmpty() && difference.gone.isEmpty()) return
+        version++
+        onChange(page, difference.places)
+    }
+
+    /** Карточки Qubite узнали новое: название, срок, «готово». Человек лист не правил, поэтому отменять нечего. */
+    fun know(page: DocPage, cards: List<Card>) {
+        val sheet = page.sheet ?: return
+        if (cards.isEmpty() || closed || hold) return
+        val news = cards.associateBy { it.id }
+        val places = page.items.filter { it.id in news }.flatMap { listOf(it.bounds, news.getValue(it.id).bounds) }
+        sheet.know(news)
+        saving = true
+        saveSoon()
+        version++
+        onChange(page, places)
     }
 
     fun undo() = step(done, undone) { it.after to it.before }
@@ -152,22 +209,31 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         val alive = step.edits.filter { page(it.page) != null }
         if (alive.isNotEmpty()) to.addLast(Step(alive))
         canUndo = done.isNotEmpty(); canRedo = undone.isNotEmpty()
-        for (edit in alive) { val (before, after) = pick(edit); page(edit.page)?.let { put(it, before, after) } }
+        for (edit in alive) { val (before, after) = pick(edit); page(edit.page)?.let { page -> page.content?.let { now -> put(page, now, InkMerge.replay(now, before, after)) } } }
     }
 
     /** Записать всё, что ещё не на диске. */
     fun flush(): Job = scope.launch(Dispatchers.Main.immediate) { save() }
 
     private suspend fun save() = writing.withLock {
-        while (dirty.isNotEmpty()) {
-            val page = page(dirty.first().also { dirty.remove(it) }) ?: continue
-            val content = page.content ?: continue
+        var mine = false
+        while (true) {
+            val page = pages.firstOrNull { it.sheet?.dirty == true } ?: break
+            val sheet = page.sheet ?: break; val step = sheet.begin()
             val start = System.nanoTime()
-            withContext(Dispatchers.IO) { store.save(id, page.info.id, content) }
+            val disk = try { withContext(Dispatchers.IO) { store.save(id, page.info.id, step) } } catch (error: IOException) {
+                // Кончилось место: нарисованное остаётся на экране, запись повторим.
+                Log.e("QubiteInk", "лист не записан", error)
+                sheet.failed(step); saveJob = null; saveSoon(RETRY_MS)
+                if (mine) onSaved()
+                return@withLock
+            }
+            sheet.done(step, disk); mine = mine || step.own
             saveCost = (System.nanoTime() - start) / 1_000_000
+            catchUp(page)
         }
         saving = false
-        onSaved()
+        if (mine) onSaved()
     }
 
     /** Место между листами [after] и следующим. */
@@ -181,7 +247,7 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         val near = pages.getOrNull(after)?.takeIf { it.info.pdfPage == null }
         val size = pages.getOrNull(after)?.info
         val page = DocPage(PageInfo.blank(between(after), near?.info?.paper ?: paper, size?.width ?: PageInfo.WIDTH, size?.height ?: PageInfo.HEIGHT))
-        page.content = content ?: Content(style = near?.content?.style?.takeIf { Copybook.sheet(it.template) < 0 } ?: PageStyle.PLAIN)
+        page.sheet = Sheet(content ?: Content(style = near?.content?.style?.takeIf { Copybook.sheet(it.template) < 0 } ?: PageStyle.PLAIN))
         insert(after + 1, page)
         // Чистый обычный лист записывать незачем: пустой файл — то же самое.
         page.content?.let { if (it.items.isNotEmpty() || it.style != PageStyle.PLAIN) put(page, it, it) }
@@ -198,7 +264,7 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         val at = pages.indexOf(page); val content = page.content ?: return
         if (at < 0) return
         val copy = DocPage(page.info.copy(id = UUID.randomUUID().toString(), position = between(at), revision = 0, edits = 1, sent = 0, read = 0))
-        copy.content = content.with(content.items.map { it.at(it.place) }); copy.picture = page.picture
+        copy.sheet = Sheet(content.with(content.items.map { it.at(it.place) })); copy.picture = page.picture
         insert(at + 1, copy)
         copy.content?.let { put(copy, it, it) }
     }
@@ -251,40 +317,49 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
 
     private fun pagesChanged() { layout(); pagesVersion++; onChange(null, null) }
 
-    /** Лист пришёл с другого устройства, пока тетрадь открыта. */
-    fun receive(info: PageInfo, before: Set<UUID>, content: Content) {
-        val page = page(info.id)
+    /** Лист пришёл с сервера, пока тетрадь открыта. */
+    fun receive(change: OutsideChange) {
+        if (hold) { later.addLast { receive(change) }; return }
+        val info = change.info; val page = page(info.id)
         if (page == null) {
-            pages = (pages + DocPage(info).also { it.content = content }).sortedBy { it.info.position }
+            pages = (pages + DocPage(info).also { it.sheet = Sheet(change.content, change.news) }).sortedBy { it.info.position }
             pagesChanged(); return
         }
-        val local = page.content ?: return
+        val sheet = page.sheet
+        val busy = sheet?.writing ?: !page.broken
+        if (busy) { page.late = change; return }
         val moved = page.info.position != info.position || page.info.width != info.width || page.info.height != info.height
         page.info = info
-        page.content = if (info.id in dirty) InkMerge.merge(before, local, content) else content
+        if (sheet == null) { page.sheet = Sheet(change.content, change.news); page.broken = false } else sheet.receive(change.content, change.news, change.known)
         if (moved) { pages = pages.sortedBy { it.info.position }; pagesChanged() }
-        // Старые шаги отмены вернули бы лист без чужих штрихов.
-        done.removeAll { step -> step.edits.any { it.page == info.id } }; undone.removeAll { step -> step.edits.any { it.page == info.id } }
-        canUndo = done.isNotEmpty(); canRedo = undone.isNotEmpty()
+        if (page.sheet?.dirty == true) saveSoon()
         version++
         onChange(page, null)
     }
+    private fun catchUp(page: DocPage) { page.late?.let { change -> page.late = null; if (page in pages) receive(change) } }
 
     companion object {
         /** Промежуток между листами. */
         const val GAP = 36f
         private const val SAVE_MS = 300L
+        private const val RETRY_MS = 5_000L
         private const val UNDO = 200
         private const val SAME_MS = 1_500L
-
-        /** Какие места отличаются: рамки добавленного и убранного. null — проще перерисовать всё. */
-        fun changed(before: Content, after: Content): List<Box>? {
-            if (before.layers != after.layers || before.style != after.style) return null
-            val old = before.items.mapTo(HashSet()) { it.id }; val new = after.items.mapTo(HashSet()) { it.id }
-            val touched = after.items.filter { it.id !in old } + before.items.filter { it.id !in new }
-            // Состав тот же — поменялся порядок.
-            if (touched.isEmpty()) return null
-            return if (touched.size > 40) listOfNotNull(touched.box()) else touched.map { it.bounds }
-        }
     }
+}
+
+/** Чем один вид листа отличается от другого. */
+class Difference(before: Content, after: Content) {
+    private val old = before.items.mapTo(HashSet()) { it.id }
+    private val new = after.items.mapTo(HashSet()) { it.id }
+    val added = after.items.filter { it.id !in old }
+    val gone = before.items.filter { it.id !in new }
+    /** Какие места перерисовать: рамки добавленного и убранного. null — проще всё. */
+    val places: List<Box>? = (added + gone).let { touched -> when {
+        before.layers != after.layers || before.style != after.style -> null
+        // Состав тот же — поменялся порядок.
+        touched.isEmpty() -> null
+        touched.size > 40 -> listOfNotNull(touched.box())
+        else -> touched.map { it.bounds }
+    } }
 }

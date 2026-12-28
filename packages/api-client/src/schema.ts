@@ -2921,6 +2921,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/ink/board': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Что положить на доску: свои документы, дела, проекты и события. */
+    get: operations['ink_board_find'];
+    put?: never;
+    /** Свежее состояние карточек листа. Удалённого и чужого в ответе нет. */
+    post: operations['ink_board'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/ink/join': {
     parameters: {
       query?: never;
@@ -3382,6 +3400,26 @@ export interface paths {
      *     если Qubite открыт, — чтобы проверить канал.
      */
     post: operations['send_test_notice'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/notifications/upcoming': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Напоминания на двое суток вперёд. Приложение на планшете ставит по ним свои будильники:
+     *     напоминание приходит вовремя и без сети, и без службы push.
+     */
+    get: operations['upcoming_notices'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -5542,6 +5580,8 @@ export interface components {
     };
     /** @description Вопрос агенту про обведённый кусок страницы. */
     InkAsk: {
+      /** @description Подумать дольше: для трудной задачи. Обычно ответ приходит за пару секунд. */
+      deep?: boolean;
       /** @description Прошлые вопросы и ответы про эту же картинку, до 8. */
       history?: components['schemas']['InkAskTurn'][];
       /** @description Картинка обведённого (PNG, JPEG или WebP), standard base64, до 4 МБ. */
@@ -5557,6 +5597,41 @@ export interface components {
     InkAskTurn: {
       answer: string;
       question: string;
+    };
+    InkBoard: {
+      cards: components['schemas']['InkCard'][];
+    };
+    InkBoardAsk: {
+      /** @description Что лежит на листе, до 200. */
+      ids: string[];
+    };
+    /** @description Карточка: то, что видно на листе. */
+    InkCard: {
+      /** @description Срок дела или день события по часам Qubite: `2026-12-28`. */
+      date?: string | null;
+      /** @description Дело сделано, проект в архиве. */
+      done: boolean;
+      /** Format: uuid */
+      id: string;
+      /** @description `docs.page`, `planner.task`, `planner.project` или `calendar.event`. */
+      kind: string;
+      /** @description Начало документа, заметка к делу или проекту, место события. */
+      note: string;
+      /**
+       * Format: int64
+       * @description С этой версией дело отмечают выполненным.
+       */
+      revision: number;
+      /**
+       * Format: int64
+       * @description Сколько дел в проекте и сколько из них сделано.
+       */
+      tasks: number;
+      /** Format: int64 */
+      tasks_done: number;
+      /** @description `16:00`; у события на весь день и дела без времени — нет. */
+      time?: string | null;
+      title: string;
     };
     /** @description Что поменять у тетради; чего нет — остаётся. */
     InkChange: {
@@ -5661,7 +5736,7 @@ export interface components {
       /** @description `owner` — своя; иначе её открыли по ссылке: `view`, `comment` или `edit`. */
       access: string;
       cover?: components['schemas']['InkCover'] | null;
-      /** @description Папка; пусто — без папки. */
+      /** @description Папка; пусто — без папки. У чужой тетради папка, предмет и привязка не видны. */
       folder: string;
       /** @description Где нашлось: лист и места строк на нём. Только у поиска. */
       hits: components['schemas']['InkHit'][];
@@ -5900,6 +5975,11 @@ export interface components {
       | 'summary'
       | 'notes';
     InkThink: {
+      /**
+       * @description Подумать дольше. Без этого — сразу: чтение и проверка от раздумий лучше не становятся
+       *     (замеры — docs/engineering/INK_FORMAT.md), а человек ждёт.
+       */
+      deep?: boolean;
       /** @description Последняя картинка — образцы почерка (прописи). */
       hand?: boolean;
       /** @description PNG, JPEG или WebP, standard base64, до четырёх по 4 МБ. */
@@ -7309,6 +7389,22 @@ export interface components {
     };
     Toggle: {
       enabled: boolean;
+    };
+    /** @description Напоминание, которое ещё впереди. */
+    UpcomingNotice: {
+      /** Format: date-time */
+      at: string;
+      body: string;
+      /**
+       * Format: uuid
+       * @description Дело, о котором напомнят.
+       */
+      object_id: string;
+      title: string;
+      why: string;
+    };
+    UpcomingNotices: {
+      items: components['schemas']['UpcomingNotice'][];
     };
     /** @enum {string} */
     UpdateReason: 'restore';
@@ -15722,6 +15818,91 @@ export interface operations {
       };
     };
   };
+  ink_board_find: {
+    parameters: {
+      query?: {
+        /** @description Слова из названия; пусто — то, что меняли недавно. */
+        q?: string;
+        /** @description Только один вид: `docs.page`, `planner.task`, `planner.project` или `calendar.event`. */
+        kind?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Свежие сверху, до 40; только из открытых человеку разделов */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkBoard'];
+        };
+      };
+      /** @description Незнакомый вид или длинный поиск */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет права читать Рисование */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_board: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkBoardAsk'];
+      };
+    };
+    responses: {
+      /** @description Карточки */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InkBoard'];
+        };
+      };
+      /** @description Больше 200 карточек */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет права читать Рисование */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
   ink_join: {
     parameters: {
       query?: never;
@@ -17071,6 +17252,35 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['NoticeItem'];
+        };
+      };
+      /** @description Нужно войти */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  upcoming_notices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ранние сверху */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UpcomingNotices'];
         };
       };
       /** @description Нужно войти */

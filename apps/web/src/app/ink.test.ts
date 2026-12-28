@@ -30,6 +30,8 @@ it('в приложении — тетради планшета, свежие п
   expect(all.items.map((i) => i.id)).toEqual(['b', 'a']);
   expect(all.shelf).toEqual({ state: 'offline', paper: 'lines' });
   expect(all.items[1]?.cover).toBe('/__ink/cover/a?v=1');
+  // Старое приложение чужих тетрадей не знает: всё своё.
+  expect(all.items[1]?.access).toBe('owner');
 });
 
 it('поиск — по названию на планшете и по почерку с сервера', () => {

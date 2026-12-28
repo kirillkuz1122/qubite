@@ -200,7 +200,9 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
   test.describe('ПК', () => {
     test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: true });
 
-    test('край, окно и панель уведомлений не захватывают жесты', async ({ page }, info) => {
+    test('край и уведомления не захватывают жесты, а окно смахивается пальцем', async ({
+      page,
+    }, info) => {
       const server = await mockSync(page);
       server.notices.push(notice(1));
       await page.goto('/home');
@@ -233,10 +235,80 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
       const head = (await sheet.locator('.q-sheet-head').boundingBox())!;
       const start = { x: head.x + head.width / 2, y: head.y + head.height / 2 };
       await touch.start(start);
-      await touch.move({ ...start, y: start.y + 150 });
-      await touch.end();
-      await expect(sheet).toBeVisible();
+      await touch.move({ ...start, y: start.y + 50 });
+      await expect.poll(() => translation(sheet, 'y')).toBeGreaterThan(35);
       await shot(page, info, 'sheet-desktop');
+      await touch.end();
+      await expect(sheet).toHaveCSS('transform', 'none');
+      // Планшет лёжа — тоже сенсорный экран: окно смахивается и там (D-1174). Мышь его не тянет.
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x, start.y + 300, { steps: 6 });
+      await page.mouse.up();
+      await expect(sheet).toBeVisible();
+      // Мышь выделила текст, а с выделенным текстом жест не начинается (D-1140).
+      await page.evaluate(() => getSelection()?.removeAllRanges());
+      await touch.start(start);
+      await touch.move({ ...start, y: start.y + 320 });
+      await touch.end();
+      await expect(sheet).toHaveCount(0);
+    });
+
+    test('боковое меню прячется и вытягивается пальцем (D-1181)', async ({ page }, info) => {
+      await mockSync(page);
+      await page.goto('/planner');
+      const menu = page.locator('.side');
+      const show = page.getByRole('button', { name: 'Показать меню' });
+      const column = () =>
+        page.locator('.main-in').evaluate((el) => {
+          return Math.round(
+            el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft),
+          );
+        });
+      await expect(page.locator('[data-screen="planner"]')).toBeVisible();
+      const shown = await column();
+      const touch = await touchInput(page);
+
+      // Потянул: страница едет следом. Вернул палец — всё на прежних местах.
+      await touch.start({ x: 210, y: 700 });
+      await touch.move({ x: 90, y: 700 });
+      await expect.poll(() => translation(menu, 'x')).toBeLessThan(-100);
+      const half = await column();
+      expect(half).toBeLessThan(shown - 40);
+      expect(half).toBeGreaterThan(shown - 90);
+      await shot(page, info, 'side-half');
+      await touch.move({ x: 200, y: 700 });
+      await touch.end();
+      await expect(menu).toHaveCSS('transform', 'none');
+      await expect.poll(column).toBe(shown);
+
+      // Смахнул — страница заняла место меню; после перезагрузки так же.
+      await touch.start({ x: 210, y: 700 });
+      await touch.move({ x: 60, y: 700 });
+      await touch.end();
+      await expect(show).toBeVisible();
+      await expect.poll(column).toBe(shown - 124);
+      await expect(page.locator('.main')).toHaveCSS('transform', 'none');
+      await shot(page, info, 'side-away');
+      await page.reload();
+      await expect(show).toBeVisible();
+      await expect.poll(column).toBe(shown - 124);
+
+      // От края — обратно.
+      const again = await touchInput(page);
+      await again.start({ x: 40, y: 500 });
+      await again.move({ x: 260, y: 500 });
+      await again.end();
+      await expect(show).toHaveCount(0);
+      await expect(menu).toHaveCSS('transform', 'none');
+      await expect.poll(column).toBe(shown);
+
+      // Мышью и с клавиатуры — кнопкой.
+      await page.getByRole('button', { name: 'Спрятать меню' }).click();
+      await expect(show).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: 'Спрятать меню' })).toBeFocused();
+      await expect.poll(column).toBe(shown);
     });
   });
 });

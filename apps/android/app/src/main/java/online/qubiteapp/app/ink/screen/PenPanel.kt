@@ -17,12 +17,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,9 +41,9 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.InkSettings
+import online.qubiteapp.app.ui.BigSheet
 import online.qubiteapp.app.ui.ButtonKind
-import online.qubiteapp.app.ui.DotIcons
-import online.qubiteapp.app.ui.IconButton
+import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
@@ -70,7 +68,7 @@ private fun Choose(label: String, now: Deed, pick: (Deed) -> Unit) {
     val c = LocalColors.current
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { open = !open }.padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { open = !open }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) { QText(label, QText.ui, c.ink, Modifier.weight(1f)); QText(now.title, QText.small, c.orangeInk) }
     if (open) FlowRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,13 +88,13 @@ private class Reading(val pressure: Float, val tilt: Int, val turn: Int, val abo
 
 /** Проверка пера: рисуйте — видно, что планшет получает от стилуса на самом деле. */
 @Composable
-fun PenCheck(settings: InkSettings, close: () -> Unit) {
+fun PenCheck(settings: InkSettings, close: () -> Unit) = BigSheet(close, wide = true) {
     val c = LocalColors.current
     var now by remember { mutableStateOf<Reading?>(null) }
     var usual by remember { mutableStateOf<Float?>(null) }
     var fitted by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { QText("Проверка пера", QText.window, c.ink, Modifier.weight(1f)); IconButton(DotIcons.Close, "Закрыть", close) }
+    Head("Проверка пера", close)
+    Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         QText("Проведите несколько линий: слабо, как обычно и сильно. Наклоните перо, нажмите кнопку, подержите его над экраном.", QText.small, c.mute)
         val r = now
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -125,7 +123,7 @@ fun PenCheck(settings: InkSettings, close: () -> Unit) {
 @Composable
 private fun Fact(label: String, value: String?, modifier: Modifier) {
     val c = LocalColors.current; val shape = RoundedCornerShape(12.dp)
-    Column(modifier.clip(shape).background(c.panel).border(1.dp, c.line, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.clip(shape).background(c.panel).border(1.dp, c.line, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         QText(label, QText.micro, c.mute, maxLines = 1); QText(value ?: "—", QText.window, c.ink, maxLines = 1)
     }
 }

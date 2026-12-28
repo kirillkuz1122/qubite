@@ -8,8 +8,10 @@
 //!
 //! Рядом: [`files`] — картинки, звук и шаблоны тетради; [`versions`] — прошлые состояния
 //! листов; [`think`] — чтение почерка, проверка решений и другие задачи для модели;
-//! [`people`] — ссылки, доступ другим и комментарии; [`live`] — рисование вдвоём.
+//! [`people`] — ссылки, доступ другим и комментарии; [`live`] — рисование вдвоём;
+//! [`board`] — документы, дела и события карточками на листе.
 
+pub mod board;
 pub mod files;
 pub mod live;
 pub mod people;
@@ -280,7 +282,7 @@ pub struct InkItem {
     /// Страница для обложки (у поиска — первая найденная), если её картинка уже пришла.
     #[sqlx(skip)]
     cover: Option<InkCover>,
-    /// Папка; пусто — без папки.
+    /// Папка; пусто — без папки. У чужой тетради папка, предмет и привязка не видны.
     folder: String,
     subject: String,
     /// Дело, проект или событие, к которому относится тетрадь.
@@ -396,7 +398,9 @@ pub async fn list(
     let mut items: Vec<InkItem> = sqlx::query_as(
         "SELECT o.id, o.title, n.kind, o.revision, o.updated_at, \
              (SELECT count(*) FROM ink_pages p WHERE p.notebook_id = o.id AND p.trashed_at IS NULL) AS pages, \
-             n.folder, n.subject, n.target_id, n.trashed_at, \
+             CASE WHEN o.owner_id = $1 THEN n.folder ELSE '' END AS folder, \
+             CASE WHEN o.owner_id = $1 THEN n.subject ELSE '' END AS subject, \
+             CASE WHEN o.owner_id = $1 THEN n.target_id END AS target_id, n.trashed_at, \
              CASE WHEN o.owner_id = $1 THEN 'owner' ELSE m.access END AS access, \
              (SELECT count(*) FROM ink_members x WHERE x.notebook_id = o.id) AS members, \
              c.page_id AS cover_page, c.revision AS cover_revision \
@@ -540,6 +544,12 @@ async fn notebook(
     .fetch_one(&mut *conn)
     .await
     .map_err(db_error)?;
+    // Как хозяин раскладывает свои тетради, другим знать незачем.
+    let (folder, subject, target_id) = if access == InkAccess::Owner {
+        (folder, subject, target_id)
+    } else {
+        Default::default()
+    };
     let pages = sheets(conn, object.id, false).await?;
     let trash = sheets(conn, object.id, true).await?;
     let attached = qubite_objects::files::attachments(conn, object.id)
@@ -1341,6 +1351,9 @@ pub struct InkAsk {
     /// Прошлые вопросы и ответы про эту же картинку, до 8.
     #[serde(default)]
     history: Vec<InkAskTurn>,
+    /// Подумать дольше: для трудной задачи. Обычно ответ приходит за пару секунд.
+    #[serde(default)]
+    deep: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -1416,6 +1429,7 @@ pub async fn ask(
                 input_tokens: 0,
                 max_output_tokens: 4_000,
                 job_id: None,
+                quick: !input.deep,
             },
             &[Image {
                 mime: mime.to_owned(),
