@@ -44,7 +44,7 @@ class TourTest : TabletTest() {
 
     /** Как человек выполнил бы каждую пробу. Счёт на листе здесь пропускаем: рукой по осям цифры не написать. */
     private fun Desk.ways(): Map<String, () -> Unit> = mapOf(
-        "write" to { pen(wave(300f)); finger(width * .5f, height * .55f, width * .5f, height * .35f) },
+        "write" to { pen(wave(300f)); pause(1_000); finger(width * .5f, height * .55f, width * .5f, height * .35f) },
         "pens" to { press("Маркер"); pen(wave(370f)); press("Маркер") },
         "steady" to { press("Стабилизация"); pen(wave(300f)) },
         "colors" to { val row = place("Голубой"); finger(row.exactCenterX() + 60, row.exactCenterY(), row.exactCenterX() - 90, row.exactCenterY(), ms = 500); pen(wave(300f)) },
@@ -89,7 +89,7 @@ class TourTest : TabletTest() {
                 // Одна неудача не прячет остальные.
                 val trouble = try { way(); if (see("Получилось!", 12_000) == null) "не заметил, что получилось" else null } catch (error: AssertionError) { error.message } catch (error: IllegalStateException) { error.message }
                 if (trouble != null) { failed += "${topic.key}: $trouble"; shoot("o-net-${topic.key}") } else if (i % 5 == 2) shot("o2-${topic.key}")
-                if (i < Coach.TRIED.lastIndex) press(if (trouble == null) "Дальше" else "Пропустить")
+                if (i < Coach.TRIED.lastIndex) press(if (trouble == null) "Дальше" else "Пропустить", top = true)
             }
             assertEquals("пробы, которые не прошли", emptyList<String>(), failed)
         } } }

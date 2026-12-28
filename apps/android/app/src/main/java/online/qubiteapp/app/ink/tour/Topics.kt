@@ -66,7 +66,7 @@ class Trial(val view: InkView, val doc: InkDocument, val settings: InkSettings, 
     /** Нарисованное и вставленное человеком. */
     val fresh get() = page.items.filter { it.place.born !in 1..count }
     val lost get() = count - kept.size
-    val copies get() = kept.size > count
+    val copies get() = page.items.size > count
     val chosen get() = view.selection != null
     val turned get() = settings.palette.name != palette
     val taken get() = InkClipboard.items !== copied && InkClipboard.items.isNotEmpty()
