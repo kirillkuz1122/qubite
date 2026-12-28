@@ -1,0 +1,155 @@
+package online.qubiteapp.app.ink.hand
+
+import kotlin.math.exp
+import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.Turn
+import online.qubiteapp.app.ink.model.tight
+
+/**
+ * Одна буква, как её написал человек. Штрихи и размеры — в высотах строчной буквы, начало — левый край, низ строки — ноль.
+ * [live] — из строки, написанной подряд, а не из клетки прописей; тогда известно и что стояло рядом: [before] и [after]
+ * (пробел — край слова), какая буква шла следом ([next]) и через какой просвет ([gap]).
+ */
+class Piece(
+    val sign: Char, val strokes: List<InkStroke>, val shape: Shape, val live: Boolean = false, val before: Char = ' ', val after: Char = ' ', val cost: Float = .3f,
+) {
+    val width get() = shape.width
+    var next: Piece? = null; internal set
+    var gap = 0f; internal set
+}
+
+/**
+ * Почерк человека по его прописям. Клетки дают каждую букву отдельно, а строки, написанные подряд, программа сама режет на
+ * буквы: так видно, как он пишет на самом деле — размер, просветы, соседние буквы.
+ */
+class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, List<InkStroke>>>) {
+    /** Буква строки: какой знак и какие штрихи по счёту; [cost] — насколько не похоже на образцы. */
+    class Cut(val sign: Char, val from: Int, val to: Int, val cost: Float)
+
+    val pieces: List<Piece>
+    private val signs: Map<Char, List<Piece>>
+    /** Просветы между буквами одного слова, по возрастанию, без крайностей. */
+    val gaps: List<Float>
+    /** Сколько разных знаков знает. */
+    val size get() = signs.size
+
+    init {
+        val printed = ArrayList<Piece>()
+        // Кириллицу и латиницу человек вписывает разного размера: у каждой своя высота строчной.
+        fun height(low: String) = cells.filter { it.first in low }.mapNotNull { (_, s) -> box(s)?.height }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
+        val own = height(LOW).takeIf { it > 0 } ?: 30f; val latin = height(LOW_LATIN).takeIf { it > 0 } ?: own
+        for ((sign, strokes) in cells) { val x = (if (sign in 'a'..'z' || sign in 'A'..'Z') latin else own).coerceAtLeast(4f); printed += piece(sign, strokes, x, 0f) ?: continue }
+        val bank = printed.groupBy { it.sign }
+        val written = rows.flatMap { (text, strokes) -> live(text, strokes, bank) }
+        // Разрез иногда ошибается: буква, не похожая ни на одну другую такую же, — не образец.
+        val all = (printed + written).groupBy { it.sign }
+        val good = written.filter { one -> val others = all.getValue(one.sign).filter { it !== one }; others.size < 2 || others.minOf { it.shape.unlike(one.shape) } < SAME }.toHashSet()
+        for (one in good) if (one.next !in good) one.next = null
+        pieces = printed + written.filter { it in good }
+        signs = pieces.groupBy { it.sign }
+        gaps = written.filter { it.next != null }.map { it.gap }.sorted().let { it.subList(it.size / 6, it.size - it.size / 6) }.ifEmpty { listOf(.25f) }
+    }
+
+    operator fun get(sign: Char): List<Piece> = signs[sign].orEmpty()
+    /** Буква или, если её нет, она же другого размера: прописная из строчной и наоборот. Второе — во сколько раз увеличить. */
+    fun find(sign: Char): Pair<List<Piece>, Float>? {
+        signs[sign]?.let { return it to 1f }
+        val other = if (sign.isLowerCase()) sign.uppercaseChar() else sign.lowercaseChar()
+        return signs[other]?.takeIf { other != sign }?.let { it to if (other.isLowerCase()) 1.5f else .68f }
+    }
+
+    private fun piece(sign: Char, strokes: List<InkStroke>, x: Float, base: Float, live: Boolean = false, before: Char = ' ', after: Char = ' ', cost: Float = .3f): Piece? {
+        val area = box(strokes) ?: return null
+        return Piece(sign, strokes.map { it.turned(Turn(1 / x, 0f, -area.left / x, -base / x)) }, Shape.of(strokes, x, base), live, before, after, cost)
+    }
+
+    /** Буквы строки, которую человек написал подряд. */
+    private fun live(text: String, strokes: List<InkStroke>, bank: Map<Char, List<Piece>>): List<Piece> {
+        val cuts = cut(text, strokes, bank)
+        if (cuts.isEmpty()) return emptyList()
+        fun area(c: Cut) = checkNotNull(box(strokes.subList(c.from, c.to)))
+        val low = cuts.filter { it.to > it.from && it.sign in LOW }.map(::area)
+        if (low.size < 3) return emptyList()
+        val x = low.map { it.height }.sorted()[low.size / 2].coerceAtLeast(1f)
+        // Строка гуляет вверх-вниз: у каждого места свой низ — по соседним буквам.
+        fun level(at: Float): Float { var sum = 0f; var weight = 0f; for (b in low) { val d = (at - b.cx) / (x * 9); val w = exp(-d * d) + 1e-6f; sum += w * b.bottom; weight += w }; return sum / weight }
+        val out = ArrayList<Piece>(); var last: Piece? = null; var right = 0f
+        val spaced = HashSet<Int>().apply { var n = -1; for (c in text) if (c == ' ') add(n) else n++ }
+        cuts.forEachIndexed { n, one ->
+            if (one.to == one.from || one.cost > POOR) { last = null; return@forEachIndexed }
+            val b = area(one); val start = n - 1 in spaced
+            val made = piece(one.sign, strokes.subList(one.from, one.to), x, level(b.cx), true, if (n == 0 || start) ' ' else cuts[n - 1].sign, if (n in spaced) ' ' else cuts.getOrNull(n + 1)?.sign ?: ' ', one.cost) ?: return@forEachIndexed
+            last?.takeIf { !start }?.let { it.next = made; it.gap = (b.left - right) / x }
+            out += made; last = made; right = b.right
+        }
+        return out
+    }
+
+    companion object {
+        /** Строчные без хвостов вверх и вниз: по ним мерят высоту. */
+        const val LOW = "авгеиклмнопстхчшъыьэюяжз"
+        const val LOW_LATIN = "aceimnorsuvwxz"
+        private const val POOR = .62f
+        private const val SAME = .24f
+        /** Штрихов в одной букве не больше. */
+        const val MOST = 4
+
+        fun box(strokes: List<InkStroke>): Box? = strokes.map { it.tight }.reduceOrNull(Box::union)
+
+        /** Высота строчной буквы и низ строки на глаз, пока буквы неизвестны. */
+        fun scale(strokes: List<InkStroke>): Pair<Float, Float> {
+            val boxes = strokes.map { it.tight }; val heights = boxes.map { it.height }.sorted()
+            val x = heights[(heights.size * 6 / 10).coerceAtMost(heights.lastIndex)].coerceAtLeast(1f)
+            val lows = boxes.filter { it.height > x * .4f }.map { it.bottom }.sorted()
+            return x to (lows.getOrNull(lows.size / 2) ?: boxes.maxOf { it.bottom })
+        }
+
+        /**
+         * Разрезать строку [strokes] на буквы известного текста [text]: каждой — от нуля до [MOST] штрихов подряд, чтобы вместе вышло
+         * дешевле всего. Штрихи — в том порядке, в каком писали.
+         */
+        fun cut(text: String, strokes: List<InkStroke>, bank: Map<Char, List<Piece>>): List<Cut> {
+            val signs = text.filter { it != ' ' }; val n = signs.length; val m = strokes.size
+            if (n == 0 || m == 0 || m > n * MOST) return emptyList()
+            val spaced = BooleanArray(n); var k = -1; for (c in text) if (c == ' ') { if (k >= 0) spaced[k] = true } else k++
+            val (x, base) = scale(strokes); val boxes = strokes.map { it.tight }
+            val shapes = HashMap<Int, Shape>(); val known = HashMap<Long, Float>()
+            fun shape(from: Int, count: Int) = shapes.getOrPut(from * 8 + count) { Shape.of(strokes.subList(from, from + count), x, base) }
+            fun like(sign: Char, from: Int, count: Int) = known.getOrPut((sign.code.toLong() shl 32) or (from * 8L + count)) {
+                val exact = bank[sign]; val samples = exact ?: bank[if (sign.isLowerCase()) sign.uppercaseChar() else sign.lowercaseChar()]
+                if (samples == null) .6f + .1f * (count - 1) else samples.minOf { shape(from, count).cost(it.shape) } + if (exact == null) .1f else 0f
+            }
+            val best = Array(n + 1) { FloatArray(m + 1) { Float.MAX_VALUE } }; val took = Array(n + 1) { IntArray(m + 1) }; best[0][0] = 0f
+            for (i in 0 until n) for (from in 0..m) {
+                if (best[i][from] == Float.MAX_VALUE) continue
+                for (count in 0..minOf(MOST, m - from)) {
+                    var cost = if (count == 0) SKIP else like(signs[i], from, count)
+                    if (count > 0) {
+                        if (from > 0) {
+                            val gap = ((from until from + count).minOf { boxes[it].left } - (maxOf(0, from - 3) until from).maxOf { boxes[it].right }) / x
+                            cost += if (i > 0 && spaced[i - 1]) { if (gap > .35f) 0f else .7f + minOf(1f, .35f - gap) } else if (gap < 1f) 0f else .6f + minOf(1f, gap - 1f)
+                            if (gap < -.45f) cost += minOf(1.5f, (-gap - .45f) * 1.2f)
+                        }
+                        if (hollow(boxes, from, count, x)) cost += .8f
+                    }
+                    if (best[i][from] + cost < best[i + 1][from + count]) { best[i + 1][from + count] = best[i][from] + cost; took[i + 1][from + count] = count }
+                }
+            }
+            // Лишняя точка или хвостик в конце строки — не беда.
+            var at = (maxOf(0, m - 2)..m).minBy { best[n][it].let { cost -> if (cost == Float.MAX_VALUE) cost else cost + (m - it) } }
+            if (best[n][at] == Float.MAX_VALUE) return emptyList()
+            val out = ArrayList<Cut>(n)
+            for (i in n downTo 1) { val count = took[i][at]; out += Cut(signs[i - 1], at - count, at, if (count == 0) SKIP else like(signs[i - 1], at - count, count)); at -= count }
+            return out.asReversed()
+        }
+        private const val SKIP = 1.1f
+
+        /** Внутри группы штрихов большая дыра: это уже две буквы. */
+        fun hollow(boxes: List<Box>, from: Int, count: Int, x: Float): Boolean {
+            var right = boxes[from].right
+            for (i in from + 1 until from + count) { if (boxes[i].left - right > x * .55f) return true; right = maxOf(right, boxes[i].right) }
+            return false
+        }
+    }
+}

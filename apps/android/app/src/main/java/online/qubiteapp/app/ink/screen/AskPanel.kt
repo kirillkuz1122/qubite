@@ -97,12 +97,12 @@ class AskState(val cut: Cut) {
     /** Одна подсказка: думать остаётся человеку. Прошлые подсказки модель видит и не повторяется. */
     suspend fun hint(context: Context) = turn("Подсказка") {
         val said = turns.filter { it.question == "Подсказка" }.joinToString("\n") { it.answer }
-        Think.ask(context, "hint", listOf(cut.picture), if (said.isEmpty()) "" else "Уже подсказали:\n$said\nПодскажи следующее.").text
+        Think.ask(context, "hint", listOf(cut.picture), if (said.isEmpty()) "" else "Уже подсказали:\n$said\nПодскажи следующее.", cut.strokes).text
     }
 
     /** Модель читает условие и составляет план, считает программа — с единицами. */
     suspend fun calc(context: Context) = turn("Посчитай") {
-        val reply = Think.ask(context, "calc", listOf(cut.picture))
+        val reply = Think.ask(context, "calc", listOf(cut.picture), draft = cut.strokes)
         reply.data?.let { Solve.plan(it).text } ?: reply.text
     }
 
@@ -110,7 +110,7 @@ class AskState(val cut: Cut) {
     suspend fun graph(context: Context, view: InkView): Boolean {
         var done = false
         turn("Построй график") {
-            val draft = Think.ask(context, "formula", listOf(cut.picture)).data?.let(Graphs::read) ?: return@turn "Не нашёл здесь формулу, которую можно построить. Обведите её отдельно, без лишнего."
+            val draft = Think.ask(context, "formula", listOf(cut.picture), draft = cut.strokes).data?.let(Graphs::read) ?: return@turn "Не нашёл здесь формулу, которую можно построить. Обведите её отдельно, без лишнего."
             view.insertGraph(draft.curves, draft.params, draft.span, cut.area, cut.page); done = true
             "График построен рядом. Числа в нём можно двигать."
         }
@@ -121,7 +121,7 @@ class AskState(val cut: Cut) {
     suspend fun scheme(context: Context, view: InkView, size: Float): Boolean {
         var done = false
         turn("Сделай схему начисто") {
-            val scheme = Think.ask(context, "diagram", listOf(cut.picture)).data?.let { Schemes.read(it, cut.area, size, InkStroke.INK_COLOR) } ?: return@turn "Не увидел здесь блоков и стрелок. Обведите схему целиком."
+            val scheme = Think.ask(context, "diagram", listOf(cut.picture), draft = cut.strokes).data?.let { Schemes.read(it, cut.area, size, InkStroke.INK_COLOR) } ?: return@turn "Не увидел здесь блоков и стрелок. Обведите схему целиком."
             view.insertScheme(scheme, cut.page, cut.ids); done = true
             "Схема начисто. Блоки можно двигать и править."
         }
@@ -145,7 +145,7 @@ class AskState(val cut: Cut) {
 
     /** Проверить по шагам: пометки ложатся на лист, здесь — итог. */
     suspend fun check(context: Context, view: InkView) = turn("Проверь") {
-        val reply = Think.ask(context, "check", listOf(cut.picture))
+        val reply = Think.ask(context, "check", listOf(cut.picture), draft = cut.strokes)
         val data = reply.data ?: return@turn reply.text
         val marks = data.optJSONArray("steps")?.objects().orEmpty().mapNotNull { step ->
             val b = step.optJSONArray("box")?.takeIf { it.length() == 4 } ?: return@mapNotNull null

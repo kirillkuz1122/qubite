@@ -1,100 +1,121 @@
 package online.qubiteapp.app.ink.hand
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
-import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Turn
-import online.qubiteapp.app.ink.model.tight
 
 /**
- * Пишет текст почерком человека: буквы берутся из его прописей ([MyHand]), каждая — чуть иначе, чем в прошлый раз. Знаки,
- * которых в прописях нет (тире, кавычки, стрелка, ≤), дорисовываются простыми штрихами.
+ * Пишет текст почерком человека. Буквы — его собственные пробы ([Hand]): программа подбирает их так, чтобы как можно больше
+ * стояло подряд, как он когда-то и написал, а соседи были похожи на настоящих; одна и та же проба рядом не повторяется.
+ * Знаки, которых в прописях нет (тире, кавычки, стрелка, ≤), дорисовываются простыми штрихами.
  *
  * Ничего не знает про экран и листы: возвращает штрихи относительно начала строки, поэтому легко проверяется.
  */
-class Scribe(private val glyphs: Map<String, List<Glyph>>, private val look: Look, seed: Int = 1) {
-    /** [height] — высота строчной буквы в единицах листа, [neat] — красивый почерк, иначе быстрый: с наклоном, связками и качкой. */
+class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
+    /** [height] — высота строчной буквы в единицах листа, [neat] — ровный почерк, иначе живой: строка и размер гуляют, как у человека. */
     data class Look(val height: Float = 15f, val neat: Boolean = true, val color: Int = InkStroke.INK_COLOR, val pen: PenKind = PenKind.Pen, val size: Float = 2.6f)
     /** Написанная строка: начало базовой линии — в нуле. */
     class Row(val strokes: List<InkStroke>, val width: Float)
 
     private val random = Random(seed)
-    private val last = HashMap<String, Int>()
-    /** Какой высоты человек пишет строчные в прописях: по ней буквы приводятся к нужному размеру. */
-    private val natural: Float = LOW.mapNotNull { glyphs[it.toString()] }.flatten().mapNotNull { glyph -> glyph.strokes.map { it.tight }.reduceOrNull(Box::union)?.height }.sorted().let { if (it.isEmpty()) 30f else it[it.size / 2] }.coerceAtLeast(4f)
-    private val k = look.height / natural
+    private val used = HashMap<Piece, Float>()
+    private val loose = if (look.neat) .4f else 1f
+    /** Случайное отклонение около нуля, обычно не больше [by]. */
+    private fun stray(by: Float) = (random.nextFloat() + random.nextFloat() + random.nextFloat() - 1.5f) / 1.5f * 2 * by * loose
 
-    /** Чего в прописях не хватает для этого текста: без этих букв останутся пропуски. */
-    fun missing(text: String): List<String> = text.filter { !it.isWhitespace() }.map { letter(it).first.toString() }.distinct().filter { find(it) == null && !drawn(it[0]) }
+    /** Место знака в слове: [level] 1 — степень, −1 — индекс. */
+    private class Slot(val sign: Char, val level: Int)
 
-    private fun jitter(by: Float) = if (look.neat) (random.nextFloat() - .5f) * by * .5f else (random.nextFloat() - .5f) * by * 1.6f
-
-    /** Буква и её место: 1 — степень, −1 — индекс. */
-    private fun letter(c: Char): Pair<Char, Int> { val up = "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c); val low = "₀₁₂₃₄₅₆₇₈₉".indexOf(c); return if (up >= 0) '0' + up to 1 else if (low >= 0) '0' + low to -1 else c to 0 }
-
-    private fun find(sign: String): Pair<List<Glyph>, Float>? {
-        glyphs[sign]?.takeIf { it.isNotEmpty() }?.let { return it to 1f }
-        // Прописной буквы нет — берём строчную покрупнее, и наоборот.
-        val other = if (sign == sign.lowercase()) sign.uppercase() else sign.lowercase()
-        return glyphs[other]?.takeIf { it.isNotEmpty() && other != sign }?.let { it to if (other == other.lowercase()) 1.5f else .68f }
+    /** Слово по знакам: `x²`, `x^2` и `x^(12)` — степени, `v₀` — индекс. */
+    private fun slots(word: String): List<Slot> {
+        val out = ArrayList<Slot>(); var raised = 0; var i = 0
+        while (i < word.length) {
+            val c = word[i++]; val up = UP.indexOf(c); val low = LOW.indexOf(c)
+            when {
+                c == '^' -> { raised = 1; if (word.getOrNull(i) == '(') { i++; raised = 2 } }
+                raised == 2 && c == ')' -> raised = 0
+                up >= 0 -> out += Slot('0' + up, 1)
+                low >= 0 -> out += Slot('0' + low, -1)
+                else -> { out += Slot(c, if (raised > 0) 1 else 0); if (raised == 1 && !word.getOrElse(i) { ' ' }.isLetterOrDigit()) raised = 0 }
+            }
+        }
+        return out
     }
 
-    /** Другая проба той же буквы, чем в прошлый раз. */
-    private fun pick(sign: String, all: List<Glyph>): Glyph { val n = if (all.size == 1) 0 else ((last[sign] ?: random.nextInt(all.size)) + 1) % all.size; last[sign] = n; return all[n] }
+    /** Чего в прописях не хватает для этого текста: без этих букв останутся пропуски. */
+    fun missing(text: String): List<String> = text.split(Regex("\\s+")).flatMap(::slots).map { it.sign }.distinct().filter { hand.find(it) == null && !drawn(it) }.map(Char::toString)
 
-    /** Ширина слова на глаз — чтобы решить, где перенести строку, не рисуя его. */
-    fun measure(word: String): Float = write(word, dry = true).width
+    /** Просвет, обычный для этого человека. */
+    private val usual = hand.gaps[hand.gaps.size / 2]
+    private fun part(slot: Slot) = if (slot.level == 0) 1f else .62f
 
-    /** Написать строку. [dry] — только измерить: выбор проб букв не сдвигается. */
-    fun write(text: String, dry: Boolean = false): Row {
-        val h = look.height; val out = ArrayList<InkStroke>(); var x = 0f; var level = 0; var end: FloatArray? = null
-        val drift = random.nextFloat() * 6.28f; var i = 0
-        fun put(strokes: List<InkStroke>, at: Float, up: Float, scale: Float, link: Boolean) {
-            val tilt = jitter(.05f); val grow = scale * (1 + jitter(.06f)); val lift = up + (if (look.neat) 0f else sin(x / (h * 9) + drift) * h * .09f) + jitter(h * .06f)
-            val turn = Turn.move(at, lift) * Turn.around(0f, 0f, grow, tilt)
-            // Быстрый почерк наклонён вправо: верх буквы уходит вперёд.
-            val lean = if (look.neat) 0f else .16f
-            val made = strokes.map { s -> val t = s.turned(turn); InkStroke(look.pen, look.color, look.size, if (lean == 0f) t.points else t.mapped({ px, py -> px - (py - lift) * lean }, { _, py -> py }).points) }
-            val first = made.firstOrNull()?.takeIf { it.count > 1 }
-            // Связка: в быстром письме перо не отрывается между буквами, если они кончаются и начинаются внизу.
-            val from = end
-            if (link && !look.neat && from != null && first != null && abs(first.y(0) - from[1]) < h * .75f && first.x(0) > from[0] - h * .2f && first.x(0) - from[0] < h * 1.1f) out += bridge(from[0], from[1], first.x(0), first.y(0))
-            out += made
-            end = made.lastOrNull()?.let { floatArrayOf(it.x(it.count - 1), it.y(it.count - 1)) }
+    /** Ширина текста на глаз — чтобы решить, где перенести строку, не рисуя его. */
+    fun measure(text: String): Float = text.split(' ').filter { it.isNotEmpty() }.sumOf { word ->
+        slots(word).sumOf { slot ->
+            val found = hand.find(slot.sign)
+            val width = when { found != null -> found.first.map { it.width }.average().toFloat() * found.second; drawn(slot.sign) -> draw(slot.sign, 1f).second; else -> .8f }
+            ((width + usual) * part(slot)).toDouble()
         }
-        while (i < text.length) {
-            val (c, set) = letter(text[i]); i++
-            if (c == '^') { level = 1; if (text.getOrNull(i) == '(') { i++; level = 2 }; continue }
-            if (level == 2 && c == ')') { level = 0; continue }
-            if (c.isWhitespace()) { x += h * (.95f + jitter(.2f)); end = null; level = 0; continue }
-            val at = if (set != 0) set else if (level > 0) 1 else 0
-            val part = if (at == 0) 1f else .62f; val up = if (at > 0) -h * 1.05f else if (at < 0) h * .32f else 0f
-            val sign = c.toString(); val found = find(sign)
-            val gap = h * (if (look.neat) .2f else .13f) + jitter(h * .06f)
-            when {
-                found != null -> {
-                    val glyph = if (dry) found.first.first() else pick(sign, found.first); val scale = k * part * found.second
-                    put(glyph.strokes, x, up, scale, link = c.isLetter() && at == 0); x += glyph.width * scale + gap
+    }.toFloat() * look.height + (text.count { it == ' ' }) * SPACE * look.height
+
+    /** Пробы букв слова: дешевле всего вместе. null — буквы нет. */
+    private fun choose(slots: List<Slot>): List<Piece?> {
+        class Way(val cost: Float, val from: Int)
+        val all = slots.map { hand.find(it.sign)?.first ?: listOf(null) }
+        val ways = ArrayList<List<Way>>()
+        for ((n, some) in all.withIndex()) {
+            val before = if (n > 0) slots[n - 1].sign else ' '; val after = slots.getOrNull(n + 1)?.sign ?: ' '
+            ways += some.map { piece ->
+                var own = random.nextFloat() * .25f
+                if (piece != null) {
+                    own += (if (piece.live) 0f else .8f) + piece.cost * .5f + (used[piece] ?: 0f) * .9f
+                    if (piece.live && piece.before == before) own -= .3f
+                    if (piece.live && piece.after == after) own -= .3f
                 }
-                drawn(c) -> { val (lines, width) = draw(c, h * part); put(lines.map(::line), x, up, 1f, link = false); x += width + gap }
-                // Буквы нет — оставляем место: видно, что пропущено.
-                else -> { x += h * .8f; end = null }
+                if (n == 0) Way(own, -1) else {
+                    val last = ways[n - 1]; val at = last.indices.minBy { last[it].cost + if (piece != null && all[n - 1][it]?.next === piece) 0f else JOIN }
+                    Way(own + last[at].cost + if (piece != null && all[n - 1][at]?.next === piece) 0f else JOIN, at)
+                }
             }
-            if (level == 1 && !text.getOrElse(i) { ' ' }.isLetterOrDigit()) level = 0
+        }
+        val out = ArrayList<Piece?>(); var at = ways.last().indices.minBy { ways.last()[it].cost }
+        for (n in all.indices.reversed()) { out += all[n][at]; at = ways[n][at].from }
+        for (piece in out) if (piece != null) used[piece] = (used[piece] ?: 0f) * .6f + 1
+        return out.asReversed()
+    }
+
+    /** Написать строку. */
+    fun write(text: String): Row {
+        val h = look.height; val out = ArrayList<InkStroke>(); var x = 0f
+        for ((n, word) in text.split(' ').filter { it.isNotEmpty() }.withIndex()) {
+            if (n > 0) x += h * (SPACE + stray(.15f))
+            val slots = slots(word); if (slots.isEmpty()) continue
+            val pieces = choose(slots); val start = x
+            val grow = 1 + stray(.03f); val lift = stray(.05f); val slope = stray(.012f)
+            for ((i, slot) in slots.withIndex()) {
+                val piece = pieces[i]; val part = part(slot)
+                val up = h * ((if (slot.level > 0) -1.05f else if (slot.level < 0) .32f else 0f) + lift + stray(.03f)) + (x - start) * slope
+                val gap = pieces.getOrNull(i + 1).let { next -> if (piece != null && next != null && piece.next === next) piece.gap else usual + (hand.gaps[random.nextInt(hand.gaps.size)] - usual) * loose }
+                if (piece != null) {
+                    val k = h * part * grow * (1 + stray(.02f)) * (if (piece.sign == slot.sign) 1f else checkNotNull(hand.find(slot.sign)).second)
+                    val turn = Turn(k, 0f, x, up)
+                    for (s in piece.strokes) out += InkStroke(look.pen, look.color, look.size, s.turned(turn).points)
+                    x += piece.width * k
+                } else if (drawn(slot.sign)) {
+                    val (lines, width) = draw(slot.sign, h * part)
+                    for (line in lines) out += line(line).turned(Turn.move(x, up)); x += width
+                } else x += h * .8f // Буквы нет — оставляем место: видно, что пропущено.
+                x += h * part * if (i < slots.lastIndex) gap else 0f
+            }
         }
         return Row(out, x)
     }
 
     private fun line(xy: FloatArray): InkStroke = InkStroke(look.pen, look.color, look.size, FloatArray(xy.size * 2) { val i = it / 4; when (it % 4) { 0 -> xy[i * 2]; 1 -> xy[i * 2 + 1]; 2 -> .5f; else -> i * 12f } })
-    private fun bridge(ax: Float, ay: Float, bx: Float, by: Float): InkStroke {
-        val sag = look.height * .12f
-        return InkStroke(look.pen, look.color, look.size, FloatArray(7 * 4) { val i = it / 4; val t = i / 6f; when (it % 4) { 0 -> ax + (bx - ax) * t; 1 -> ay + (by - ay) * t + sag * 4 * t * (1 - t); 2 -> .32f; else -> i * 8f } })
-    }
 
     /** Подчёркнуть от руки: почти прямая линия шириной [width] чуть ниже строки. */
     fun underline(width: Float): InkStroke { val a = random.nextFloat() * 6f; return line(FloatArray(26) { val i = it / 2; if (it % 2 == 0) width * i / 12f else look.height * (.55f + .035f * sin(a + i * .8f)) }) }
@@ -150,7 +171,14 @@ class Scribe(private val glyphs: Map<String, List<Glyph>>, private val look: Loo
         }
     }
 
-    private companion object { /** Строчные без хвостов вверх и вниз. */ const val LOW = "авгеиклмнопстхчшъыьэюяaceimnorsuvwxz" }
+    private companion object {
+        const val UP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        const val LOW = "₀₁₂₃₄₅₆₇₈₉"
+        /** Пробел между словами, в высотах строчной. */
+        const val SPACE = 1.35f
+        /** Поставить рядом две буквы, которые рядом не писали. */
+        const val JOIN = .55f
+    }
 }
 
 /** Строка конспекта. */

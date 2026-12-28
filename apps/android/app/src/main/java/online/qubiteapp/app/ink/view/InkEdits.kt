@@ -7,7 +7,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import online.qubiteapp.app.ink.engine.PenStabilizer
 import online.qubiteapp.app.ink.engine.Steady
-import online.qubiteapp.app.ink.hand.Glyph
+import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Pages
 import online.qubiteapp.app.ink.hand.Scribe
@@ -212,7 +212,7 @@ fun InkView.steady(steady: Steady) = replace { s ->
 val InkView.steadyable get() = selection?.items?.any { it is InkStroke && it.raw != null && !it.shape } == true
 
 /** Что обведено: картинка вместе с тем, что под ней, и какое место листа на ней. */
-class Cut(val page: DocPage, val picture: Bitmap, val area: Box, val ids: Set<UUID>)
+class Cut(val page: DocPage, val picture: Bitmap, val area: Box, val ids: Set<UUID>, val strokes: List<InkStroke> = emptyList())
 
 fun InkView.selectionPicture(): Cut? {
     val s = selection ?: return null
@@ -220,7 +220,7 @@ fun InkView.selectionPicture(): Cut? {
     val area = if (doc.canvas) box else Box(maxOf(0f, box.left), maxOf(0f, box.top), minOf(s.page.info.width, box.right), minOf(s.page.info.height, box.bottom))
     val content = s.page.content ?: return null
     val shown = if (s.page.info.pdfPage != null) content else content.with(s.items)
-    return Cut(s.page, painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area), area, s.ids)
+    return Cut(s.page, painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area), area, s.ids, s.items.filterIsInstance<InkStroke>())
 }
 
 // ------------------------------------------------------------ проверка решения
@@ -316,7 +316,7 @@ fun InkView.rescheme(old: Scheme, new: Scheme) = swap(old, new)
  * Написать почерком человека: на этом листе — под тем, что уже есть, дальше — на следующих. Одним шагом отмены, а на экране
  * буквы появляются по одной ([InkView.onScribed]).
  */
-fun InkView.writeByHand(notes: List<Note>, glyphs: Map<String, List<Glyph>>, look: Scribe.Look, seed: Int) {
+fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: Int) {
     finish()
     val first = pageAt(width / 2f, (height + topInset) / 2f)?.takeIf { it.content != null } ?: doc.pages.firstOrNull { it.content != null } ?: return
     if (!writable(first)) return
@@ -332,8 +332,8 @@ fun InkView.writeByHand(notes: List<Note>, glyphs: Map<String, List<Glyph>>, loo
         return Pages.Place(left, page.info.width - 36f, Math.ceil((from + look.height * 1.5f) / rule.toDouble()).toFloat() * rule - rule * .12f, low, step)
     }
     val used = first.items.box()?.bottom
-    val heads = Scribe(glyphs, look.copy(height = look.height * 1.25f, color = if (look.color == InkStroke.INK_COLOR) 0xFF1F5FBF.toInt() else look.color), seed + 1)
-    val laid = Pages(Scribe(glyphs, look, seed), heads, look.height).lay(notes) { n ->
+    val heads = Scribe(hand, look.copy(height = look.height * 1.25f, color = if (look.color == InkStroke.INK_COLOR) 0xFF1F5FBF.toInt() else look.color), seed + 1)
+    val laid = Pages(Scribe(hand, look, seed), heads, look.height).lay(notes) { n ->
         if (n == 0) free += first else {
             // Следующий чистый лист, а нет — новый такой же.
             val next = doc.pages.getOrNull(doc.pages.indexOf(free.last()) + 1)?.takeIf { it.content != null && it.items.isEmpty() && it.info.pdfPage == null }

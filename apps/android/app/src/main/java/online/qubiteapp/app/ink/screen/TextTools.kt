@@ -121,7 +121,7 @@ fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var text by remember(cut) { mutableStateOf<String?>(null) }
     var error by remember(cut) { mutableStateOf<String?>(null) }
-    fun read() { error = null; scope.launch { try { text = Think.ask(context, "markdown", listOf(cut.picture)).text } catch (problem: IOException) { error = problem.message ?: "Нет связи с Qubite" } } }
+    fun read() { error = null; scope.launch { try { text = Think.ask(context, "markdown", listOf(cut.picture), draft = cut.strokes).text } catch (problem: IOException) { error = problem.message ?: "Нет связи с Qubite" } } }
     LaunchedEffect(cut) { read() }
     Sheet("Печатным текстом", close, wide) {
         val ready = text

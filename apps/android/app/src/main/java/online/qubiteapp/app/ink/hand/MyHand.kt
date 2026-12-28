@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -20,15 +18,12 @@ import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
-import online.qubiteapp.app.ink.sync.InkSync
+import online.qubiteapp.app.ink.sync.Handwriting
 import online.qubiteapp.app.ink.view.PagePainter
 
-/** Один написанный знак: штрихи относительно начала клетки и строки, на которой он стоит. */
-class Glyph(val strokes: List<InkStroke>, val width: Float)
-
 /**
- * Почерк человека: прописи ([Copybook]) и исправления, которые он сделал, когда его прочитали неверно. Отсюда берутся
- * образцы для чтения и буквы, которыми планшет пишет сам.
+ * Почерк человека: прописи ([Copybook]) и исправления, которые он сделал, когда его прочитали неверно. По ним планшет и читает
+ * его руку, и пишет ею сам ([Hand]).
  */
 object MyHand {
     /** Одна тетрадь прописей на аккаунт: на всех планшетах она одна и та же. */
@@ -46,70 +41,37 @@ object MyHand {
         return id
     }
 
-    private class Cache(val stamp: String, val glyphs: Map<String, List<Glyph>>, val rows: List<Pair<String, List<InkStroke>>>)
+    private class Cache(val stamp: String, val hand: Hand) { val reader by lazy { Reader(hand) } }
     @Volatile private var cache: Cache? = null
-    @Volatile private var picture: Pair<String, ByteArray?>? = null
 
-    private fun read(context: Context): Cache {
-        val book = book(context)
-        val stamp = book?.let { b -> b.id + b.pages.joinToString { "${it.id}:${it.edits}" } }.orEmpty()
+    /** Прописи режутся на буквы доли секунды, но не на главном потоке. */
+    @Synchronized private fun read(context: Context): Cache {
+        val book = book(context); val fixes = fixes(context)
+        val stamp = book?.let { b -> b.id + b.pages.joinToString { "${it.id}:${it.edits}" } }.orEmpty() + fixes.joinToString { it.first.name }
         cache?.let { if (it.stamp == stamp) return it }
-        val glyphs = LinkedHashMap<String, MutableList<Glyph>>(); val rows = ArrayList<Pair<String, List<InkStroke>>>()
+        val cells = ArrayList<Pair<Char, List<InkStroke>>>(); val rows = ArrayList<Pair<String, List<InkStroke>>>()
         val store = InkStore.of(context)
         for (page in book?.pages.orEmpty()) {
             val content = store.content(checkNotNull(book).id, page.id) ?: continue
             val sheet = Copybook.sheet(content.style.template)
             if (sheet < 0) continue
-            for ((cell, strokes) in Copybook.written(sheet, content.items.filterIsInstance<InkStroke>().filter { !it.shape })) {
-                val area = strokes.box() ?: continue
-                if (cell.line) rows += cell.text to strokes
-                else glyphs.getOrPut(cell.text) { ArrayList() } += Glyph(strokes.map { it.turned(Turn.move(-area.left, -cell.base)) }, area.width)
-            }
+            // Порядок письма важен: по нему буквы и узнаются.
+            for ((cell, strokes) in Copybook.written(sheet, content.items.filterIsInstance<InkStroke>().filter { !it.shape }.sortedBy { it.place.born }))
+                if (cell.line) rows += cell.text to strokes else cells += cell.text.single() to strokes.map { it.turned(Turn.move(0f, -cell.base)) }
         }
-        return Cache(stamp, glyphs, rows).also { cache = it }
+        // Исправленное прочитано верно — это такая же строка его рукой.
+        for ((_, fix) in fixes) if (Handwriting.lines(fix.second).size == 1) rows += fix
+        return Cache(stamp, Hand(cells, rows)).also { cache = it }
     }
 
-    fun glyphs(context: Context): Map<String, List<Glyph>> = read(context).glyphs
+    fun hand(context: Context): Hand = read(context).hand
     /** Сколько разных знаков уже знает. */
-    fun known(context: Context) = glyphs(context).size
+    fun known(context: Context) = hand(context).size
 
-    /**
-     * Лист образцов для чтения: каждая буква человека, под ней — печатная; ниже — строки и прошлые исправления.
-     * null — человек ещё ничего не написал.
-     */
-    fun sheet(context: Context): ByteArray? {
-        val hand = read(context); val fixes = fixes(context)
-        val stamp = hand.stamp + fixes.joinToString { it.first.name }
-        picture?.let { (old, bytes) -> if (old == stamp) return bytes }
-        val bytes = if (hand.glyphs.isEmpty() && hand.rows.isEmpty() && fixes.isEmpty()) null else InkSync.png(draw(hand, fixes.map { it.second }))
-        picture = stamp to bytes
-        return bytes
-    }
-
-    private const val W = 1_500
-    private fun draw(hand: Cache, fixes: List<Pair<String, List<InkStroke>>>): Bitmap {
-        val columns = 15; val cw = W / columns; val ch = 128
-        // Две лучшие пробы каждой буквы — картинка остаётся разборчивой.
-        val cells = hand.glyphs.flatMap { (sign, all) -> all.take(2).map { sign to it } }
-        val rows = (hand.rows + fixes).takeLast(14)
-        val top = (cells.size + columns - 1) / columns * ch
-        val bitmap = Bitmap.createBitmap(W, top + rows.size * 104 + 10, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap).apply { drawColor(Color.WHITE) }
-        val painter = PagePainter(); val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1565C0.toInt(); textSize = 26f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
-        cells.forEachIndexed { i, (sign, glyph) ->
-            val x = i % columns * cw; val y = i / columns * ch
-            val area = glyph.strokes.box() ?: return@forEachIndexed
-            canvas.save(); canvas.translate(x + cw / 2f - area.cx, y + 66f); for (s in glyph.strokes) painter.draw(canvas, s, 1f, false); canvas.restore()
-            canvas.drawText(sign, x + cw / 2f, y + ch - 8f, label)
-        }
-        label.textAlign = Paint.Align.LEFT; label.textSize = 22f
-        rows.forEachIndexed { i, (text, strokes) ->
-            val area = strokes.box() ?: return@forEachIndexed
-            val y = top + i * 104f; val k = minOf(1f, 70f / area.height.coerceAtLeast(1f), (W - 20f) / area.width.coerceAtLeast(1f))
-            canvas.save(); canvas.translate(10 - area.left * k, y + 4 - area.top * k); canvas.scale(k, k); for (s in strokes) painter.draw(canvas, s, k, false); canvas.restore()
-            canvas.drawText(text, 10f, y + 96f, label)
-        }
-        return bitmap
+    /** Черновое чтение по его же буквам, строка за строкой; пусто — прописей мало или написанное на них не похоже. */
+    fun draft(context: Context, strokes: List<InkStroke>): String {
+        val reader = read(context).reader
+        return Handwriting.lines(strokes.filter { !it.shape && it.count > 1 }).mapNotNull(reader::read).joinToString("\n")
     }
 
     // ------------------------------------------------------------ исправления

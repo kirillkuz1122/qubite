@@ -94,12 +94,12 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
             val before = phrases.takeWhile { it !== phrase }.joinToString(" ") { it.text }
             val quick = try { guess(next, before) } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.i("QubiteHand", "планшет не прочитал", error); emptyList() }
             if (quick.isNotEmpty()) { phrase.text = quick.first(); if (phrase === now) variants = quick.drop(1).take(4); tell() }
-            delay(500)
+            delay(250)
             phrase.reading = true; tell()
             try {
                 val picture = withContext(Dispatchers.Default) { MyHand.picture(next) } ?: return@launch
                 val hints = (if (quick.isEmpty()) "" else "Варианты планшета: " + quick.joinToString(" | ")) + (if (before.isEmpty()) "" else "\nДо этого написано: ${before.takeLast(200)}")
-                val exact = Think.ask(context, "read", listOf(picture), hints.trim()).text.trim()
+                val exact = Think.ask(context, "read", listOf(picture), hints.trim(), next).text.trim()
                 if (exact.isNotEmpty()) {
                     if (phrase === now) variants = (listOf(phrase.text) + variants).filter { it.isNotEmpty() && it != exact }.distinct().take(4)
                     phrase.text = exact

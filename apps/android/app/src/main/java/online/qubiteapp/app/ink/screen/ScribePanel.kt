@@ -31,7 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import online.qubiteapp.app.ink.hand.Glyph
+import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
@@ -58,8 +58,8 @@ import online.qubiteapp.app.ui.Sheet
 @Composable
 fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, start: String, lessons: List<Lesson>, wide: Boolean, close: () -> Unit) = Sheet("Моим почерком", close, wide) {
     val c = LocalColors.current; val scope = rememberCoroutineScope()
-    val glyphs by produceState<Map<String, List<Glyph>>?>(null) { value = withContext(Dispatchers.IO) { MyHand.glyphs(activity) } }
-    val known = glyphs ?: return@Sheet
+    val hand by produceState<Hand?>(null) { value = withContext(Dispatchers.IO) { MyHand.hand(activity) } }
+    val known = hand ?: run { Thinking(); return@Sheet }
     if (known.size < 15) {
         QText("Сначала покажите, как вы пишете: впишите буквы в прописи. Это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
         QButton("Открыть прописи", { close(); EditorActivity.open(activity, MyHand.openBook(activity)) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
@@ -101,7 +101,7 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
         return@Sheet
     }
     QText("# в начале строки — заголовок, - — пункт списка.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
-    Segmented(listOf(true to "Красивый", false to "Быстрый"), settings.scribeNeat, { settings.scribeNeat = it }, Modifier.fillMaxWidth())
+    Segmented(listOf(false to "Как в жизни", true to "Поровнее"), settings.scribeNeat, { settings.scribeNeat = it }, Modifier.fillMaxWidth())
     QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.padding(top = 12.dp))
     val look = Scribe.Look(settings.scribeSize, settings.scribeNeat, settings.color(), settings.pen, settings.size())
     val missing = remember(text, known) { Scribe(known, look).missing(text) }

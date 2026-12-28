@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.box
@@ -36,7 +37,7 @@ object Reading {
         val unread = found.filter { (line, _) -> key(line.strokes) !in memory }
         for (part in unread.chunked(PER_PICTURE * PICTURES)) {
             val answer = try { Think.ask(context, "lines", part.chunked(PER_PICTURE).mapIndexed { i, rows -> strips(rows.map { it.first.strokes }, i * PER_PICTURE) },
-                "Варианты планшета:\n" + part.withIndex().joinToString("\n") { (i, row) -> "${i + 1}: ${row.first.variants.take(2).joinToString(" | ")}" }) }
+                "Черновики планшета, первый — по прописям этого человека, буквы в нём надёжнее, но слов он не знает:\n" + part.withIndex().joinToString("\n") { (i, row) -> "${i + 1}: ${(listOf(MyHand.draft(context, row.first.strokes)) + row.first.variants.take(2)).filter { it.isNotBlank() }.joinToString(" | ")}" }) }
             // Без сети и без доступа к модели остаётся чтение планшета.
             catch (error: IOException) { Log.i("QubiteSync", "модель не прочитала: ${error.message}"); break }
             for (one in answer.data?.optJSONArray("lines")?.objects().orEmpty()) part.getOrNull(one.optInt("n") - 1)?.let { memory[key(it.first.strokes)] = one.optString("t").trim() }

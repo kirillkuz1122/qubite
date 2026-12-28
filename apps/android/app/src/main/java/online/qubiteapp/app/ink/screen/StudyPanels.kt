@@ -180,7 +180,7 @@ private object Workbook {
                 pages.forEachIndexed { n, index ->
                     withContext(Dispatchers.Main) { tell("Страница ${index + 1}: ищу задания (${n + 1} из ${pages.size})…") }
                     val image = pdf.picture(index, 1_600) ?: return@forEachIndexed; val high = W * image.height / image.width
-                    val tasks = Think.ask(activity, "workbook", listOf(image), hand = false).data?.optJSONArray("tasks")?.objects().orEmpty()
+                    val tasks = Think.ask(activity, "workbook", listOf(image)).data?.optJSONArray("tasks")?.objects().orEmpty()
                     for (task in tasks) {
                         val b = task.optJSONArray("box")?.takeIf { it.length() == 4 } ?: continue
                         // Немного запаса: рамка модели бывает впритык.
