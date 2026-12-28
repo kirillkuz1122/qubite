@@ -62,6 +62,12 @@ class SumsTest {
     }
 
     /** Черновик для модели: пример остаётся примером, даже когда плюс похож на умножение, а строка слов — словами. */
+    /** Тире, подчёркивание, черта: высоты у строки нет, и мерить её нечем. */
+    @Test fun flatLineIsNotAnExample() {
+        val dash = listOf(InkStroke(PenKind.Pen, 0, 2f, FloatArray(40) { if (it % 4 == 0) it * 3f else if (it % 4 == 1) 50f else .5f }))
+        val sums = Sums(hand, emptyMap()); assertNull(sums.read(dash) { it }); assertTrue(sums.guesses.isEmpty())
+    }
+
     @Test fun draftKeepsTheSigns() {
         val sums = Sums(hand, emptyMap()); val letters = Reader(hand)
         assertEquals("4+3=", draft(row("4+3=", 30f, 9, tilt = .38f), letters, sums)); assertEquals("12+34=46", draft(row("12+34=46", 30f, 12), letters, sums))
