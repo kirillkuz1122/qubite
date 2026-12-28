@@ -1,11 +1,6 @@
 package online.qubiteapp.app.ink
 
-import android.graphics.Bitmap
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.io.File
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Paper
@@ -20,24 +15,6 @@ import org.junit.runner.RunWith
 /** Жесты, как во всём Qubite (D-1103, D-1140…D-1143): панели и окна тянутся за пальцем и смахиваются. */
 @RunWith(AndroidJUnit4::class)
 class GesturesTest : TabletTest() {
-    /** Палец через систему, как настоящий: его видят и лист, и панели. [stop] — где задержаться посередине. */
-    private fun finger(ax: Float, ay: Float, bx: Float, by: Float, ms: Long = 260, middle: (() -> Unit)? = null) {
-        val start = SystemClock.uptimeMillis(); val steps = (ms / 16).toInt().coerceAtLeast(4)
-        fun send(action: Int, x: Float, y: Float, at: Long) {
-            val e = MotionEvent.obtain(start, at, action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-            assertTrue(tools.uiAutomation.injectInputEvent(e, true)); e.recycle()
-        }
-        send(MotionEvent.ACTION_DOWN, ax, ay, start)
-        for (i in 1..steps) {
-            SystemClock.sleep(16)
-            send(MotionEvent.ACTION_MOVE, ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps, SystemClock.uptimeMillis())
-            if (i == steps / 2 && middle != null) middle()
-        }
-        send(MotionEvent.ACTION_UP, bx, by, SystemClock.uptimeMillis())
-        tools.waitForIdleSync(); SystemClock.sleep(700)
-    }
-    private fun shoot(name: String) { tools.uiAutomation.takeScreenshot()?.let { p -> File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
-
     @Test fun sidePanelsFollowTheFinger() = open(listOf(stroke(circle(500f, 500f, 120f))), canvas = false) {
         val far = InkStore.of(app).create("Соседняя тетрадь", false, Paper.Lines)
         try {

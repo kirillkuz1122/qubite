@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -108,7 +110,7 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
         BasicTextField(
             text, { text = it },
             Modifier.offset { IntOffset(x.roundToInt() - 6, y.roundToInt() - 6) }.width(with(density) { (typing.frame.width * scale).toDp() } + 12.dp)
-                .border(1.dp, c.sky, RoundedCornerShape(4.dp)).padding(4.dp).focusRequester(focus),
+                .border(1.dp, c.sky, RoundedCornerShape(4.dp)).padding(4.dp).focusRequester(focus).semantics { contentDescription = "Текст на листе" },
             textStyle = TextStyle(
                 Color(Brushes.visible(color, settings.darkPaper)), (size * scale / density.density / density.fontScale).sp, fontFamily = remember(look.font) { FontFamily(Typeface(Faces.type(Face.of(look.font)))) },
                 drawStyle = if (look.hollow) Stroke(size * scale * RichText.HOLLOW, join = StrokeJoin.Round) else null,

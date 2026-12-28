@@ -243,6 +243,6 @@ class EditorActivity : ComponentActivity() {
         fun intent(context: Context, id: String, page: String? = null, at: FloatArray? = null): Intent = Intent(context, EditorActivity::class.java).putExtra(ID, id).putExtra(PAGE, page).putExtra(AT, at)
         fun open(context: Context, id: String, page: String? = null, at: FloatArray? = null) = context.startActivity(intent(context, id, page, at))
         /** Попробовать умение [topic] из обучения на отдельном листе. */
-        fun practise(context: Context, topic: String) = context.startActivity(Intent(context, EditorActivity::class.java).putExtra(TOPIC, topic))
+        fun practice(context: Context, topic: String): Intent = Intent(context, EditorActivity::class.java).putExtra(TOPIC, topic)
     }
 }

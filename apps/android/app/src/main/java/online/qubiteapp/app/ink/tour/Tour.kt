@@ -77,7 +77,7 @@ fun TourSheet(activity: Activity, settings: InkSettings, wide: Boolean, close: (
                     }
                 }
                 if (shown == SIGNS) Signs { open = it }
-                else if (shown != null) Topics.of(shown)?.let { topic -> Lesson(topic, hand, { EditorActivity.practise(activity, topic.key) }) { open = Topics.all[(Topics.all.indexOf(topic) + 1) % Topics.all.size].key } }
+                else if (shown != null) Topics.of(shown)?.let { topic -> Lesson(topic, hand, { activity.startActivity(EditorActivity.practice(activity, topic.key)) }) { open = Topics.all[(Topics.all.indexOf(topic) + 1) % Topics.all.size].key } }
             }
         }
     }
