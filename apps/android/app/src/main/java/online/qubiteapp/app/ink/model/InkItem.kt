@@ -115,6 +115,8 @@ class InkStroke(
     override fun at(place: Place) = with(place = place)
     fun painted(color: Int) = with(color = color)
     fun drawn(points: FloatArray, raw: FloatArray?) = with(points = points, raw = raw)
+    /** Та же линия толще в [times] раз; остальное — если меняли и движение. */
+    fun thicker(times: Float, points: FloatArray = this.points, raw: FloatArray? = this.raw, zoom: Float = this.zoom) = with(size = size * times, points = points, raw = raw, zoom = zoom)
     override fun turned(turn: Turn): InkStroke {
         val copy = points.copyOf()
         for (i in copy.indices step STRIDE) { copy[i] = turn.x(points[i], points[i + 1]); copy[i + 1] = turn.y(points[i], points[i + 1]) }

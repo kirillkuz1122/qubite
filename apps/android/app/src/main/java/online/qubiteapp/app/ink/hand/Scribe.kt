@@ -5,6 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import online.qubiteapp.app.ink.engine.LETTER_DP
 import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.engine.steadied
 import online.qubiteapp.app.ink.math.readable
@@ -176,8 +177,7 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
         val made = InkStroke(look.pen, look.color, look.size, points, raw = FloatArray(points.size / 2) { points[it / 2 * 4 + it % 2] }, zoom = LETTER_DP / look.height)
         return if (look.smooth < .02f) made else made.steadied(calm)
     }
-    /** Сильнее нельзя: у букв пропали бы петли. */
-    private val calm = look.smooth.let { Steady(strength = .25f + .65f * it, slow = 1f, fast = .6f + .4f * it, corners = .6f - .35f * it, pressure = .3f + .5f * it) }
+    private val calm = Steady.letters(look.smooth)
 
     private fun line(xy: FloatArray): InkStroke = InkStroke(look.pen, look.color, look.size, FloatArray(xy.size * 2) { val i = it / 4; when (it % 4) { 0 -> xy[i * 2]; 1 -> xy[i * 2 + 1]; 2 -> hand.press; else -> i * 12f } })
 
@@ -240,8 +240,6 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
         const val LOW = "₀₁₂₃₄₅₆₇₈₉"
         /** Поставить рядом две буквы, которые рядом не писали. */
         const val JOIN = .55f
-        /** Сглаживание считается в dp экрана: такой высоты для него строчная буква, какой бы её ни заказали на листе. */
-        const val LETTER_DP = 50f
     }
 }
 

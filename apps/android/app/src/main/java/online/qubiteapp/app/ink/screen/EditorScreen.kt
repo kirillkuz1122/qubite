@@ -127,6 +127,7 @@ import online.qubiteapp.app.ink.view.paintSelection
 import online.qubiteapp.app.ink.view.paste
 import online.qubiteapp.app.ink.view.selectionPicture
 import online.qubiteapp.app.ink.view.steady
+import online.qubiteapp.app.ink.view.lined
 import online.qubiteapp.app.ink.view.steadyable
 import online.qubiteapp.app.ink.view.unlockAll
 import online.qubiteapp.app.shell.MainActivity
@@ -181,7 +182,7 @@ private sealed interface Window {
 }
 
 /** Окошко под панелью инструментов. */
-enum class Pop { Tool, Steady, Colors, Shapes, Kit, Insert, Graph }
+enum class Pop { Tool, Steady, Line, Colors, Shapes, Kit, Insert, Graph }
 
 @Composable
 fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings) {
@@ -371,6 +372,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             Flyout(close, wide, aside = kind == Pop.Graph) {
                 when (kind) {
                     Pop.Tool -> Tuning(settings)
+                    Pop.Line -> LinePanel(view)
                     Pop.Steady -> SteadyPanel(settings, view.lastStroke, if (selection != null && view.steadyable) ({ view.steady(settings.steady) }) else null)
                     Pop.Colors -> ColorPanel(settings, close)
                     Pop.Shapes -> ShapesPanel(settings)
@@ -536,7 +538,7 @@ private fun BoxScope.SelectionBar(
                 IconButton(DotIcons.Paste, "Скопировать, чтобы вставить в другом месте", { view.copyOut() })
                 val grouped = view.selection?.grouped == true
                 if (items.size > 1) IconButton(DotIcons.Group, if (grouped) "Разгруппировать" else "Сгруппировать", { view.group() }, chosen = grouped)
-                if (view.steadyable) IconButton(DotIcons.Steady, "Сгладить", { pop(Pop.Steady) })
+                if (view.lined) IconButton(DotIcons.Steady, "Линия: толщина, плавность, нажим", { pop(Pop.Line) })
                 IconButton(DotIcons.Star, "В мою библиотеку", {
                     scope.launch { withContext(Dispatchers.IO) { Stamps.save(context, items, view.doc.id) }; InkSync.poke(context, (activity.application as QubiteApp).scope); say("Рисунок в библиотеке: «+» → «Из моей библиотеки»") }
                 })

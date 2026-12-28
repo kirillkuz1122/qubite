@@ -67,6 +67,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Notebook
@@ -156,6 +157,7 @@ class LibraryActivity : ComponentActivity() {
         var adding by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Notebook?>(null) }
         var folder by remember { mutableStateOf("") }
+        var mine by remember { mutableStateOf(false) }
         /** Папка, которую правят целиком. */
         var place by remember { mutableStateOf<String?>(null) }
         var bin by remember { mutableStateOf(false) }
@@ -178,7 +180,8 @@ class LibraryActivity : ComponentActivity() {
         val folders = alive.filter { it.shown && it.folder.isNotEmpty() }.map { it.folder }.distinct().sorted()
         if (bin && binned == 0) bin = false
         if (folder.isNotEmpty() && folder !in folders) folder = ""
-        val shown = alive.filter { (it.trashed > 0) == bin && (bin || folder.isEmpty() || it.folder == folder) && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }
+        val service = alive.filter { it.service && it.shown }.sortedBy { it.title }
+        val shown = alive.filter { (it.trashed > 0) == bin && (bin || !it.service) && (bin || folder.isEmpty() || it.folder == folder) && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }
             .sortedByDescending { if (bin) it.trashed else it.updated }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
@@ -203,6 +206,7 @@ class LibraryActivity : ComponentActivity() {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     QField(query, { query = it }, "Поиск по названию и почерку", Modifier.weight(1f, fill = false).widthIn(max = 460.dp).fillMaxWidth(), action = ImeAction.Search)
                     QButton("Новый рисунок", { adding = true }, kind = ButtonKind.Fill)
+                    if (service.isNotEmpty()) IconButton(DotIcons.Star, "Мой почерк и библиотека", { mine = true })
                 }
                 problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 12.dp)) }
                 if (folders.isNotEmpty() || binned > 0) Row(Modifier.padding(top = 12.dp).sideways(c.bg), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -231,6 +235,10 @@ class LibraryActivity : ComponentActivity() {
                 SheetRow(DotIcons.Paper, "Тетрадь", "Листы A4 один за другим", { adding = false; create(false, paper) })
                 SheetRow(DotIcons.Canvas, "Черновик без краёв", "Место не кончается ни в одну сторону", { adding = false; create(true, paper) })
                 SheetRow(DotIcons.Upload, "Файл PDF", "Писать поверх задачника или учебника", { adding = false; pick.launch(arrayOf("application/pdf")) })
+            } }
+            // Прописи и библиотека среди рисунков только отвлекают — им своё место.
+            Keep(mine) { Sheet("Моё", { mine = false }, wide) {
+                for (book in service) SheetRow(if (book.title == Copybook.TITLE) DotIcons.Ink else DotIcons.Star, book.title, if (book.title == Copybook.TITLE) "Прописи: по ним программа знает вашу руку" else "Рисунки, которые вы сохранили звёздочкой", { mine = false; EditorActivity.open(this@LibraryActivity, book.id) })
             } }
             // Папка — это имя у рисунков: правятся они сами, чужие не трогаем.
             Keep(place) { old -> Sheet("Папка", { place = null }, wide) {

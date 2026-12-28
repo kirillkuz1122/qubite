@@ -7,6 +7,7 @@ import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sqrt
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.tight
 
 /**
  * Как сглаживать перо; всё, кроме [rope], — от 0 до 1.
@@ -20,6 +21,8 @@ data class Steady(
     val corners: Float = .6f, val pressure: Float = .4f, val taper: Float = 0f,
 ) {
     companion object {
+        /** Плавность готового письма: 0 — чуть-чуть, 1 — без единой дрожи. Сильнее нельзя: у букв пропали бы петли. */
+        fun letters(smooth: Float) = Steady(strength = .25f + .65f * smooth, slow = 1f, fast = .6f + .4f * smooth, corners = .6f - .35f * smooth, pressure = .3f + .5f * smooth)
         val CALM = Steady(strength = .55f)
         val PRESETS = listOf(
             "Слабо" to Steady(strength = .25f, slow = .8f, fast = .4f, corners = .7f, pressure = .2f),
@@ -248,6 +251,23 @@ class PenStabilizer {
         }
     }
 }
+
+/**
+ * Уже написанные штрихи другой линией: [thick] — во сколько раз толще, [press] — нажим (0 — ровная линия, 1 — как был), [smooth] —
+ * плавность. У старых штрихов нет записи движения — тогда сглаживается сама линия.
+ */
+fun List<InkStroke>.relined(thick: Float, smooth: Float, press: Float): List<InkStroke> {
+    val usual = flatMap { s -> (0 until s.count).map(s::pressure) }.let { if (it.isEmpty()) .5f else it.average().toFloat() }
+    val high = map { it.tight.height }.sorted().let { it.getOrElse(it.size * 3 / 4) { 1f } }.coerceAtLeast(1e-3f)
+    return map { s ->
+        if (s.shape) return@map s.thicker(thick)
+        val points = if (press == 1f) s.points else FloatArray(s.points.size) { if (it % PenStabilizer.STRIDE == 2) (usual + (s.points[it] - usual) * press).coerceIn(.02f, 1f) else s.points[it] }
+        val hand = s.raw ?: FloatArray(s.count * 2) { s.points[it / 2 * PenStabilizer.STRIDE + it % 2] }
+        s.thicker(thick, points, hand, if (s.raw == null) LETTER_DP / high else s.zoom).let { if (smooth == 0f) it else it.steadied(Steady.letters(smooth)) }
+    }
+}
+/** Такой высоты для сглаживания строчная буква, какой бы её ни написали на листе. */
+const val LETTER_DP = 50f
 
 /** Та же линия, сглаженная заново — по тому, как шла рука. Фигуры и штрихи без этой записи остаются как есть. */
 fun InkStroke.steadied(steady: Steady): InkStroke {

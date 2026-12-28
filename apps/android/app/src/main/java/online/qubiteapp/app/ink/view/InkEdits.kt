@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
 import online.qubiteapp.app.ink.engine.Steady
+import online.qubiteapp.app.ink.engine.relined
 import online.qubiteapp.app.ink.engine.steadied
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Note
@@ -165,6 +166,22 @@ private fun InkView.replace(change: (InkItem) -> InkItem) {
     selection = Selection(s.page, s.items.map { next.getValue(it.id) })
     doc.edit(s.page, s.page.items.map { next[it.id] ?: it })
 }
+
+/** Выделенное — на [next], предмет за предметом. [more] — продолжение прошлой замены: отменится вместе с ней. */
+fun InkView.exchange(next: List<InkItem>, more: Boolean) {
+    val s = selection ?: return; val now = s.page.content ?: return
+    if (next.size != s.items.size) return
+    drop(); outline = null
+    val by = s.items.map { it.id }.zip(next).toMap(); val after = now.with(now.items.map { by[it.id] ?: it })
+    selection = Selection(s.page, next)
+    if (more) doc.extend(s.page, after) else doc.edit(s.page, after)
+}
+/** Штрихи среди [items] — другой линией, остальное как было. */
+fun relined(items: List<InkItem>, thick: Float, smooth: Float, press: Float): List<InkItem> {
+    val made = items.filterIsInstance<InkStroke>().relined(thick, smooth, press).iterator()
+    return items.map { if (it is InkStroke) made.next() else it }
+}
+val InkView.lined get() = selection?.items?.any { it is InkStroke } == true
 
 fun InkView.paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); is Scheme -> it.painted(color); else -> it } }
 

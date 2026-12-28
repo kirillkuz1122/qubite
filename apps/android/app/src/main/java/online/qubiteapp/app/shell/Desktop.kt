@@ -60,7 +60,7 @@ class NoteWidget : AppWidgetProvider() {
             fun open(intent: Intent, code: Int) = PendingIntent.getActivity(context, code, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             setOnClickPendingIntent(R.id.widget_draft, open(Intent(context, LibraryActivity::class.java).setAction(LibraryActivity.NEW_CANVAS), 1))
             setOnClickPendingIntent(R.id.widget_thought, open(Intent(context, QuickNoteActivity::class.java), 2))
-            val last = InkStore.of(context).notebooks.value.values.filter { it.shown }.maxByOrNull { it.updated }
+            val last = InkStore.of(context).notebooks.value.values.filter { it.shown && !it.service }.maxByOrNull { it.updated }
             setTextViewText(R.id.widget_book_text, last?.title ?: context.getString(R.string.widget_book))
             setOnClickPendingIntent(R.id.widget_book, open(last?.let { EditorActivity.intent(context, it.id) } ?: Intent(context, LibraryActivity::class.java), 3))
         }

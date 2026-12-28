@@ -64,6 +64,8 @@ data class Notebook(
     val seen: Long = 0,
 ) {
     val mine get() = access == Access.Owner
+    /** Прописи и библиотека рисунков: их завело приложение, поэтому ID считается из имени (UUID версии 3). Среди рисунков им не место. */
+    val service get() = id.getOrNull(14) == '3'
     val waiting get() = !created || placeWaiting || deleted || gone.isNotEmpty() || (pdf && !pdfSent) || newFiles.isNotEmpty() || pages.any { it.waiting }
     /** Лежит на полке, а не в корзине. */
     val shown get() = !deleted && trashed == 0L

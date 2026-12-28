@@ -60,9 +60,12 @@ function Drawings() {
   // Папку убрали, пока она была открыта, — показать всё.
   const place = !bin && folders.includes(folder) ? folder : '';
   const items = place ? all.filter((item) => item.folder === place) : all;
+  const service = list.data?.service ?? [];
   const shelf = list.data?.shelf;
   const app = androidApp();
   const { refetch } = list;
+  const open = (id: string) =>
+    shelf && app ? app.openInk(id) : void navigate({ to: '/ink/$id', params: { id } });
   useEffect(() => {
     // Вернулись с листа: тетрадь уже изменилась на самом планшете.
     const back = () => void refetch();
@@ -85,6 +88,18 @@ function Drawings() {
           <Button variant="fill" onClick={() => setAdding(true)}>
             Новый рисунок
           </Button>
+        )}
+        {service.length > 0 && (
+          <Menu
+            variant="quiet"
+            icon="star"
+            label="Мой почерк и библиотека"
+            items={service.map((item) => ({
+              label: item.title,
+              icon: item.title === 'Мой почерк' ? ('edit' as const) : ('star' as const),
+              onPick: () => open(item.id),
+            }))}
+          />
         )}
       </div>
       {shelf && SHELF[shelf.state] && <p className="ink-state">{SHELF[shelf.state]}</p>}
@@ -148,14 +163,7 @@ function Drawings() {
       <ul className="ink-grid">
         {items.map((item) => (
           <li key={item.id}>
-            <Card
-              item={item}
-              onOpen={() =>
-                shelf && app
-                  ? app.openInk(item.id)
-                  : void navigate({ to: '/ink/$id', params: { id: item.id } })
-              }
-            />
+            <Card item={item} onOpen={() => open(item.id)} />
             <CardMenu item={item} folders={folders} onChange={() => void refetch()} />
             <Hits
               item={item}

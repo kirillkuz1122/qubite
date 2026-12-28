@@ -88,14 +88,15 @@ import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.sideways
 
-private enum class Step { Menu, Stickers, Qubite, Graph, Table, Link, Library }
+private enum class Step { Menu, Stickers, Qubite, Graph, Table, Link, Library, Drawing }
 
 /** «Вставить»: фото, наклейки, дела и документы из Qubite, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
 @Composable
 fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, close: () -> Unit) {
     var step by remember { mutableStateOf(Step.Menu) }
-    val title = when (step) { Step.Menu -> "Вставить"; Step.Stickers -> "Наклейки"; Step.Qubite -> "Из Qubite"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки" }
-    Pane(title, if (step == Step.Menu) null else ({ step = Step.Menu })) {
+    val title = when (step) { Step.Menu -> "Вставить"; Step.Stickers -> "Наклейки"; Step.Qubite -> "Из Qubite"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки"; Step.Drawing -> "Рисунок" }
+    var drawing by remember { mutableStateOf("") }
+    Pane(title, when (step) { Step.Menu -> null; Step.Drawing -> ({ step = Step.Library }); else -> ({ step = Step.Menu }) }) {
         when (step) {
             Step.Menu -> {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })
@@ -115,7 +116,8 @@ fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, clo
             Step.Graph -> NewGraph(view, close)
             Step.Table -> NewTable { rows, columns -> close(); view.insertTable(rows, columns) }
             Step.Link -> NewLink(activity, view, close)
-            Step.Library -> Library(view, close)
+            Step.Library -> Library(view, { drawing = it; step = Step.Drawing }, close)
+            Step.Drawing -> SavedDrawing(drawing) { step = Step.Library }
         }
     }
 }
@@ -233,34 +235,74 @@ private fun NewLink(activity: EditorActivity, view: InkView, close: () -> Unit) 
     QButton(if (busy) "Открываю страницу…" else "Вставить", ::add, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = !busy && text.isNotBlank())
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** Рисунок из библиотеки: его лист, имя с полкой и как он выглядит. */
+private class Saved(val page: PageInfo, val label: Stamps.Label, val picture: Bitmap?)
+
+/** Библиотека своих рисунков: коснулись — вставили; «⋯» у рисунка или долгое нажатие — назвать, переложить, поправить, убрать. */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun Library(view: InkView, close: () -> Unit) {
+private fun Library(view: InkView, edit: (String) -> Unit, close: () -> Unit) {
     val c = LocalColors.current; val context = LocalContext.current; val scope = rememberCoroutineScope()
     val books by InkStore.of(context).notebooks.collectAsState()
     val pages = books[Stamps.id(context)]?.takeIf { !it.deleted }?.pages.orEmpty().sortedByDescending { it.position }
-    var doomed by remember { mutableStateOf<String?>(null) }
     if (pages.isEmpty()) { QText("Пока пусто. Обведите рисунок лассо и нажмите звёздочку — он появится здесь.", QText.small, c.mute); return }
-    QText("Нажмите, чтобы вставить. Задержите — убрать из библиотеки.", QText.small, c.mute, Modifier.padding(bottom = 12.dp))
+    val all by produceState<List<Saved>?>(null, pages) { value = withContext(Dispatchers.Default) { pages.map { saved(context, it) } } }
+    var shelf by remember { mutableStateOf("") }; var words by remember { mutableStateOf("") }
+    val known = all ?: return Loader(modifier = Modifier.padding(16.dp))
+    val shelves = known.map { it.label.shelf }.filter { it.isNotEmpty() }.distinct().sorted()
+    if (shelf !in shelves) shelf = ""
+    if (known.size > 8) QField(words, { words = it }, "Найти по имени", Modifier.fillMaxWidth().padding(bottom = 8.dp), action = ImeAction.Search)
+    if (shelves.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        Chip("Все", shelf.isEmpty()) { shelf = "" }; for (one in shelves) Chip(one, shelf == one) { shelf = one }
+    }
+    val shown = known.filter { (shelf.isEmpty() || it.label.shelf == shelf) && (words.isBlank() || words.trim().lowercase() in it.label.text.lowercase()) }
+    if (shown.isEmpty()) QText("Ничего не нашлось.", QText.small, c.mute, Modifier.padding(8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in pages.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (page in row) {
-                val shape = RoundedCornerShape(10.dp); val picture by produceState<Bitmap?>(null, page.id, page.edits) { value = withContext(Dispatchers.Default) { preview(context, page) } }
-                Column(Modifier.weight(1f)) {
-                    Box(
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Color(0xFFFFFCF6)).border(1.dp, c.line, shape)
-                            .combinedClickable(onLongClick = { doomed = page.id }, onClick = {
-                                scope.launch { val items = withContext(Dispatchers.IO) { Stamps.items(context, page.id) }; close(); view.insertItems(items, Stamps.id(context)) }
-                            }).semantics { contentDescription = "Рисунок из библиотеки" }.padding(8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { picture?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Fit) } }
-                    if (doomed == page.id) QButton("Убрать", { Stamps.remove(context, page.id); doomed = null }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
+        for (row in shown.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (one in row) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val shape = RoundedCornerShape(10.dp); val name = one.label.name.ifEmpty { "Рисунок" }
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Color(0xFFFFFCF6)).border(1.dp, c.line, shape)
+                        .combinedClickable(onLongClick = { edit(one.page.id) }, onClick = {
+                            scope.launch { val items = withContext(Dispatchers.IO) { Stamps.items(context, one.page.id) }; close(); view.insertItems(items, Stamps.id(context)) }
+                        }).semantics { contentDescription = "Вставить: $name" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    one.picture?.let { Image(it.asImageBitmap(), null, Modifier.padding(8.dp), contentScale = ContentScale.Fit) }
+                    IconButton(DotIcons.More, "Назвать, переложить, убрать: $name", { edit(one.page.id) }, Modifier.align(Alignment.TopEnd), tint = Color(0xFF968D82))
                 }
+                if (one.label.name.isNotEmpty()) QText(one.label.name, QText.micro, c.mute, Modifier.padding(top = 4.dp), maxLines = 1)
             }
             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
+    QText("Коснитесь — рисунок встанет на лист.", QText.small, c.mute, Modifier.padding(top = 12.dp))
 }
+
+/** Один рисунок библиотеки: имя, полка, правка, удаление. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SavedDrawing(page: String, done: () -> Unit) {
+    val c = LocalColors.current; val context = LocalContext.current; val scope = rememberCoroutineScope()
+    val books by InkStore.of(context).notebooks.collectAsState(); val pages = books[Stamps.id(context)]?.pages.orEmpty()
+    val one by produceState<Saved?>(null, page) { value = pages.firstOrNull { it.id == page }?.let { withContext(Dispatchers.Default) { saved(context, it) } } }
+    val shelves by produceState(emptyList<String>(), page) { value = withContext(Dispatchers.Default) { pages.mapNotNull { InkStore.of(context).content(Stamps.id(context), it.id)?.let { all -> Stamps.Label.of(all).shelf } }.filter { it.isNotEmpty() }.distinct().sorted() } }
+    val now = one ?: return Loader(modifier = Modifier.padding(16.dp))
+    var name by remember(now) { mutableStateOf(now.label.name) }; var shelf by remember(now) { mutableStateOf(now.label.shelf) }; var sure by remember { mutableStateOf(false) }
+    fun save() { scope.launch { withContext(Dispatchers.IO) { Stamps.name(context, page, Stamps.Label(shelf, name)) }; done() } }
+    now.picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFFCF6)).padding(8.dp), contentScale = ContentScale.Fit) }
+    Spacer(Modifier.height(12.dp))
+    QField(name, { name = it }, "Имя рисунка", Modifier.fillMaxWidth(), onAction = ::save)
+    Spacer(Modifier.height(8.dp))
+    QField(shelf, { shelf = it }, "Полка: без полки", Modifier.fillMaxWidth(), onAction = ::save)
+    if (shelves.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for (old in shelves) Chip(old, shelf == old) { shelf = if (shelf == old) "" else old } }
+    QButton("Сохранить", ::save, Modifier.fillMaxWidth().padding(top = 12.dp), ButtonKind.Fill)
+    Spacer(Modifier.height(8.dp))
+    SheetRow(DotIcons.Edit, "Открыть и поправить", "Уже вставленные копии не изменятся", { EditorActivity.open(context, Stamps.id(context), page) })
+    SheetRow(DotIcons.Trash, if (sure) "Точно убрать?" else "Убрать из библиотеки", "Вставленные копии останутся", { if (!sure) sure = true else { Stamps.remove(context, page); done() } }, tint = c.redInk)
+}
+
+private fun saved(context: android.content.Context, page: PageInfo) = Saved(page, InkStore.of(context).content(Stamps.id(context), page.id)?.let(Stamps.Label::of) ?: Stamps.Label(), preview(context, page))
 
 private fun preview(context: android.content.Context, page: PageInfo): Bitmap? {
     val store = InkStore.of(context); val id = Stamps.id(context)
