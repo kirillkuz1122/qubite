@@ -1,0 +1,213 @@
+package online.qubiteapp.app.ink.screen
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import online.qubiteapp.app.ink.agent.Agent
+import online.qubiteapp.app.ink.agent.Want
+import online.qubiteapp.app.ink.hand.HandPanel
+import online.qubiteapp.app.ink.hand.HandWriting
+import online.qubiteapp.app.ink.view.Cut
+import online.qubiteapp.app.ui.Atom
+import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
+import online.qubiteapp.app.ui.Companion
+import online.qubiteapp.app.ui.DotIcon
+import online.qubiteapp.app.ui.DotIcons
+import online.qubiteapp.app.ui.IconButton
+import online.qubiteapp.app.ui.Loader
+import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.Mood
+import online.qubiteapp.app.ui.QButton
+import online.qubiteapp.app.ui.QField
+import online.qubiteapp.app.ui.QText
+
+/**
+ * Нейт справа от листа: пишешь слева, обсуждаешь здесь. [first] — первое решение, с которым сравнят обведённое; [look] — где
+ * сейчас перо: туда он и смотрит.
+ */
+@Composable
+fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, sheet: Int, look: () -> Offset?) {
+    val c = LocalColors.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
+    var question by remember { mutableStateOf("") }
+    var hand by remember { mutableStateOf<HandWriting?>(null) }; var cleared by remember { mutableIntStateOf(0) }
+    val busy = agent.asked != null; val blank = agent.turns.isEmpty() && !busy && agent.problem == null
+    // Панель на виду — ответ уже не новость.
+    LaunchedEffect(agent.fresh) { agent.fresh = false }
+    LaunchedEffect(question.isNotEmpty() || hand != null) { agent.heard = question.isNotEmpty() || hand != null }
+    DisposableEffect(Unit) { onDispose { agent.heard = false } }
+    fun send() { scope.launch { hand?.settle(); val text = question.trim(); if (text.isEmpty()) return@launch; agent.ask(text); question = ""; hand?.reset(); cleared++ } }
+
+    if (blank) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Companion(Atom.Neit, agent.mood, 6.dp, look = look)
+        QText("Я Нейт", QText.window, c.ink)
+        QText(if (agent.cut == null) "Знаю всю эту тетрадь. Спроси о ней — или обведи задачу: решу, проверю, подскажу." else "Вижу, что ты обвёл. Что сделать?", QText.body.copy(textAlign = TextAlign.Center), c.mute, Modifier.widthIn(max = 320.dp))
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst) }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Companion(Atom.Neit, agent.mood, 2.6.dp, look = look)
+            Column(Modifier.weight(1f)) {
+                QText("Нейт", QText.window, c.ink)
+                QText(status(agent, sheet), QText.small, c.mute, maxLines = 2)
+            }
+            if (!busy) IconButton(DotIcons.Trash, "Начать разговор заново", agent::forget, tint = c.dim)
+        }
+        Talk(agent, Modifier.weight(1f))
+        if (!busy) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst) }
+    }
+
+    agent.cut?.let { cut ->
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            val frame = RoundedCornerShape(8.dp)
+            Image(cut.picture.asImageBitmap(), "Обведённое", Modifier.heightIn(max = 56.dp).widthIn(max = 160.dp).clip(frame).border(1.dp, c.line2, frame), contentScale = ContentScale.Fit)
+            QText("Говорим про обведённое", QText.small, c.mute, Modifier.weight(1f))
+            IconButton(DotIcons.Close, "Говорить про всю тетрадь", { agent.cut = null }, tint = c.dim)
+        }
+    }
+    val writing = hand
+    if (writing != null) HandPanel(writing, { hand = null }, ::send, { hand = null }, Modifier.clip(RoundedCornerShape(12.dp)), cleared, narrow = true, text = question)
+    else Row(verticalAlignment = Alignment.CenterVertically) {
+        val open = { hand = HandWriting(context, scope) { question = it } }
+        QField(
+            question, { question = it.take(2_000) }, "Спроси Нейта",
+            // Коснулись поля пером — писать и дальше пером, а не искать буквы на клавиатуре.
+            Modifier.weight(1f).pointerInput(Unit) { awaitEachGesture { val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); if (down.type == PointerType.Stylus) { down.consume(); open() } } },
+            singleLine = false, action = ImeAction.Send, onAction = ::send,
+        )
+        IconButton(DotIcons.Ink, "Написать пером", open)
+        if (busy && question.isBlank()) IconButton(DotIcons.Pause, "Остановить", agent::stop, tint = c.orangeInk)
+        else IconButton(DotIcons.Send, "Спросить", ::send, tint = if (question.isBlank()) null else c.orangeInk, enabled = question.isNotBlank())
+    }
+}
+
+private fun status(agent: Agent, sheet: Int) = when {
+    agent.asked != null -> if (agent.words.isEmpty()) "${agent.doing}…" else "Отвечает"
+    agent.mood == Mood.Listen -> "Слушает"
+    agent.cut != null -> "Смотрит на обведённое"
+    sheet > 0 -> "Знает всю тетрадь, смотрит на лист $sheet"
+    else -> "Знает весь черновик"
+}
+
+/** Просьбы в одно касание: про обведённое, а без него — про лист и всю тетрадь; пока спрашивает он — ответы ему. */
+@Composable
+private fun Asks(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit) {
+    @Composable fun one(text: String, main: Boolean = false, does: () -> Unit) = Chip(text, main, Role.Button, does)
+    @Composable fun one(want: Want, main: Boolean = false) = one(want.title, main) { agent.ask(want.title, want) }
+    when {
+        agent.quizzed -> { one("Не знаю") { agent.ask("Не знаю") }; one("Подсказку") { agent.ask("Дай подсказку, но не ответ") }; one("Хватит") { agent.enough() } }
+        agent.cut == null -> {
+            one(Want.Tell, true); one(Want.Quiz); one("Проверь лист") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Learn); one(Want.Mistakes)
+        }
+        else -> {
+            // Ждут второе решение для сравнения — главная кнопка там.
+            if (first != null) one("Сравнить с первым", true) { onFirst(null); agent.compare(first) }
+            one(Want.Solve, first == null); one("Проверь") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Explain)
+            one("Посчитай") { agent.calc() }; one("График") { agent.graph() }; one("Схему начисто") { agent.scheme() }
+            if (first == null) one("Сравнить с…") { onFirst(agent.cut) }
+        }
+    }
+}
+
+@Composable
+private fun Talk(agent: Agent, modifier: Modifier) {
+    val c = LocalColors.current; val scroll = rememberScrollState()
+    // Конец разговора виден сам, пока человек не отлистал вверх.
+    var stick by remember { mutableStateOf(true) }
+    LaunchedEffect(agent.asked) { if (agent.asked != null) stick = true }
+    LaunchedEffect(scroll) { launch { snapshotFlow { scroll.isScrollInProgress to scroll.value }.collect { (moving, at) -> if (moving) stick = at > scroll.maxValue - 60 } }; snapshotFlow { scroll.maxValue }.collect { if (stick) scroll.scrollTo(it) } }
+    Column(modifier.fillMaxWidth().verticalScroll(scroll), Arrangement.spacedBy(12.dp)) {
+        agent.turns.forEachIndexed { n, turn ->
+            if (turn.question.isNotEmpty()) Asked(turn.question)
+            Answer(turn.answer)
+            if (turn.done.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.panel2).padding(12.dp), Arrangement.spacedBy(12.dp)) {
+                DotIcon(DotIcons.Agent, c.orangeInk); QText(turn.done, QText.small, c.ink)
+            }
+            if (n == agent.turns.lastIndex && agent.asked == null && turn.answer.isNotEmpty()) Row {
+                QButton("На лист", { agent.print(turn.answer) }, kind = ButtonKind.Quiet)
+                QButton("Почерком", { agent.write(turn.answer) }, kind = ButtonKind.Quiet)
+                if (turn.want != null) QButton("Глубже", agent::deeper, kind = ButtonKind.Quiet)
+            }
+        }
+        agent.asked?.let { Asked(it); if (agent.words.isEmpty()) Loader(modifier = Modifier.padding(vertical = 8.dp)) else Answer(agent.words) }
+        agent.problem?.let { QText(it, QText.small, c.redInk, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    }
+}
+
+@Composable
+private fun Asked(text: String) {
+    val c = LocalColors.current
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        QText(text, QText.small, c.ink, Modifier.clip(RoundedCornerShape(10.dp)).background(c.panel2).padding(horizontal = 12.dp, vertical = 8.dp))
+    }
+}
+
+@Composable
+private fun Answer(text: String) {
+    if (text.isNotEmpty()) SelectionContainer { BasicText(remember(text) { spoken(text) }, style = QText.body.copy(color = LocalColors.current.ink)) }
+}
+
+/** Ответ агента: жирное, заголовки и списки; остальное — как написал. */
+fun spoken(text: String): AnnotatedString = buildAnnotatedString {
+    text.lines().forEachIndexed { n, line ->
+        if (n > 0) append('\n')
+        val head = line.trimStart().startsWith("# "); val clean = line.trimStart()
+        val shown = when { head -> clean.trimStart('#', ' '); clean.startsWith("- ") || clean.startsWith("* ") -> "• " + clean.drop(2); else -> line }
+        var bold = false
+        for (part in shown.split("**")) { if (head || bold) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part) } else append(part); bold = !bold }
+    }
+}
+
+/** Три точки на месте будущего текста. */
+@Composable
+fun Thinking() = Loader(modifier = Modifier.padding(vertical = 8.dp))

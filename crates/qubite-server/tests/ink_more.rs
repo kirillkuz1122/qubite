@@ -675,7 +675,7 @@ async fn model_reads_checks_and_listens() {
     let done: Value = serde_json::from_str(done).unwrap();
     assert_eq!(
         done,
-        json!({ "text": "Передаю.", "errand": "Поставь дело «№ 5» на завтра", "to_sheet": false, "cost_usd_micros": 0 })
+        json!({ "text": "Передаю.", "errand": "Поставь дело «№ 5» на завтра", "to_sheet": null, "cost_usd_micros": 0 })
     );
     let sent = eyes.last_call().unwrap();
     assert!(sent.quick && sent.images.len() == 1);

@@ -34,7 +34,7 @@ class Handwriting private constructor(private val readers: List<DigitalInkRecogn
 
     /** [before] — что уже написано раньше: по нему угадывается продолжение. */
     suspend fun lines(strokes: List<InkStroke>, before: String = "", most: Int = 5): List<Line> =
-        Companion.lines(strokes.filter { !it.shape && it.pen != PenKind.Highlighter && it.count > 0 }).map { line -> Line(line, variants(line, before, most)) }
+        Companion.lines(strokes.filter { reads(it) }).map { line -> Line(line, variants(line, before, most)) }
 
     private suspend fun variants(line: List<InkStroke>, before: String, most: Int): List<String> {
         val area = line.box() ?: return emptyList()
@@ -68,6 +68,9 @@ class Handwriting private constructor(private val readers: List<DigitalInkRecogn
             for (model in models) if (!manager.isModelDownloaded(model).await()) manager.download(model, DownloadConditions.Builder().build()).await()
             return Handwriting(models.map { DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(it).build()) })
         }
+
+        /** Это могут быть буквы: не фигура и не маркер. */
+        fun reads(stroke: InkStroke) = !stroke.shape && stroke.pen != PenKind.Highlighter && stroke.count > 0
 
         /** Штрихи по написанным строкам, сверху вниз; точки и чёрточки — к ближайшей строке. */
         fun lines(strokes: List<InkStroke>): List<List<InkStroke>> {

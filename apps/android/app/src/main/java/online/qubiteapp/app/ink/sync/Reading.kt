@@ -46,6 +46,15 @@ object Reading {
         return found.map { (line, box) -> val draft = line.variants.take(2); Line(memory[key(line.strokes)] ?: draft.firstOrNull().orEmpty(), draft.joinToString("\n"), box) }
     }
 
+    /**
+     * То же сразу и без сети: что уже прочитано. У непрочитанной строки вместо текста — null: дочитает [lines]. Листы — все
+     * сразу, чтобы не открывать память на каждый.
+     */
+    fun known(context: Context, sheets: List<List<InkStroke>>): List<List<Pair<Box, String?>>> {
+        val memory = Memory(context)
+        return sheets.map { strokes -> Handwriting.lines(strokes.filter(Handwriting::reads)).mapNotNull { line -> line.box()?.let { it to memory[key(line)] } } }
+    }
+
     private fun key(strokes: List<InkStroke>) = strokes.fold(17L) { hash, s -> hash * 31 + s.id.hashCode() }.toString(36)
 
     /** Строки одна под другой, слева от каждой — печатный номер: так модель не путает, где что. */

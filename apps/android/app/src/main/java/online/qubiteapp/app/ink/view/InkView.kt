@@ -701,6 +701,12 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         canvas.drawCircle(kx, ky, dp(6f), dot)
     }
 
+    /** Какой лист сейчас на середине экрана. */
+    val openSheet get() = reportedPage.coerceAtLeast(0)
+    private var gazeX = 0f; private var gazeY = 0f; private var gazeTime = 0L
+    /** Где на экране перо или палец: туда смотрит агент. Давно ничего не трогали — null. */
+    fun gaze(): Pair<Float, Float>? = if (gazeTime == 0L || SystemClock.uptimeMillis() - gazeTime > GAZE_MS) null else gazeX to gazeY
+    private fun gazeAt(e: MotionEvent) { gazeX = e.x; gazeY = e.y; gazeTime = SystemClock.uptimeMillis() }
     private var reportedPage = -1
     private var reportedZoom = 0f
     private fun report() {
@@ -723,6 +729,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex
+        gazeAt(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -762,7 +769,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (isPen(event, 0)) {
-            proximity.hovered(event.eventTime)
+            proximity.hovered(event.eventTime); gazeAt(event)
             val down = event.buttonState and PEN_BUTTONS != 0
             if (down && clicked == 0L) clicked = event.eventTime
             else if (!down && clicked != 0L) { val quick = event.eventTime - clicked < CLICK_MS; clicked = 0; if (quick && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) perform(settings.penClick) }
@@ -1681,6 +1688,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val PALM = 130f
         /** Больше предметов под пальцами не рисуем. */
         const val GHOST = 400
+        const val GAZE_MS = 5_000L
         /** Палец на месте дольше этого — жест «задержал». */
         const val PRESS_MS = 480L
         /** Кнопку пера нажали и отпустили быстрее этого — щелчок. */

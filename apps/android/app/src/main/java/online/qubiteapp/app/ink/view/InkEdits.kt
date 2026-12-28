@@ -225,6 +225,27 @@ fun InkView.selectionPicture(): Cut? {
 
 // ------------------------------------------------------------ проверка решения
 
+/**
+ * Открытый лист, когда ничего не обвели: до последней написанной строки, чтобы буквы были крупнее. У черновика — то, что видно
+ * на экране. Прошлые пометки агента не попадают: он принял бы их за написанное. null — смотреть не на что.
+ */
+fun InkView.sheetPicture(): Cut? {
+    finish()
+    val page = doc.pages.getOrNull(if (doc.canvas) 0 else openSheet) ?: return null; val content = page.content ?: return null
+    val notes = content.layers.indices.filter { content.layers[it].name == CHECKED || content.layers[it].name == COMPARED }.toSet()
+    val items = content.items.filter { it.place.layer !in notes }
+    val written = items.box()
+    if (written == null && page.info.pdfPage == null) return null
+    val area = if (doc.canvas) {
+        val seen = Box(ux(page, 0f), uy(page, topInset.toFloat()), ux(page, width.toFloat()), uy(page, height.toFloat()))
+        val near = items.filter { it.bounds.touches(seen) }.box() ?: return null
+        near.grown(24f).let { Box(maxOf(it.left, seen.left), maxOf(it.top, seen.top), minOf(it.right, seen.right), minOf(it.bottom, seen.bottom)) }
+    } else Box(0f, 0f, page.info.width, if (page.info.pdfPage != null) page.info.height else ((written?.bottom ?: 0f) + 48f).coerceIn(page.info.height / 4, page.info.height))
+    return Cut(page, painter.picture(page.info, content.with(items), page.picture, doc.canvas, SHEET, area), area, items.mapTo(HashSet()) { it.id }, items.filterIsInstance<InkStroke>())
+}
+/** Ширина картинки листа для агента. */
+private const val SHEET = 1_600
+
 private const val CHECKED = "Проверка"
 private const val COMPARED = "Сравнение"
 private const val RED = 0xFFC33F38.toInt()

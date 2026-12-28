@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -140,30 +141,37 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
     private companion object { const val PAUSE_MS = 1_300L }
 }
 
-/** Панель вместо клавиатуры: сверху варианты, под ними место для письма. */
+/** Панель вместо клавиатуры: сверху варианты, под ними место для письма. [narrow] — в боковой панели: сверху видно прочитанное ([text]), варианты — своей строкой. */
 @Composable
-fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, cleared: Int = 0) {
+fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, cleared: Int = 0, narrow: Boolean = false, text: String = "") {
     val c = LocalColors.current
     val context = LocalContext.current
     var pad by remember { mutableStateOf<HandPad?>(null) }
     val known = remember { MyHand.known(context) }
     DisposableEffect(writing) { onDispose { writing.close() } }
     LaunchedEffect(cleared) { pad?.clear() }
-    Column(modifier.fillMaxWidth().background(c.panel).padding(8.dp)) {
-        Row(LocalGrip.current.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(DotIcons.Close, "Закрыть письмо от руки", onClose)
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (writing.reading) QText("читаю…", QText.small, c.orangeInk)
-                for (one in writing.variants) Box(
-                    Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(c.panel2).clickable(role = Role.Button) { writing.choose(one) }.padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) { QText(one, QText.ui, c.ink, maxLines = 1) }
-                if (writing.variants.isEmpty() && !writing.reading) {
-                    writing.problem?.let { QText(it, QText.small, c.redInk) }
-                    if (known < 20) QButton("Научить моему почерку", { EditorActivity.open(context, MyHand.openBook(context)) }, kind = ButtonKind.Quiet)
-                    else QText("Пишите. Зачеркнули — стёрлось.", QText.small, c.dim)
-                }
+    val guesses = @Composable { place: Modifier ->
+        Row(place.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (writing.reading) QText("читаю…", QText.small, c.orangeInk)
+            for (one in writing.variants) Box(
+                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(c.panel2).clickable(role = Role.Button) { writing.choose(one) }.padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { QText(one, QText.ui, c.ink, maxLines = 1) }
+            if (writing.variants.isEmpty() && !writing.reading) {
+                writing.problem?.let { QText(it, QText.small, c.redInk) }
+                if (known < 20) QButton("Научить моему почерку", { EditorActivity.open(context, MyHand.openBook(context)) }, kind = ButtonKind.Quiet)
+                else QText("Пишите. Зачеркнули — стёрлось.", QText.small, c.dim)
             }
+        }
+    }
+    Column(modifier.fillMaxWidth().background(if (narrow) c.bg2 else c.panel).padding(8.dp)) {
+        if (narrow) {
+            if (text.isNotEmpty()) QText(text, QText.body, c.ink, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 3)
+            guesses(Modifier.fillMaxWidth().heightIn(min = 44.dp))
+        }
+        Row((if (narrow) Modifier else LocalGrip.current).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(DotIcons.Close, "Закрыть письмо от руки", onClose)
+            if (narrow) Spacer(Modifier.weight(1f)) else guesses(Modifier.weight(1f))
             IconButton(DotIcons.Undo, "Убрать последний штрих", { pad?.undo() })
             IconButton(DotIcons.Trash, "Стереть написанное", { pad?.clear() })
             IconButton(DotIcons.Keyboard, "Клавиатура", onKeyboard)
@@ -175,7 +183,7 @@ fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, 
                 view.onChange = writing::changed
                 pad = view
             } },
-            Modifier.fillMaxWidth().height(192.dp).padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(c.bg2),
+            Modifier.fillMaxWidth().height(192.dp).padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(if (narrow) c.panel else c.bg2),
         )
     }
 }
