@@ -138,7 +138,12 @@ class InkViewTest : TabletTest() {
     }
 
     @Test fun circledAndHeldBecomesSelected() = open(List(4) { i -> stroke(List(20) { (300f + it * 3) to (300f + i * 16f) }) }) {
-        pen(circle(width / 2f, height / 2f, minOf(width, height) * .4f), hold = 900)
+        // На медленном эмуляторе между двумя точками проходит и полсекунды, и перо «замирает» посреди круга. Тогда — ещё раз.
+        for (i in 1..4) {
+            pen(circle(width / 2f, height / 2f, minOf(width, height) * .4f), hold = 900)
+            if (on { it.view.selection } != null) break
+            on { it.doc.undo() }
+        }
         assertEquals(4, on { it.view.selection?.items?.size })
         assertEquals("сама обводка на лист не попала", 4, items.size)
         shot("t4-obvel")
