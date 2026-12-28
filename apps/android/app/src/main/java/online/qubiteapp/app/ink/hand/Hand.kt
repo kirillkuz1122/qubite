@@ -1,6 +1,7 @@
 package online.qubiteapp.app.ink.hand
 
 import kotlin.math.exp
+import kotlin.math.hypot
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Turn
@@ -17,6 +18,26 @@ class Piece(
     val width get() = shape.width
     var next: Piece? = null; internal set
     var gap = 0f; internal set
+
+    /** Крайняя левая и крайняя правая точка на каждой полоске высоты; пустая полоска — бесконечность. */
+    private val edges by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val out = FloatArray(BANDS * 2) { if (it < BANDS) Float.MAX_VALUE else -Float.MAX_VALUE }
+        for (s in strokes) for (i in 0 until s.count) {
+            // Быстрая линия — редкие точки: между ними тоже есть чернила.
+            val j = maxOf(0, i - 1); val parts = (hypot(s.x(i) - s.x(j), s.y(i) - s.y(j)) / .08f).toInt() + 1
+            for (n in 1..parts) { val x = s.x(j) + (s.x(i) - s.x(j)) * n / parts; val band = ((s.y(j) + (s.y(i) - s.y(j)) * n / parts - TOP) / BAND).toInt().coerceIn(0, BANDS - 1); out[band] = minOf(out[band], x); out[BANDS + band] = maxOf(out[BANDS + band], x) }
+        }
+        out
+    }
+
+    /** Насколько ближе своей рамки можно придвинуть [o], не задев: «у» уходит под перекладину «Г». */
+    fun slack(o: Piece): Float {
+        var free = MOST_SLACK
+        for (a in 0 until BANDS) for (b in maxOf(0, a - 1)..minOf(BANDS - 1, a + 1)) if (edges[BANDS + a] > -Float.MAX_VALUE && o.edges[b] < Float.MAX_VALUE) free = minOf(free, width - edges[BANDS + a] + o.edges[b])
+        return free.coerceAtLeast(0f)
+    }
+
+    private companion object { const val BANDS = 22; const val BAND = .16f; const val TOP = -2.5f; const val MOST_SLACK = .9f }
 }
 
 /**
@@ -31,6 +52,8 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
     private val signs: Map<Char, List<Piece>>
     /** Просветы между буквами одного слова, по возрастанию, без крайностей. */
     val gaps: List<Float>
+    /** Сколько места обычно остаётся у соседних букв из-за их формы ([Piece.slack]). */
+    val slack: Float
     /** Сколько разных знаков знает. */
     val size get() = signs.size
 
@@ -49,6 +72,7 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         pieces = printed + written.filter { it in good }
         signs = pieces.groupBy { it.sign }
         gaps = written.filter { it.next != null }.map { it.gap }.sorted().let { it.subList(it.size / 6, it.size - it.size / 6) }.ifEmpty { listOf(.25f) }
+        slack = pieces.mapNotNull { one -> one.next?.let(one::slack) }.sorted().let { it.getOrNull(it.size / 2) ?: .1f }
     }
 
     operator fun get(sign: Char): List<Piece> = signs[sign].orEmpty()

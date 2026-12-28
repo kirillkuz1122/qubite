@@ -82,7 +82,6 @@ class AgentTest : ServerTest() {
 
     /** Без сети и входа панель не молчит: говорит, что случилось, а вычисление считает сама. */
     @Test fun neitWorksWithoutTheServer() = open(listOf(stroke(circle(300f, 300f, 90f))), canvas = false) {
-        InkStore.signedIn(app, null)
         press("Нейт, агент в тетради"); ask("2+2*2"); assertNotNull(heard("6")); assertNull(node("Нет связи с Qubite. Спроси ещё раз, когда появится сеть."))
     }
 

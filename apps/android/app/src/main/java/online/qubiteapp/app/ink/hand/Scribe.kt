@@ -99,7 +99,12 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
             for ((i, slot) in slots.withIndex()) {
                 val piece = pieces[i]; val part = part(slot)
                 val up = h * ((if (slot.level > 0) -1.05f else if (slot.level < 0) .32f else 0f) + lift + stray(.03f)) + (x - start) * slope
-                val gap = pieces.getOrNull(i + 1).let { next -> if (piece != null && next != null && piece.next === next) piece.gap else usual + (hand.gaps[random.nextInt(hand.gaps.size)] - usual) * loose }
+                val gap = pieces.getOrNull(i + 1).let { next ->
+                    if (piece != null && next != null && piece.next === next) return@let piece.gap
+                    val own = usual + (hand.gaps[random.nextInt(hand.gaps.size)] - usual) * loose
+                    // Буквы разной формы: рамки рядом, а чернила далеко — придвинуть, как придвинула бы рука.
+                    if (piece == null || next == null || !slot.sign.isLetter() || !next.sign.isLetter() || piece.sign != slot.sign || slot.level != 0 || slots[i + 1].level != 0) own else own - (piece.slack(next) - hand.slack).coerceIn(-.1f, .6f)
+                }
                 if (piece != null) {
                     val k = h * part * grow * (1 + stray(.02f)) * (if (piece.sign == slot.sign) 1f else checkNotNull(hand.find(slot.sign)).second)
                     val turn = Turn(k, 0f, x, up)
