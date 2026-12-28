@@ -66,20 +66,19 @@ class Api(context: Context) {
     fun get(path: String): JSONObject = call(request("GET", path, null)) { JSONObject(it.body.string()) }
     fun send(method: String, path: String, body: JSONObject, slow: Boolean = false): JSONObject =
         call(request(method, path, body.toString().toRequestBody(JSON)), slow) { JSONObject(it.body.string().ifEmpty { "{}" }) }
-    /** Ответ потоком событий: [heard] получает имя и данные каждого, не на главном потоке. Отменили — запрос обрывается. */
-    suspend fun stream(path: String, body: JSONObject, heard: (String, JSONObject) -> Unit) = coroutineScope {
-        val call = patient.newCall(request("POST", path, body.toString().toRequestBody(JSON)))
+    /** Кусок файла или всё, что обрывают на полпути: отменили — запрос обрывается сразу, а не когда уйдёт до конца. */
+    suspend fun put(path: String, body: RequestBody): JSONObject = guarded(patient.newCall(request("PUT", path, body))) { JSONObject(it.body.string()) }
+    private suspend fun <T> guarded(call: Call, read: (okhttp3.Response) -> T): T = coroutineScope {
         val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
-        withContext(Dispatchers.IO) {
-            run(call) { response ->
-                val source = response.body.source(); var name = ""
-                while (true) {
-                    val line = source.readUtf8Line() ?: break
-                    if (line.startsWith("event:")) name = line.substring(6).trim() else if (line.startsWith("data:")) heard(name, JSONObject(line.substring(5)))
-                }
-            }
+        withContext(Dispatchers.IO) { run(call, read) }.also { guard.cancel() }
+    }
+    /** Ответ потоком событий: [heard] получает имя и данные каждого, не на главном потоке. Отменили — запрос обрывается. */
+    suspend fun stream(path: String, body: JSONObject, heard: (String, JSONObject) -> Unit) = guarded(patient.newCall(request("POST", path, body.toString().toRequestBody(JSON)))) { response ->
+        val source = response.body.source(); var name = ""
+        while (true) {
+            val line = source.readUtf8Line() ?: break
+            if (line.startsWith("event:")) name = line.substring(6).trim() else if (line.startsWith("data:")) heard(name, JSONObject(line.substring(5)))
         }
-        guard.cancel()
     }
     /** Уже удалено — тоже успех. */
     fun delete(path: String) = try { call(request("DELETE", path, null)) { } } catch (error: ApiException) { if (error.status != 404) throw error else Unit }
