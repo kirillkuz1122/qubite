@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -52,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -307,20 +310,23 @@ fun Chip(text: String, on: Boolean, role: Role = Role.Tab, pick: () -> Unit) {
     ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
 }
 
-/** Строка настройки: [now] — что выбрано. Нажали — подробное раскрывается под ней. */
+/** Строка настройки: [now] — что выбрано. Нажали — подробное раскрывается под ней, а если не поместилось, окно подвигается к нему само. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Unfold(label: String, now: String, open: Boolean, onOpen: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val c = LocalColors.current
+    val c = LocalColors.current; val scope = rememberCoroutineScope(); val near = remember { BringIntoViewRequester() }
     val turn by animateFloatAsState(if (open) 180f else 0f, Motion.sheet, label = "unfold")
     val size = spring(Motion.sheet.dampingRatio, Motion.sheet.stiffness, IntSize.VisibilityThreshold)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onOpen(!open) }.padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        QText(label, QText.ui, c.ink, Modifier.weight(1f)); QText(now, QText.small, c.orangeInk, maxLines = 1)
-        DotIcon(DotIcons.Down, c.dim, modifier = Modifier.rotate(turn))
+    Column(Modifier.bringIntoViewRequester(near).onSizeChanged { if (open) scope.launch { near.bringIntoView() } }) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onOpen(!open) }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            QText(label, QText.ui, c.ink, Modifier.weight(1f)); QText(now, QText.small, c.orangeInk, maxLines = 1)
+            DotIcon(DotIcons.Down, c.dim, modifier = Modifier.rotate(turn))
+        }
+        AnimatedVisibility(open, enter = expandVertically(size) + fadeIn(Motion.sheet), exit = shrinkVertically(size) + fadeOut(Motion.sheet)) { Column(Modifier.padding(bottom = 8.dp), content = content) }
     }
-    AnimatedVisibility(open, enter = expandVertically(size) + fadeIn(Motion.sheet), exit = shrinkVertically(size) + fadeOut(Motion.sheet)) { Column(Modifier.padding(bottom = 8.dp), content = content) }
 }
 
 /** Ползунок с подписью и значением. */
