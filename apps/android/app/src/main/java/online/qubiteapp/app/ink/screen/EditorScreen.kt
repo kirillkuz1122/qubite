@@ -159,6 +159,7 @@ import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.LocalGuide
 import online.qubiteapp.app.ui.Mood
 import online.qubiteapp.app.ui.Motion
+import online.qubiteapp.app.ui.Near
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QSlider
@@ -191,6 +192,7 @@ private sealed interface Window {
     class Hand(val text: String) : Window
     data object MyHand : Window
     data object Tour : Window
+    class Saved(val page: String) : Window
 }
 
 /** Окошко под панелью инструментов. */
@@ -390,6 +392,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         selection?.let { box ->
             if (!side.shows(SideTab.Layers)) SelectionBar(activity, view, settings, box, if (opened) screenWidth - 408.dp else screenWidth, screenHeight, { cut, does -> agent.cut = cut; side.show(SideTab.Agent); does(agent) }, { toText = it }, { window = it }, { pop = it }, ::say,
+                { page -> said = Said("Рисунок в библиотеке: «+» → «Из моей библиотеки»", label = "Назвать") { window = Window.Saved(page) } },
                 // Обведённое написано на уроке — можно услышать, что тогда говорили.
                 view.selection?.items?.mapNotNull { it.place.born.takeIf { t -> t > 0 } }?.minOrNull()?.let { born -> lessons.firstOrNull { born in it.start..it.end + 5_000 }?.let { { listen(it, born - it.start - 6_000) } } })
         }
@@ -462,6 +465,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 is Window.Hand -> ScribePanel(activity, view, settings, open.text, lessons, wide, { window = Window.MyHand }, close)
                 Window.MyHand -> HandPage(activity, settings, wide, close)
                 Window.Tour -> TourSheet(activity, settings, wide, close)
+                is Window.Saved -> Sheet("Рисунок в библиотеке", close, wide) { SavedDrawing(open.page, close) }
             }
         }
     }
@@ -534,7 +538,7 @@ private fun More(
 @Composable
 private fun BoxScope.SelectionBar(
     activity: EditorActivity, view: InkView, settings: InkSettings, box: RectF, screenWidth: Dp, screenHeight: Dp,
-    ask: (Cut, (Agent) -> Unit) -> Unit, read: (Cut) -> Unit, open: (Window) -> Unit, pop: (Pop) -> Unit, say: (String) -> Unit, hear: (() -> Unit)?,
+    ask: (Cut, (Agent) -> Unit) -> Unit, read: (Cut) -> Unit, open: (Window) -> Unit, pop: (Pop) -> Unit, say: (String) -> Unit, kept: (String) -> Unit, hear: (() -> Unit)?,
 ) {
     val c = LocalColors.current; val density = LocalDensity.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     val items = view.selection?.items.orEmpty(); val one = items.singleOrNull()
@@ -581,7 +585,7 @@ private fun BoxScope.SelectionBar(
                 if (items.size > 1) IconButton(DotIcons.Group, if (grouped) "Разгруппировать" else "Сгруппировать", { view.group() }, chosen = grouped)
                 if (view.lined) IconButton(DotIcons.Steady, "Линия: толщина, плавность, нажим", { pop(Pop.Line) })
                 IconButton(DotIcons.Star, "В мою библиотеку", {
-                    scope.launch { withContext(Dispatchers.IO) { Stamps.save(context, items, view.doc.id) }; InkSync.poke(context, (activity.application as QubiteApp).scope); say("Рисунок в библиотеке: «+» → «Из моей библиотеки»") }
+                    scope.launch { withContext(Dispatchers.IO) { Stamps.save(context, items, view.doc.id) }?.let(kept); InkSync.poke(context, (activity.application as QubiteApp).scope) }
                 })
                 IconButton(DotIcons.Lock, "Закрепить", { view.lock() })
                 IconButton(DotIcons.Trash, "Удалить", { view.deleteSelection() }, tint = c.redInk)

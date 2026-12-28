@@ -108,7 +108,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     /** …и снизу: на телефоне инструменты там. */
     var lowInset = 0
-    private var hidden = false
+    private var ducked = false
 
     // --- что сообщаем панелям ---
     var onSelection: (RectF?) -> Unit = {}
@@ -1203,7 +1203,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Act.None, Act.Ignore -> return
         }
         val under = lastY < topInset || lowInset > 0 && lastY > height - lowInset
-        if (under != hidden) { hidden = under; onUnder(under) }
+        if (under != ducked) { ducked = under; onUnder(under) }
         // Пока пишем, лист под пером не меняется: кадр нужен только без быстрого слоя, для верёвки и подписи у линейки.
         if (act != Act.Write || wet == null || settings.steady.rope || rail != null) postInvalidateOnAnimation()
     }
@@ -1726,7 +1726,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun reset() {
         removeCallbacks(hold)
         act = Act.None; pointer = MotionEvent.INVALID_POINTER_ID; byFinger = false; page = null
-        if (hidden) { hidden = false; onUnder(false) }
+        if (ducked) { ducked = false; onUnder(false) }
         active = null; wetTwins.clear(); slow = null
         rail = null; twins = emptyList(); snapper = null; grip = -1
         lineX = null; lineY = null; hitAt = null; tape = null; sample = null; peeled.clear()

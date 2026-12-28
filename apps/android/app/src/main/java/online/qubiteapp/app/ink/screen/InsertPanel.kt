@@ -282,7 +282,7 @@ private fun Library(view: InkView, edit: (String) -> Unit, close: () -> Unit) {
 /** Один рисунок библиотеки: имя, полка, правка, удаление. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SavedDrawing(page: String, done: () -> Unit) {
+fun SavedDrawing(page: String, done: () -> Unit) {
     val c = LocalColors.current; val context = LocalContext.current; val scope = rememberCoroutineScope()
     val books by InkStore.of(context).notebooks.collectAsState(); val pages = books[Stamps.id(context)]?.pages.orEmpty()
     val one by produceState<Saved?>(null, page) { value = pages.firstOrNull { it.id == page }?.let { withContext(Dispatchers.Default) { saved(context, it) } } }
