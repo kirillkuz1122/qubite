@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Hand
+import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
@@ -101,9 +102,9 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
         return@Sheet
     }
     QText("# в начале строки — заголовок, - — пункт списка.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
-    Segmented(listOf(false to "Как в жизни", true to "Поровнее"), settings.scribeNeat, { settings.scribeNeat = it }, Modifier.fillMaxWidth())
+    Segmented(Manner.entries.map { it to it.title }, settings.scribeManner, { settings.scribeManner = it }, Modifier.fillMaxWidth())
     QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.padding(top = 12.dp))
-    val look = Scribe.Look(settings.scribeSize, settings.scribeNeat, settings.color(), settings.pen, settings.size())
+    val look = Scribe.Look(settings.scribeSize, settings.scribeManner, settings.color(), settings.pen, settings.size())
     val missing = remember(text, known) { Scribe(known, look).missing(text) }
     if (missing.isNotEmpty()) QText("В прописях нет: ${missing.take(20).joinToString(" ")}. На их месте останется пропуск.", QText.small, c.redInk, Modifier.padding(bottom = 8.dp))
     problem?.let { QText(it, QText.small, c.redInk) }

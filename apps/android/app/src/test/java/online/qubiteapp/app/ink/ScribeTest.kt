@@ -3,17 +3,18 @@ package online.qubiteapp.app.ink
 import kotlin.math.abs
 import kotlin.random.Random
 import online.qubiteapp.app.ink.hand.Hand
+import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Pages
 import online.qubiteapp.app.ink.hand.Reader
 import online.qubiteapp.app.ink.hand.Scribe
+import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.model.tight
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,7 +50,7 @@ class ScribeTest {
     private val rows = listOf("дедушка данил подарил внуку дудку и медаль", "съешь еще этих мягких французских булок", "тело движется по прямой с ускорением", "производная функции равна нулю в точке")
     private val cells = (low + low + "АБВГДЗИКМНОПРСТУ0123456789").mapIndexed { i, c -> c to letter(c, 30f, Random(i)) }
     private val hand = Hand(cells, rows.mapIndexed { i, text -> text to row(text, 18f, 100 + i) })
-    private fun scribe(neat: Boolean = true, seed: Int = 1) = Scribe(hand, Scribe.Look(15f, neat), seed)
+    private fun scribe(manner: Manner = Manner.Even, seed: Int = 1) = Scribe(hand, Scribe.Look(15f, manner), seed)
 
     @Test fun rowIsCutIntoItsLetters() {
         val bank = Hand(cells, emptyList()).pieces.groupBy { it.sign }; var right = 0; var all = 0
@@ -86,14 +87,15 @@ class ScribeTest {
         assertTrue("слева направо", boxes[0].right < boxes[1].left + 2 && boxes[1].right < boxes[2].left + 2)
         assertEquals("ширина на глаз близка к настоящей", row.width, scribe().measure("дом"), 12f)
         // Одна и та же буква рядом — разные пробы.
-        val same = scribe().write("оо").strokes; val one = same.size / 2; assertNotEquals(same[0].x(1) - same[0].x(0), same[one].x(1) - same[one].x(0), .01f)
+        val same = scribe().write("оо").strokes; val first = same[0]; val second = same[same.size / 2]
+        val apart = (0 until first.count).map { abs((first.x(it) - first.x(0)) - (second.x(it) - second.x(0))) }.average(); assertTrue("разнятся на $apart", apart > .1)
     }
 
     @Test fun wordsWrittenBeforeKeepTheirOwnLetters() {
         val words = Hand(cells, listOf(rows[2] to row(rows[2], 18f, 500))); val chain = words.pieces.filter { it.live && it.next != null }
         assertTrue("буквы одного слова помнят соседей", chain.size > 20 && chain.all { it.after == it.next!!.sign && it.next!!.before == it.sign })
         // «прямой» он уже писал целиком: просветы — его же.
-        val again = Scribe(words, Scribe.Look(18f, neat = true)).write("прямой"); val own = row(rows[2], 18f, 500).box()!!
+        val again = Scribe(words, Scribe.Look(18f, Manner.Even)).write("прямой"); val own = row(rows[2], 18f, 500).box()!!
         assertTrue("${again.width}", again.width in 60f..own.width / 2)
     }
 
@@ -116,8 +118,30 @@ class ScribeTest {
     }
 
     @Test fun livingHandWandersMore() {
-        fun spread(neat: Boolean) = (1..40).map { scribe(neat, it).write("мама").strokes.box()!!.bottom }.let { all -> all.max() - all.min() }
-        assertTrue("живой ${spread(false)}, ровный ${spread(true)}", spread(false) > spread(true) * 1.4f)
+        fun spread(manner: Manner) = (1..40).map { scribe(manner, it).write("мама").strokes.box()!!.bottom }.let { all -> all.max() - all.min() }
+        val (alive, even, fine) = Manner.entries.map(::spread)
+        assertTrue("живой $alive, ровный $even, красивый $fine", alive > even * 1.4f && even > fine)
+    }
+
+    /** Одно и то же слово два раза одинаково не выходит — а узнаётся всё равно. */
+    @Test fun sameWordIsNeverTheSame() {
+        val count = "мама".sumOf { letter(it, 1f, Random(0)).size }
+        for (manner in Manner.entries) {
+            val row = scribe(manner).write("мама мама мама мама"); assertEquals(count * 4, row.strokes.size)
+            val words = row.strokes.chunked(count).map { word -> val b = word.map { it.tight }.reduce(Box::union); word.flatMap { s -> (0 until s.count).flatMap { listOf(s.x(it) - b.left, s.y(it) - b.bottom) } } }
+            for (i in words.indices) for (j in 0 until i) {
+                val apart = words[i].zip(words[j]) { a, b -> abs(a - b) }.average()
+                assertTrue("$manner: слова $i и $j разнятся на $apart", apart > if (manner == Manner.Fine) .02 else .25); assertTrue("$manner: одно и то же слово, разница $apart", apart < 6)
+            }
+        }
+    }
+
+    /** «Красиво» — те же буквы, но одной высоты и на одной строке. */
+    @Test fun fineLettersStandLevel() {
+        val row = scribe(Manner.Fine).write("ноша"); var at = 0
+        val boxes = "ноша".map { c -> val n = letter(c, 1f, Random(0)).size; row.strokes.subList(at, at + n).also { at += n }.map { it.tight }.reduce(Box::union) }
+        assertTrue("высоты: ${boxes.map { it.height }}", boxes.maxOf { it.height } - boxes.minOf { it.height } < 1.4f)
+        assertTrue("низ: ${boxes.map { it.bottom }}", boxes.maxOf { it.bottom } - boxes.minOf { it.bottom } < 1.2f)
     }
 
     @Test fun textFlowsOverLinesAndSheets() {

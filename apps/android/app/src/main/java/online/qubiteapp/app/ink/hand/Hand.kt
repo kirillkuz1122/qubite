@@ -1,9 +1,11 @@
 package online.qubiteapp.app.ink.hand
 
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
+import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.tight
 
@@ -18,6 +20,9 @@ class Piece(
     val width get() = shape.width
     var next: Piece? = null; internal set
     var gap = 0f; internal set
+
+    /** Штрихи точками через равное расстояние — для смешивания ([Morph]). */
+    val even: List<FloatArray> by lazy(LazyThreadSafetyMode.PUBLICATION) { strokes.map(Morph::even) }
 
     /** Крайняя левая и крайняя правая точка на каждой полоске высоты; пустая полоска — бесконечность. */
     private val edges by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -37,7 +42,19 @@ class Piece(
         return free.coerceAtLeast(0f)
     }
 
-    private companion object { const val BANDS = 22; const val BAND = .16f; const val TOP = -2.5f; const val MOST_SLACK = .9f }
+    companion object {
+        private const val BANDS = 22
+        private const val BAND = .16f
+        private const val TOP = -2.5f
+        private const val MOST_SLACK = .9f
+
+        /** Буква из готовых точек ([Morph]): левый край ставится в ноль. */
+        fun of(sign: Char, strokes: List<FloatArray>): Piece {
+            val left = strokes.minOf { s -> s.indices.step(4).minOf { s[it] } }
+            val made = strokes.map { s -> InkStroke(PenKind.Pen, 0, .1f, FloatArray(s.size) { if (it % 4 == 0) s[it] - left else s[it] }) }
+            return Piece(sign, made, Shape.of(made, 1f, 0f))
+        }
+    }
 }
 
 /**
@@ -52,6 +69,8 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
     private val signs: Map<Char, List<Piece>>
     /** Просветы между буквами одного слова, по возрастанию, без крайностей. */
     val gaps: List<Float>
+    /** Пробелы между словами в его строках, по возрастанию. */
+    val spaces: List<Float>
     /** Сколько места обычно остаётся у соседних букв из-за их формы ([Piece.slack]). */
     val slack: Float
     /** Сколько разных знаков знает. */
@@ -64,7 +83,8 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         val own = height(LOW).takeIf { it > 0 } ?: 30f; val latin = height(LOW_LATIN).takeIf { it > 0 } ?: own
         for ((sign, strokes) in cells) { val x = (if (sign in 'a'..'z' || sign in 'A'..'Z') latin else own).coerceAtLeast(4f); printed += piece(sign, strokes, x, 0f) ?: continue }
         val bank = printed.groupBy { it.sign }
-        val written = rows.flatMap { (text, strokes) -> live(text, strokes, bank) }
+        val apart = ArrayList<Float>(); val written = rows.flatMap { (text, strokes) -> live(text, strokes, bank, apart) }
+        spaces = apart.filter { it in .4f..3.5f }.sorted().let { it.subList(it.size / 6, it.size - it.size / 6) }.ifEmpty { listOf(1.35f) }
         // Разрез иногда ошибается: буква, не похожая ни на одну другую такую же, — не образец.
         val all = (printed + written).groupBy { it.sign }
         val good = written.filter { one -> val others = all.getValue(one.sign).filter { it !== one }; others.size < 2 || others.minOf { it.shape.unlike(one.shape) } < SAME }.toHashSet()
@@ -76,6 +96,24 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
     }
 
     operator fun get(sign: Char): List<Piece> = signs[sign].orEmpty()
+    private val kin = HashMap<Piece, List<Piece>>()
+    /** С чем эту пробу можно смешать: тот же знак тем же движением, похожие — первыми. */
+    fun kin(piece: Piece): List<Piece> = synchronized(kin) { kin.getOrPut(piece) { this[piece.sign].filter { Morph.kin(piece, it) }.sortedBy { piece.shape.unlike(it.shape) }.take(8) } }
+
+    /** Обычный наклон его письма. */
+    val slant: Float by lazy(LazyThreadSafetyMode.PUBLICATION) { pieces.map { Morph.slant(it.even) }.let { all -> all.sumOf { (it.first * it.second).toDouble() } / all.sumOf { it.second.toDouble() }.coerceAtLeast(1e-6) }.toFloat() }
+    private val fine = HashMap<Char, Piece?>()
+    /** Знак, написанный красиво ([Morph.mean]) и выровненный: общий наклон, строчные одной высоты и на строке. null — такого в пробах нет. */
+    fun fine(sign: Char): Piece? = synchronized(fine) { fine.getOrPut(sign) { Morph.mean(this[sign])?.let { level(sign, it) } } }
+
+    private fun level(sign: Char, strokes: List<FloatArray>): Piece {
+        val (own, weight) = Morph.slant(strokes); val by = if (weight < .3f) 0f else (slant - own).coerceIn(-.25f, .25f)
+        val top = strokes.minOf { s -> s.indices.step(4).minOf { s[it + 1] } }; val low = strokes.maxOf { s -> s.indices.step(4).maxOf { s[it + 1] } }
+        val plain = sign in LOW || sign in LOW_LATIN
+        val k = if (plain && low - top > .3f) 1 / (low - top) else 1f; val base = if (plain || sign.isLetterOrDigit() && sign !in TAILED && low in -1.3f..0.7f) low else 0f
+        val out = strokes.map { s -> FloatArray(s.size) { n -> val y = (s[n / 4 * 4 + 1] - base) * k; when (n % 4) { 0 -> s[n] * k - y * by; 1 -> y; else -> s[n] } } }
+        return Piece.of(sign, out)
+    }
     /** Буква или, если её нет, она же другого размера: прописная из строчной и наоборот. Второе — во сколько раз увеличить. */
     fun find(sign: Char): Pair<List<Piece>, Float>? {
         signs[sign]?.let { return it to 1f }
@@ -89,7 +127,7 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
     }
 
     /** Буквы строки, которую человек написал подряд. */
-    private fun live(text: String, strokes: List<InkStroke>, bank: Map<Char, List<Piece>>): List<Piece> {
+    private fun live(text: String, strokes: List<InkStroke>, bank: Map<Char, List<Piece>>, apart: MutableList<Float>): List<Piece> {
         val cuts = cut(text, strokes, bank)
         if (cuts.isEmpty()) return emptyList()
         fun area(c: Cut) = checkNotNull(box(strokes.subList(c.from, c.to)))
@@ -104,7 +142,7 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
             if (one.to == one.from || one.cost > POOR) { last = null; return@forEachIndexed }
             val b = area(one); val start = n - 1 in spaced
             val made = piece(one.sign, strokes.subList(one.from, one.to), x, level(b.cx), true, if (n == 0 || start) ' ' else cuts[n - 1].sign, if (n in spaced) ' ' else cuts.getOrNull(n + 1)?.sign ?: ' ', one.cost) ?: return@forEachIndexed
-            last?.takeIf { !start }?.let { it.next = made; it.gap = (b.left - right) / x }
+            last?.let { if (start) apart += (b.left - right) / x else { it.next = made; it.gap = (b.left - right) / x } }
             out += made; last = made; right = b.right
         }
         return out
@@ -114,6 +152,8 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         /** Строчные без хвостов вверх и вниз: по ним мерят высоту. */
         const val LOW = "авгеиклмнопстхчшъыьэюяжз"
         const val LOW_LATIN = "aceimnorsuvwxz"
+        /** Уходят хвостом под строку: ровнять по низу нельзя. */
+        const val TAILED = "уУрРдДзЗфФцЦщЩgjpqyfQJ"
         private const val POOR = .62f
         private const val SAME = .24f
         /** Штрихов в одной букве не больше. */

@@ -9,6 +9,7 @@ import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.engine.Symmetry
+import online.qubiteapp.app.ink.hand.Manner
 
 enum class Tool { Write, Erase, Lasso, Fill, Text, Shape, Tape, Laser, Pick;
     /** Рисует выбранным цветом. */
@@ -103,8 +104,8 @@ class InkSettings private constructor(context: Context) {
     /** Ширина ленты, единицы листа. */
     var tapeSize by number("tapeSize", 40f)
     var tapeColor by Saved("tapeColor", prefs.getInt("tapeColor", 0xFFE7B96A.toInt())) { k, v -> putInt(k, v) }
-    /** «Моим почерком»: красивый или быстрый и какой высоты строчные буквы, единицы листа. */
-    var scribeNeat by flag("scribe-neat", false)
+    /** «Моим почерком»: как писать и какой высоты строчные буквы, единицы листа. */
+    var scribeManner by choice("scribe-manner", Manner.Alive)
     var scribeSize by number("scribe-size", 14f)
     /** Сколько Нейт думает перед ответом. */
     var pace by choice("agent-pace", Pace.Auto)

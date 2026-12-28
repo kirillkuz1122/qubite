@@ -8,6 +8,7 @@ import android.graphics.PathMeasure
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import online.qubiteapp.app.ink.hand.Hand
+import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.lesson.LessonService
@@ -98,7 +99,7 @@ class StudyViewTest : TabletTest() {
     /** Конспект почерком: строки по клеткам, следующий лист — сам, отмена — одним шагом. */
     @Test fun tabletWritesWithMyHand() = open(listOf(stroke(List(20) { (100f + it * 5) to 200f })), canvas = false) {
         val text = "# Закон Ома\nСила тока на участке цепи прямо пропорциональна напряжению и обратно пропорциональна сопротивлению.\nI = U/R\n- U — напряжение, В\n- R — сопротивление, Ом\n" + "Чем больше сопротивление, тем меньше ток при том же напряжении. ".repeat(12)
-        on { it.view.writeByHand(Note.parse(text), letters(), Scribe.Look(15f, neat = true, size = 2f), 7) }
+        on { it.view.writeByHand(Note.parse(text), letters(), Scribe.Look(15f, Manner.Even, size = 2f), 7) }
         until("планшет не дописал") { on { it.view.drawn && it.doc.pages.size > 1 && it.view.onTouched == null } }
         assertTrue("написанное раньше на месте", items.first().bounds.cy in 195f..205f); assertTrue("под ним", items.drop(1).minOf { it.bounds.top } > 200f)
         shot("s5-pocherk")

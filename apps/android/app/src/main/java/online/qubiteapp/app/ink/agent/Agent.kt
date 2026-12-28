@@ -176,7 +176,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
     fun write(text: String) {
         scope.launch {
             val hand = withContext(Dispatchers.IO) { MyHand.hand(context) }
-            if (hand.size >= HAND) view.writeByHand(Note.parse(text), hand, Scribe.Look(settings.scribeSize, settings.scribeNeat, settings.color(), settings.pen, settings.size()), (System.nanoTime() % 100_000).toInt())
+            if (hand.size >= HAND) view.writeByHand(Note.parse(text), hand, Scribe.Look(settings.scribeSize, settings.scribeManner, settings.color(), settings.pen, settings.size()), (System.nanoTime() % 100_000).toInt())
             else onNoHand(text)
         }
     }
