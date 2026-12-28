@@ -14,7 +14,10 @@ class Reader(hand: Hand) {
     private class Way(val cost: Float, val text: String, val strokes: Int)
 
     /** null — образцов мало или написанное на них не похоже: такой черновик только собьёт. */
-    fun read(strokes: List<InkStroke>): String? {
+    fun read(strokes: List<InkStroke>): String? = best(strokes)?.takeIf { it.second < POOR }?.first
+
+    /** Самое похожее прочтение и чего оно стоит в пересчёте на штрих. */
+    fun best(strokes: List<InkStroke>): Pair<String, Float>? {
         if (!enough || strokes.isEmpty() || strokes.size > 220) return null
         val (x, base) = Hand.scale(strokes); val boxes = strokes.map { it.tight }; val m = strokes.size
         val ways = Array(m + 1) { ArrayList<Way>() }; ways[0] += Way(0f, "", 0)
@@ -37,7 +40,7 @@ class Reader(hand: Hand) {
             }
         }
         val best = ways[m].minByOrNull { it.cost } ?: return null
-        return best.text.takeIf { best.cost / m < POOR }
+        return best.text to best.cost / m
     }
 
     /** Прописная — только в начале слова. */

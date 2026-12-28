@@ -2,7 +2,9 @@ package online.qubiteapp.app.ink
 
 import kotlin.random.Random
 import online.qubiteapp.app.ink.hand.Hand
+import online.qubiteapp.app.ink.hand.Reader
 import online.qubiteapp.app.ink.hand.Sums
+import online.qubiteapp.app.ink.hand.draft
 import online.qubiteapp.app.ink.math.Count
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
@@ -57,6 +59,15 @@ class SumsTest {
         // Плюс, наклонённый почти до умножения, всё равно плюс: перо вело сначала вбок, потом вниз.
         assertEquals("4+3=", sums.read(row("4+3=", 30f, 9, tilt = .38f)) { Count.answer(it) }?.text)
         assertNull("не пример", sums.read(row("125=", 30f, 3)) { Count.answer(it) })
+    }
+
+    /** Черновик для модели: пример остаётся примером, даже когда плюс похож на умножение, а строка слов — словами. */
+    @Test fun draftKeepsTheSigns() {
+        val sums = Sums(hand, emptyMap()); val letters = Reader(hand)
+        assertEquals("4+3=", draft(row("4+3=", 30f, 9, tilt = .38f), letters, sums)); assertEquals("12+34=46", draft(row("12+34=46", 30f, 12), letters, sums))
+        assertNull("одно число — не пример, а букв этого человека ещё не знаем", draft(row("125", 30f, 3), letters, sums))
+        for (text in listOf("2+2=", "2x+6=14", "x=5·3", "√16=4", "3/4")) assertEquals(text, Count.sense(text))
+        for (text in listOf("125", "=5", "2+=", "2==3", "x=y", "1=2=3=4")) assertNull(text, Count.sense(text))
     }
 
     @Test fun findsTheExampleOnTheSheet() {

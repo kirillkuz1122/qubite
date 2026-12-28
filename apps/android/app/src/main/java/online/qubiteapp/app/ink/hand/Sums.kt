@@ -8,6 +8,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import online.qubiteapp.app.ink.math.Count
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.tight
@@ -18,8 +19,8 @@ import online.qubiteapp.app.ink.model.tight
  * целиком — берётся то, у которого есть смысл.
  */
 class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
-    /** [text] — «12·8=», [meaning] — что это значит, [sure] — насколько оно лучше ближайшего прочтения с другим смыслом. */
-    class Read(val text: String, val meaning: String, val sure: Float)
+    /** [text] — «12·8=», [meaning] — что это значит, [sure] — насколько оно лучше ближайшего прочтения с другим смыслом, [cost] — чего стоит в пересчёте на штрих. */
+    class Read(val text: String, val meaning: String, val sure: Float, val cost: Float)
 
     private val own = hand.forms
     /** Во сколько раз цифра выше строчной буквы. */
@@ -33,8 +34,8 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
     private class Sign(val text: String, val cost: Float)
     private class Way(val text: String, val cost: Float, val box: Box?)
 
-    /** [meaning] — что значит запись, null — бессмыслица. [names] — буквы, которые уже что-то значат: `x`. */
-    fun read(strokes: List<InkStroke>, names: Set<Char> = emptySet(), meaning: (String) -> String?): Read? {
+    /** [meaning] — что значит запись, null — бессмыслица. [names] — буквы, которые уже что-то значат: `x`. [whole] — запись целиком: после «=» есть ответ. */
+    fun read(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Read? {
         val line = order(strokes); val m = line.size
         if (m == 0 || m > MOST) return null
         val boxes = line.map { it.tight }; val tallest = boxes.maxOf { it.height }
@@ -53,7 +54,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                 for (way in ways[from]) {
                     // Знаки стоят рядом, а не друг на друге.
                     val over = way.box?.let { ((it.right - box.left) / min(it.width, box.width).coerceAtLeast(high * .1f)).coerceIn(0f, 1f) } ?: 0f
-                    for (sign in signs) ways[from + count] += Way(way.text + sign.text, way.cost + sign.cost * count + .05f + (if (over > .35f) .5f * over else 0f) + rule(way.text, sign.text), if (sign.text.isEmpty()) way.box else box)
+                    for (sign in signs) ways[from + count] += Way(way.text + sign.text, way.cost + sign.cost * count + .05f + (if (over > .35f) .5f * over else 0f) + rule(way.text, sign.text, whole), if (sign.text.isEmpty()) way.box else box)
                 }
             }
         }
@@ -62,7 +63,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         val fit = best.mapNotNull { way -> meaning(way.text)?.let { way to it } }
         val (way, means) = fit.firstOrNull() ?: return null
         if (way.cost / way.text.length.coerceAtLeast(1) > POOR) return null
-        return Read(way.text, means, (fit.firstOrNull { it.second != means }?.first?.cost ?: (way.cost + 2f)) - way.cost)
+        return Read(way.text, means, (fit.firstOrNull { it.second != means }?.first?.cost ?: (way.cost + 2f)) - way.cost, way.cost / m)
     }
 
     /** Слева направо; что перекрывается — вместе и в том порядке, в каком писали: плюс — два штриха подряд. */
@@ -146,12 +147,12 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
     private fun holes(boxes: List<Box>): Float { var right = Float.MAX_VALUE; var most = 0f; for (b in boxes.sortedBy { it.left }) { if (right < Float.MAX_VALUE) most = max(most, b.left - right); right = if (right == Float.MAX_VALUE) b.right else max(right, b.right) }; return most }
 
     /** Что за чем не пишут. */
-    private fun rule(text: String, next: String): Float {
+    private fun rule(text: String, next: String, whole: Boolean): Float {
         if (next.isEmpty()) return 0f
         val last = text.lastOrNull() ?: return if (next[0] in "·:/=,^)") .8f else 0f
         val c = next[0]
         return when {
-            last == '=' -> 1.2f
+            last == '=' -> if (!whole) 1.2f else if (c in "+·:/=,^)") .8f else 0f
             c == ',' -> if (last.isDigit() && ',' !in text.takeLastWhile { it.isDigit() || it == ',' }) 0f else .8f
             last == ',' -> if (c.isDigit()) 0f else .8f
             c == '^' -> if (last.isLetterOrDigit() || last == ')') .1f else .8f
@@ -196,3 +197,20 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         private fun turn(a: Float, b: Float) = abs(a - b).let { if (it > 180) 360 - it else it }
     }
 }
+
+/**
+ * Черновик строки для модели: пример — цифрами и знаками, остальное — буквами. На картинке наклонный плюс — вылитое умножение, а
+ * здесь видно, куда вело перо. Слово, прочитанное примером, выходит заметно дороже, чем буквами, — по этому они и различаются.
+ */
+fun draft(row: List<InkStroke>, letters: Reader, sums: Sums): String? {
+    val words = letters.best(row)
+    // Уверенно прочитанные слова примером не проверяем: это и долго, и незачем.
+    if (words != null && words.second < CLEAR && words.first.length > 2 && words.first.count(Char::isDigit) < 2) return words.first
+    val sum = sums.read(row, NAMES, whole = true, meaning = Count::sense)
+    return if (sum != null && sum.cost < (words?.second?.plus(DEARER) ?: ALONE)) sum.text else letters.read(row)
+}
+private val NAMES = setOf('x', 'y', 'a', 'b')
+private const val CLEAR = .3f
+private const val DEARER = .07f
+/** Букв человека ещё не знаем: пример берём, только если он прочитан чисто. */
+private const val ALONE = .2f

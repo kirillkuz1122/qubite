@@ -28,6 +28,14 @@ object Count {
         return m.groupValues[1] to (m.groupValues[2].replace(',', '.').replace('−', '-').replace(" ", "").toDoubleOrNull() ?: return null)
     }
 
+    /** Запись — пример или уравнение: есть что считать, и каждая сторона «=» читается. null — нет. */
+    fun sense(text: String): String? {
+        if (text.none { it in SIGNS || it == '=' } || text.none(Char::isDigit)) return null
+        val sides = text.trimEnd('=').split('=')
+        if (sides.size > 3 || sides.any { it.isBlank() }) return null
+        return try { for (one in sides) Expr.parse(one); text } catch (_: ExprError) { null }
+    }
+
     /** 0,1 + 0,2 — это 0,3, а не 0,30000000000000004. */
     private fun round(v: Double) = java.math.BigDecimal(v).round(java.math.MathContext(12)).toDouble()
     private const val SIGNS = "+-−–·×*:/÷^√²³⁴⁵⁶⁷⁸⁹()"

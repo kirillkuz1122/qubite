@@ -89,8 +89,8 @@ object MyHand {
 
     /** Черновое чтение по его же буквам, строка за строкой; пусто — прописей мало или написанное на них не похоже. */
     fun draft(context: Context, strokes: List<InkStroke>): String {
-        val reader = read(context).reader
-        return Handwriting.lines(strokes.filter { !it.shape && it.count > 1 }).mapNotNull(reader::read).joinToString("\n")
+        val letters = read(context).reader; val sums = sums(context)
+        return Handwriting.lines(strokes.filter { !it.shape && it.count > 1 }).mapNotNull { draft(it, letters, sums) }.joinToString("\n")
     }
 
     // ------------------------------------------------------------ учёба на конспектах
