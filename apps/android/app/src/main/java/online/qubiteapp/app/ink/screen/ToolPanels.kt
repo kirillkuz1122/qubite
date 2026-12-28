@@ -7,10 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,15 +50,19 @@ import online.qubiteapp.app.ui.QSwitch
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
 
-/** Окошко под панелью инструментов: заголовок, закрыть и содержимое с прокруткой. */
+/**
+ * Окошко под панелью инструментов: заголовок и содержимое с прокруткой. Крестика нет: коснулся листа — оно закрылось само, а
+ * линия уже пишется ([online.qubiteapp.app.ink.view.InkView.onHand]). [back] — шаг назад внутри окошка.
+ */
 @Composable
-fun Pane(title: String, close: () -> Unit, wide: Int = 392, content: @Composable () -> Unit) {
+fun Pane(title: String, back: (() -> Unit)? = null, wide: Int = 392, extra: @Composable RowScope.() -> Unit = {}, content: @Composable () -> Unit) {
     val c = LocalColors.current
     FloatingPanel(Modifier.padding(8.dp).width(wide.dp)) {
         Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (back != null) IconButton(DotIcons.Back, "Назад", back, Modifier.offset(x = (-12).dp))
                 QText(title, QText.window, c.ink, Modifier.weight(1f))
-                IconButton(DotIcons.Close, "Закрыть", close)
+                extra()
             }
             content()
         }
@@ -75,7 +81,7 @@ private fun Tile(title: String, on: Boolean, modifier: Modifier, pick: () -> Uni
 }
 
 @Composable
-fun ShapesPanel(settings: InkSettings, close: () -> Unit) = Pane("Фигуры", close) {
+fun ShapesPanel(settings: InkSettings) = Pane("Фигуры") {
     val c = LocalColors.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in ShapeKind.entries.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,7 +117,7 @@ private fun Sample(kind: ShapeKind, color: Color) = Canvas(Modifier.size(44.dp, 
 
 /** Всё, что кладут на лист, чтобы рисовать точнее, и редкие инструменты. */
 @Composable
-fun KitPanel(settings: InkSettings, view: InkView, loupe: () -> Unit, pen: () -> Unit, close: () -> Unit) = Pane("Инструменты", close) {
+fun KitPanel(settings: InkSettings, view: InkView, loupe: () -> Unit, pen: () -> Unit, close: () -> Unit) = Pane("Инструменты") {
     val c = LocalColors.current
     QText("Чертить по краю", QText.small, c.mute, Modifier.padding(bottom = 8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

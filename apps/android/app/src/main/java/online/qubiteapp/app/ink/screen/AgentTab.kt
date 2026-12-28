@@ -55,6 +55,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.agent.Agent
+import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
@@ -144,6 +145,7 @@ private fun status(agent: Agent, sheet: Int) = when {
 private fun Asks(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit) {
     @Composable fun one(text: String, main: Boolean = false, does: () -> Unit) = Chip(text, main, Role.Button, does)
     @Composable fun one(want: Want, main: Boolean = false) = one(want.title, main) { agent.ask(want.title, want) }
+    val pace = agent.settings.pace
     when {
         agent.quizzed -> { one("Не знаю") { agent.ask("Не знаю") }; one("Подсказку") { agent.ask("Дай подсказку, но не ответ") }; one("Хватит") { agent.enough() } }
         agent.cut == null -> {
@@ -157,6 +159,8 @@ private fun Asks(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit) {
             if (first == null) one("Сравнить с…") { onFirst(agent.cut) }
         }
     }
+    // Нажали — следующий вариант. «Авто» отвечает сразу, а на трудной задаче берёт время сам.
+    one("Думать: ${pace.title}") { agent.settings.pace = Pace.entries[(pace.ordinal + 1) % Pace.entries.size] }
 }
 
 @Composable

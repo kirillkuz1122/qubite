@@ -51,6 +51,24 @@ describe('Окно Command', () => {
     expect(screen.getByRole('dialog').classList).toContain('command-chat-expanded');
   });
 
+  it('показывает ответ агента на поручение здесь же, а у бесплатной модели — только имя', () => {
+    const order = turn('order', 'Передал поручение агенту');
+    order.result = {
+      ...order.result,
+      kind: 'order',
+      model: 'ds_free:deepseek-v4.1-flash',
+      cost_usd: 0,
+      agent: { id: 'message', seq: 5 },
+    };
+    const { rerender } = render(<CommandChat {...controls} wide turns={[order]} />);
+    expect(screen.getByText('Делает…')).toBeTruthy();
+    expect(screen.getByText(/deepseek-v4\.1-flash/).textContent).not.toMatch(/ds_free|\$/);
+    rerender(<CommandChat {...controls} wide turns={[{ ...order, reply: 'Записал' }]} />);
+    expect(screen.getByText('Записал')).toBeTruthy();
+    rerender(<CommandChat {...controls} wide turns={[{ ...order, reply: null }]} />);
+    expect(screen.getByText(/будет в разделе «Агент»/)).toBeTruthy();
+  });
+
   it('показывает цену до запуска и передаёт подтверждение исходного поручения', () => {
     const pending = turn('order');
     pending.result = {

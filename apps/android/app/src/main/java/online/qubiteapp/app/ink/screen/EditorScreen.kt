@@ -222,6 +222,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onViewport = { p, z -> page = p; zoom = z }
         view.onNote = { say(it) }
         view.onCopied = { said = Said("Скопировано. Разведите три пальца там, куда вставить", label = "Вставить") { view.paste() } }
+        // Взялись за лист — окошко инструмента больше не нужно. Ползунки графика ждут: сам график ещё двигают.
+        view.onHand = { writes -> if (pop != null && (writes || pop != Pop.Graph)) pop = null }
         // Обвели при открытом агенте — дальше разговор про обведённое.
         view.onChosen = { if (side.shows(SideTab.Agent)) view.selectionPicture()?.let { agent.cut = it } }
         view.onText = { typing = it }
@@ -350,10 +352,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             val close = { pop = null }
             Flyout(close, wide, aside = kind == Pop.Graph) {
                 when (kind) {
-                    Pop.Tool -> Tuning(settings, close)
-                    Pop.Steady -> SteadyPanel(settings, view.lastStroke, if (selection != null && view.steadyable) ({ view.steady(settings.steady) }) else null, close)
+                    Pop.Tool -> Tuning(settings)
+                    Pop.Steady -> SteadyPanel(settings, view.lastStroke, if (selection != null && view.steadyable) ({ view.steady(settings.steady) }) else null)
                     Pop.Colors -> ColorPanel(settings, close)
-                    Pop.Shapes -> ShapesPanel(settings, close)
+                    Pop.Shapes -> ShapesPanel(settings)
                     Pop.Kit -> KitPanel(settings, view, { loupe = true; side.close() }, { window = Window.Pen }, close)
                     Pop.Insert -> InsertPanel(activity, view, { window = Window.Hand("") }, close)
                     Pop.Graph -> GraphPanel(view, close)
@@ -653,9 +655,9 @@ fun Swatch(color: Int, on: Boolean, dark: Boolean, zone: Int, pick: () -> Unit) 
 
 /** Настройка выбранного инструмента: второе нажатие на него. */
 @Composable
-private fun Tuning(settings: InkSettings, close: () -> Unit) {
+private fun Tuning(settings: InkSettings) {
     val c = LocalColors.current
-    Pane(when (settings.tool) { Tool.Erase -> "Ластик"; Tool.Fill -> "Заливка"; Tool.Shape -> "Линия фигуры"; else -> settings.pen.title }, close) {
+    Pane(when (settings.tool) { Tool.Erase -> "Ластик"; Tool.Fill -> "Заливка"; Tool.Shape -> "Линия фигуры"; else -> settings.pen.title }) {
         val fade = @Composable { QSlider("Прозрачность", settings.opacity(), { settings.fade((it * 20).roundToInt().coerceAtLeast(1) / 20f) }, "${(settings.opacity() * 100).roundToInt()}%") }
         when (settings.tool) {
             Tool.Erase -> {

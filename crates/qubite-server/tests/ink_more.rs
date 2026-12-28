@@ -569,6 +569,8 @@ async fn model_reads_checks_and_listens() {
         reply("```json\n{\"steps\":[{\"box\":[0,0,1,0.1],\"ok\":false,\"note\":\"минус\"}]}\n```"),
         reply("не получилось"),
         reply("Передаю.\n@агент Поставь дело «№ 5» на завтра"),
+        reply("@думать"),
+        reply("**Ответ:** 505"),
     ]));
     let voice = Arc::new(MockVoice::new().script([MockHeard::Text {
         text: "сегодня тема производная".into(),
@@ -682,6 +684,23 @@ async fn model_reads_checks_and_listens() {
     assert!(sent.messages[0].content.contains("Задай первый вопрос"));
     assert!(!sent.messages[0].content.contains("zakon-guka"));
     assert!(sent.messages[1].content.contains("zakon-guka"));
+    // «Авто»: на трудной задаче модель просит время — второй раз она уже думает.
+    let hard = me
+        .send(
+            address,
+            Method::POST,
+            "/api/v1/ink/talk",
+            Some(talk("сколько нулей в конце 2026!")),
+            true,
+        )
+        .await;
+    let stream = hard.body.as_str().unwrap();
+    assert!(
+        stream.contains("event: think") && stream.contains("505") && !stream.contains("@думать"),
+        "{stream}"
+    );
+    let sent = eyes.last_call().unwrap();
+    assert!(!sent.quick && !sent.messages[0].content.contains("тебе дадут время"));
     // Модель отказала, когда поток уже открыт: ошибка — последним событием.
     let failed = me
         .send(

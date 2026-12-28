@@ -55,12 +55,15 @@ enum class Want(val key: String, val title: String, val whole: Boolean = false) 
     Tell("tell", "О чём тетрадь", true), Quiz("quiz", "Спроси меня", true), Learn("learn", "Что выучить", true), Mistakes("mistakes", "Найди ошибки", true),
 }
 
+/** Сколько он думает перед ответом: имя — как `InkPace` на сервере. */
+enum class Pace(val key: String, val title: String) { Auto("auto", "авто"), Now("now", "сразу"), Deep("deep", "глубоко") }
+
 /**
  * Нейт — агент в тетради. Разговор один на тетрадь и живёт рядом с ней; пока он думает, можно писать дальше. Говорит он про
  * [cut] — обведённое, а если его нет, про открытый лист, и всегда знает словами всю тетрадь ([Notes]).
  */
 @Stable
-class Agent(private val context: Context, private val store: InkStore, private val doc: InkDocument, private val view: InkView, private val settings: InkSettings, private val scope: CoroutineScope) {
+class Agent(private val context: Context, private val store: InkStore, private val doc: InkDocument, private val view: InkView, val settings: InkSettings, private val scope: CoroutineScope) {
     /** [errand] — что он передал главному агенту Qubite, [done] — что тот ответил. */
     data class Turn(val question: String, val answer: String, val errand: String = "", val done: String = "", val want: Want? = null)
 
@@ -128,16 +131,17 @@ class Agent(private val context: Context, private val store: InkStore, private v
             view.finish()
             val cut = cut; val open = view.openSheet
             val notes = Notes.of(context, store, doc.id, doc.pages.map { it.items }, doc.canvas, open, want.whole) { doing = it }
-            doing = if (deep) "Думаю как следует, до двух минут" else "Думаю"
+            val pace = if (deep) Pace.Deep else settings.pace
+            doing = if (pace == Pace.Deep) "Думаю как следует, до двух минут" else "Думаю"
             // Про всю тетрадь хватает слов; нечего прочитать — пусть посмотрит на лист.
             val picture = cut?.picture ?: if (want.whole && notes.said > ENOUGH) null else view.sheetPicture()?.picture
             val body = withContext(Dispatchers.Default) {
-                JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", question.take(2_000)).put("want", want.key).put("cut", cut != null).put("deep", deep)
+                JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", question.take(2_000)).put("want", want.key).put("cut", cut != null).put("pace", pace.key)
                     .put("notes", notes.text).put("history", history()).put("image", picture?.let { InkSync.base64(InkSync.webp(it)) }.orEmpty())
             }
             var last: JSONObject? = null
             api.stream("/api/v1/ink/talk", body) { name, data ->
-                when (name) { "text" -> words += data.optString("t"); "done" -> last = data; "error" -> throw ApiException(200, data.optString("error"), data.optString("message")) }
+                when (name) { "text" -> words += data.optString("t"); "think" -> doing = "Задача трудная, думаю дольше"; "done" -> last = data; "error" -> throw ApiException(200, data.optString("error"), data.optString("message")) }
             }
             val reply = last ?: throw IOException("поток оборвался")
             val errand = reply.text("errand"); val sheet = reply.text("to_sheet"); words = reply.getString("text")

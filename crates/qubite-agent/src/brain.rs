@@ -263,6 +263,10 @@ fn native_calls(text: &str) -> Option<Reply> {
 /// Разобрать ответ модели. Не JSON — значит, просто слова владельцу.
 fn parse_reply(text: &str) -> Reply {
     let trimmed = text.trim();
+    // Сначала разметка: внутри неё бывает и свой JSON — аргументы вызова.
+    if let Some(reply) = native_calls(trimmed) {
+        return reply;
+    }
     let unfenced = trimmed
         .strip_prefix("```json")
         .or_else(|| trimmed.strip_prefix("```"))
@@ -272,9 +276,6 @@ fn parse_reply(text: &str) -> Reply {
         && start < end
         && let Ok(reply) = serde_json::from_str::<Reply>(&unfenced[start..=end])
     {
-        return reply;
-    }
-    if let Some(reply) = native_calls(trimmed) {
         return reply;
     }
     Reply {

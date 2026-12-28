@@ -3,6 +3,7 @@ import { useToast } from '@qubite/ui';
 import { useEffect, useRef, useState } from 'react';
 import { say } from '../auth/client';
 import {
+  agentReply,
   dispatchCommand,
   reclassifyCommand,
   type CommandKind,
@@ -13,6 +14,8 @@ import {
 export interface CommandTurn {
   request: DispatchRequest;
   result: DispatchResult;
+  /** Что ответил агент на поручение: `undefined` — ещё делает, `null` — ответ будет в «Агенте». */
+  reply?: string | null;
 }
 
 const LONG_CHAT = 1200;
@@ -73,6 +76,15 @@ export function useCommandChat(account: string | undefined, onChange: () => void
             : [...list, turn];
         });
         setOpen(true);
+        const ticket = result.agent;
+        if (ticket)
+          void agentReply(ticket, () => account === current.current).then((reply) => {
+            if (account !== current.current) return;
+            setTurns((list) =>
+              list.map((turn) => (turn.result.id === result.id ? { ...turn, reply } : turn)),
+            );
+            onChange();
+          });
       }
       if (result.status === 'done') onChange();
       return result.kind;

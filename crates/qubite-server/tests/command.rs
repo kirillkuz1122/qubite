@@ -324,6 +324,40 @@ async fn expensive_orders_need_confirmation_and_cannot_be_replayed() {
     assert_eq!(mock.calls(), 1);
 }
 
+/// Бесплатная модель: подтверждать нечего, а ответ агента ищут по квитанции.
+#[tokio::test]
+async fn free_model_takes_orders_at_once() {
+    let (_test_db, db, state, _mock) = fixture_steps(vec![
+        reply(r#"{"kind":"order","confidence":0.9,"target":"agent","title":null}"#),
+        reply(r#"{"kind":"question","target":null}"#),
+        reply("Привет! Чем помочь?"),
+        reply("мимо формы"),
+    ])
+    .await;
+    sqlx::query("UPDATE ai_models SET price_in_per_mtok = 0, price_out_per_mtok = 0")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let address = spawn(state).await;
+    let mut owner = common::logged_in(address).await;
+    let order = send(&mut owner, address, "Запомни: физика во вторник").await;
+    assert_eq!(order.body["status"], "done", "{}", order.body);
+    assert_eq!(chat_jobs(db.pool()).await, 1);
+    let chat = owner.get(address, "/api/v1/agent/chat").await;
+    let sent = &chat.body["messages"][0];
+    assert_eq!(
+        (&sent["id"], &sent["seq"]),
+        (&order.body["agent"]["id"], &order.body["agent"]["seq"])
+    );
+    // Пустой адресат у вопроса — не ошибка: раньше на этом диспетчер и замолкал.
+    let hello = send(&mut owner, address, "Привет").await;
+    assert_eq!(hello.status, 200, "{}", hello.body);
+    assert_eq!(hello.body["message"], "Привет! Чем помочь?");
+    // Ответ не по форме: решают сами слова.
+    let words = send(&mut owner, address, "свой язык программирования").await;
+    assert_eq!(words.body["kind"], "thought", "{}", words.body);
+}
+
 #[tokio::test]
 async fn dispatch_is_owner_only() {
     let (_test_db, db, state, mock) = fixture_steps(Vec::new()).await;

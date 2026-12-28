@@ -13,14 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +41,6 @@ import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
-import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
@@ -55,30 +50,23 @@ import online.qubiteapp.app.ui.Segmented
 
 /** Цвет: палитры, любой цвет, пипетка и недавние. */
 @Composable
-fun ColorPanel(settings: InkSettings, close: () -> Unit) {
+fun ColorPanel(settings: InkSettings, close: () -> Unit) = Pane("Цвет", extra = { IconButton(DotIcons.Pipette, "Пипетка: взять цвет с листа", { settings.tool = Tool.Pick; close() }) }) {
     val c = LocalColors.current
     val now = settings.shade
     val palette = settings.palette
-    FloatingPanel(Modifier.padding(8.dp).width(392.dp)) {
-        Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                QText("Цвет", QText.window, c.ink, Modifier.weight(1f))
-                IconButton(DotIcons.Pipette, "Пипетка: взять цвет с листа", { settings.tool = Tool.Pick; close() })
-                IconButton(DotIcons.Close, "Закрыть", close)
-            }
-            Segmented(settings.palettes.map { it.name to it.name }, palette.name, { name -> settings.palette = settings.palettes.first { it.name == name } }, Modifier.fillMaxWidth())
-            if (palette.colors.isEmpty()) QText("Подберите цвет ниже и нажмите «В мою палитру».", QText.small, c.mute)
-            else Swatches(palette.colors, now, settings.darkPaper) { settings.shade = it }
-            Mixer(now) { settings.shade = it }
-            val own = now in settings.ownColors
-            if (now != 0) QButton(if (own) "Убрать из моей палитры" else "В мою палитру", {
-                settings.ownColors = if (own) settings.ownColors - now else (settings.ownColors + now).takeLast(24)
-                if (!own) settings.palette = settings.palettes.last()
-            }, Modifier.fillMaxWidth(), if (own) ButtonKind.Quiet else ButtonKind.Plain)
-            if (settings.recentColors.isNotEmpty()) {
-                QText("Недавние", QText.small, c.mute)
-                Swatches(settings.recentColors, now, settings.darkPaper) { settings.shade = it }
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Segmented(settings.palettes.map { it.name to it.name }, palette.name, { name -> settings.palette = settings.palettes.first { it.name == name } }, Modifier.fillMaxWidth())
+        if (palette.colors.isEmpty()) QText("Подберите цвет ниже и нажмите «В мою палитру».", QText.small, c.mute)
+        else Swatches(palette.colors, now, settings.darkPaper) { settings.shade = it }
+        Mixer(now) { settings.shade = it }
+        val own = now in settings.ownColors
+        if (now != 0) QButton(if (own) "Убрать из моей палитры" else "В мою палитру", {
+            settings.ownColors = if (own) settings.ownColors - now else (settings.ownColors + now).takeLast(24)
+            if (!own) settings.palette = settings.palettes.last()
+        }, Modifier.fillMaxWidth(), if (own) ButtonKind.Quiet else ButtonKind.Plain)
+        if (settings.recentColors.isNotEmpty()) {
+            QText("Недавние", QText.small, c.mute)
+            Swatches(settings.recentColors, now, settings.darkPaper) { settings.shade = it }
         }
     }
 }

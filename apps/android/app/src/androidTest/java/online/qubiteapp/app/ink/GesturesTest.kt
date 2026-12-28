@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.Tool
 import org.junit.Assert.assertEquals
@@ -91,5 +92,18 @@ class GesturesTest : TabletTest() {
         finger(width * .6f, height * .5f, width * .4f, height * .52f)
         until("линия пальцем") { items.size == 1 }
         assertNull(node("Закрыть панель")); assertEquals(1, items.size)
+    }
+
+    /** Окошко инструмента не держит: коснулись листа — закрылось само, а линия написана с первой точки. */
+    @Test fun popupsLeaveWhenTheHandIsBack() = open(emptyList(), canvas = false) {
+        press("Все цвета"); assertNotNull(see("Цвет")); assertNull("крестика нет", node("Закрыть")); shot("g8-okoshko")
+        val from = width * .2f to height * .75f
+        pen(line(from.first, from.second, width * .4f, height * .78f)); assertTrue("закрылось само", gone("Цвет"))
+        assertEquals("линия не потерялась", 1, items.size)
+        val start = (items.single() as InkStroke).let { on { a -> (it.x(0) - a.view.ux(a.doc.pages[0], 0f)) * a.view.scale } }
+        assertEquals("с первой точки", from.first, start, 12f)
+        press("Стабилизация"); assertNotNull(see("Ровняет следом")); finger(width * .3f, height * .8f, width * .3f, height * .6f); assertTrue("повели лист пальцем — тоже", gone("Ровняет следом"))
+        press("Вставить"); press("Таблица"); press("Назад"); assertNotNull("шаг назад внутри окошка", see("Фото или картинка"))
+        finger(width * .2f, height * .8f, width * .2f + 1, height * .8f, ms = 64); assertTrue("коснулись", gone("Фото или картинка")); assertEquals(1, items.size)
     }
 }

@@ -127,9 +127,14 @@ describe('запись во «Входящих»', () => {
 
 describe('способы распознавания', () => {
   it('все четыре работают; встроенное на телефоне — браузер или Android', () => {
-    const all = voiceOptions(true, true);
+    const all = voiceOptions(true, true, 'elevenlabs');
     expect(all.map((o) => o.value)).toEqual(['cloud', 'device', 'own_key', 'local']);
     expect(all[0]!.label).toBe('Облако (ElevenLabs) — по умолчанию');
+    // Названо то, что работает на самом деле, а не то, что было когда-то.
+    const free = voiceOptions(true, true, 'ds_free')[0]!;
+    expect(free.label).toBe('Облако (GigaChat через ds-free) — по умолчанию');
+    expect(free.hint).toMatch(/бесплатно/);
+    expect(voiceOptions(true, true, null)[0]!.label).toBe('Облако — по умолчанию');
     expect(all.filter((o) => o.disabled)).toEqual([]);
     expect(all.some((o) => o.note === 'Появится в следующем обновлении')).toBe(false);
     expect(all.find((o) => o.value === 'device')!.hint).toMatch(

@@ -20,7 +20,7 @@ export function VoiceSettings() {
   const canSpeak = speechRecognition() !== null;
   // пока сохраняется — уже показываем выбранное
   const value = set.isPending ? set.variables : (prefs.data?.method ?? null);
-  const options = voiceOptions(canSpeak, OWN_KEY_READY).map((o) =>
+  const options = voiceOptions(canSpeak, OWN_KEY_READY, prefs.data?.cloud).map((o) =>
     o.value === 'own_key'
       ? { ...o, detail: <VoiceKeyForm accountId={me.data?.id} /> }
       : o.value === 'local'

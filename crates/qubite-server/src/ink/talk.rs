@@ -15,8 +15,8 @@ use axum::{
     response::sse::{Event, KeepAlive, Sse},
 };
 use futures_util::Stream;
-use qubite_ai::{AiRequest, Image, Untrusted};
-use qubite_policy::UseAi;
+use qubite_ai::{AiError, AiRequest, AiResponse, Gateway, Image, Untrusted};
+use qubite_policy::{Authorized, UseAi};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use utoipa::ToSchema;
@@ -38,6 +38,13 @@ pub const MAX_BODY: usize = qubite_ai::MAX_IMAGE_BYTES / 3 * 4 + 1024 * 1024;
 const ERRAND: &str = "@агент";
 /// После неё — то, что написать на листе.
 const TO_SHEET: &str = "@лист";
+/// Вместо ответа: задача трудная, нужно время ([`InkPace::Auto`]).
+const THINK: &str = "@думать";
+
+/// Сразу модель решает верно почти всё школьное (12 из 12 трудных задач за 2 с, замер
+/// 28.12.2026), поэтому время она просит сама и редко.
+const AUTO: &str = "Если задача трудная — длинный счёт, перебор, много случаев, олимпиадная, — и ты \
+не уверен, что ответишь верно сразу, не отвечай, а напиши одну строку «@думать»: тебе дадут время.";
 
 const PROMPT: &str = "Ты — Нейт, помощник Qubite, и живёшь в тетради: твоя панель справа от \
 листа, на котором человек пишет от руки. Он школьник, чаще всего это физика и математика. \
@@ -128,6 +135,17 @@ impl InkWant {
     }
 }
 
+/// Сколько думать перед ответом.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InkPace {
+    /// Отвечать сразу, а трудное обдумать: что трудно, решает сама модель.
+    #[default]
+    Auto,
+    Now,
+    Deep,
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InkTalk {
@@ -149,9 +167,8 @@ pub struct InkTalk {
     /// Прошлые реплики, старые первыми.
     #[serde(default)]
     history: Vec<InkAskTurn>,
-    /// Подумать дольше.
     #[serde(default)]
-    deep: bool,
+    pace: InkPace,
 }
 
 /// Последнее событие потока, `done`: ответ целиком.
@@ -176,7 +193,7 @@ fn visible(text: &str) -> &str {
             start.starts_with(name)
                 || !line.ends_with('\n') && !start.is_empty() && name.starts_with(start)
         };
-        if command(ERRAND) || command(TO_SHEET) {
+        if command(ERRAND) || command(TO_SHEET) || command(THINK) {
             break;
         }
         at += line.len();
@@ -217,11 +234,40 @@ fn event(name: &str, data: &impl Serialize) -> Event {
         .unwrap_or_else(|_| Event::default().event("error").data("{}"))
 }
 
+/// Один ответ модели: куски уходят в поток, как только их видно.
+async fn speak(
+    ai: &Gateway,
+    auth: &Authorized<UseAi>,
+    request: AiRequest,
+    images: &[Image],
+    events: &mpsc::UnboundedSender<Event>,
+) -> Result<AiResponse, AiError> {
+    let (delta, mut parts) = mpsc::unbounded_channel::<String>();
+    let work = ai.look_stream(auth, request, images, delta);
+    tokio::pin!(work);
+    let (mut all, mut shown) = (String::new(), 0);
+    loop {
+        tokio::select! {
+            biased;
+            Some(part) = parts.recv() => {
+                all.push_str(&part);
+                let now = visible(&all);
+                if now.len() > shown {
+                    let _ = events.send(event("text", &serde_json::json!({ "t": now[shown..] })));
+                    shown = now.len();
+                }
+            }
+            reply = &mut work => return reply,
+        }
+    }
+}
+
 /// Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`
-/// (`{"t": "кусок"}`), в конце `done` ([`InkTalked`]) или `error` (как обычная ошибка).
+/// (`{"t": "кусок"}`), `think` (задача трудная, начал думать), в конце `done` ([`InkTalked`])
+/// или `error` (как обычная ошибка).
 #[utoipa::path(post, path = "/api/v1/ink/talk", tag = "ink", operation_id = "ink_talk", request_body = InkTalk,
     responses(
-        (status = 200, description = "Поток: `text`, потом `done` или `error`", body = InkTalked, content_type = "text/event-stream"),
+        (status = 200, description = "Поток: `text` и `think`, потом `done` или `error`", body = InkTalked, content_type = "text/event-stream"),
         (status = 400, description = "Нет вопроса, слишком длинно или не картинка", body = ApiErrorBody),
         (status = 403, description = "Нет доступа к Рисованию или AI", body = ApiErrorBody),
     ))]
@@ -267,38 +313,34 @@ pub async fn talk(
         untrusted.push(Untrusted::new("ink.picture", what));
     }
     untrusted.push(Untrusted::new("owner", question));
-    let request = AiRequest {
+    let auto = input.pace == InkPace::Auto;
+    let prompt = move |auto: bool| {
+        let own = if auto { AUTO } else { "" };
+        format!("{PROMPT}\n{own}\n{}", input.want.prompt())
+    };
+    let mut request = AiRequest {
         request_id: format!("ink.talk:{}", input.request_id),
         model: state.ai.model_for(ASK_TASK).await?,
-        prompt: format!("{PROMPT}\n{}", input.want.prompt()),
+        prompt: prompt(auto),
         untrusted,
         input_tokens: 0,
         max_output_tokens: 6_000,
         job_id: None,
-        quick: !input.deep,
+        quick: input.pace != InkPace::Deep,
     };
 
     // Отдельной задачей: закрыли панель или пропала сеть — вызов всё равно доходит до конца.
     let (events, seen) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        let (delta, mut parts) = mpsc::unbounded_channel::<String>();
-        let work = state.ai.look_stream(&auth, request, &images, delta);
-        tokio::pin!(work);
-        let (mut all, mut shown) = (String::new(), 0);
-        let reply = loop {
-            tokio::select! {
-                biased;
-                Some(part) = parts.recv() => {
-                    all.push_str(&part);
-                    let now = visible(&all);
-                    if now.len() > shown {
-                        let _ = events.send(event("text", &serde_json::json!({ "t": now[shown..] })));
-                        shown = now.len();
-                    }
-                }
-                reply = &mut work => break reply,
-            }
-        };
+        let mut reply = speak(&state.ai, &auth, request.clone(), &images, &events).await;
+        let hard = matches!(&reply, Ok(reply) if reply.text.trim_start().starts_with(THINK));
+        if auto && hard {
+            let _ = events.send(event("think", &serde_json::json!({})));
+            request.request_id.push_str(":deep");
+            request.prompt = prompt(false);
+            request.quick = false;
+            reply = speak(&state.ai, &auth, request, &images, &events).await;
+        }
         let last = match reply {
             Ok(reply) => event("done", &talked(&reply.text, reply.cost_usd)),
             Err(error) => event("error", &ApiError::from(error).body()),
@@ -331,6 +373,7 @@ mod tests {
         // Собака в тексте — не команда.
         assert_eq!(visible("почта a@b.ru\n@все"), "почта a@b.ru\n@все");
         assert_eq!(visible("1. F = m·a\n"), "1. F = m·a");
+        assert_eq!((visible("@дум"), visible("@думать")), ("", ""));
     }
 
     #[test]

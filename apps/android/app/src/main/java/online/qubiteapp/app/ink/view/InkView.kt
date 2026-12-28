@@ -110,6 +110,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onViewport: (page: Int, zoom: Float) -> Unit = { _, _ -> }
     var onAddPage: () -> Unit = {}
     var onNote: (String) -> Unit = {}
+    /** Рука взялась за лист; true — пишет или рисует, а не двигает лист или выделенное. Зовётся до первой точки линии. */
+    var onHand: (Boolean) -> Unit = {}
     /** Обвели или выбрали пальцем — а не вставили новое: об этом и могут спросить агента. */
     var onChosen: () -> Unit = {}
     /** Выделенное скопировано. */
@@ -872,14 +874,14 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (swipe == Swipe.Maybe) {
             val dx = e.x - downX; val dy = e.y - downY
             if (hypot(dx, dy) < dp(10f)) return // ещё не ясно, куда ведут
-            tapMoved = true; removeCallbacks(press)
+            tapMoved = true; removeCallbacks(press); onHand(false)
             swipe = if (abs(dy) <= abs(dx) * SLOPE && (fromEdge || !rides(dx > 0)) && swipes?.start(dx > 0) == true) Swipe.Yes else Swipe.No
             aim(e) // лист поедет отсюда, без рывка
         }
         if (swipe == Swipe.Yes) { swipes?.move(e.x - downX); return }
         val oldX = focusX; val oldY = focusY; val oldSpan = span; val oldAngle = fingersAngle
         aim(e)
-        if (!tapMoved && (hypot(focusX - oldX, focusY - oldY) > slop / 2 || hypot(e.x - downX, e.y - downY) > slop)) { tapMoved = true; removeCallbacks(press) }
+        if (!tapMoved && (hypot(focusX - oldX, focusY - oldY) > slop / 2 || hypot(e.x - downX, e.y - downY) > slop)) { tapMoved = true; removeCallbacks(press); onHand(false) }
         if (ruling) { slide(focusX - oldX, focusY - oldY, if (e.pointerCount > 1) fingersAngle - oldAngle else 0f); return }
         // Тремя пальцами лист не двигают: свели — скопировали выделенное, развели — вставили. Пока ведут, видно, что будет.
         if (trio.on) { trio.move(e.pointerCount, focusX, focusY, span); pinching(e.eventTime); return }
@@ -955,6 +957,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         swipe = Swipe.No
         calm()
         val quick = e.eventTime - tapTime < TAP_MS && !tapMoved
+        if (quick) onHand(false)
         when {
             pinched || loupe -> {}
             ruling -> if (quick && tapFingers == 1) straighten()
@@ -1042,10 +1045,12 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         lastX = x; lastY = y; startTime = e.eventTime
         corners()?.let { c ->
             val (kx, ky) = knob(c)
-            if (hypot(x - c[4], y - c[5]) < dp(22f)) { act = Act.Resize; take(); return }
-            if (hypot(x - kx, y - ky) < dp(22f)) { act = Act.Rotate; take(); return }
-            if (grown(checkNotNull(selectionBox())).contains(x, y)) { act = Act.Move; take(); return }
+            if (hypot(x - c[4], y - c[5]) < dp(22f)) act = Act.Resize
+            else if (hypot(x - kx, y - ky) < dp(22f)) act = Act.Rotate
+            else if (grown(checkNotNull(selectionBox())).contains(x, y)) act = Act.Move
+            if (act != Act.None) { onHand(false); take(); return }
         }
+        onHand(true)
         pinAt(x, y)?.let { act = Act.Ignore; onPin(it.id); return }
         // Во время повтора перо показывает место, а не пишет.
         onTouched?.let { tell -> act = Act.Ignore; pageAt(x, y)?.let { tell(it, ux(it, x), uy(it, y)) }; return }

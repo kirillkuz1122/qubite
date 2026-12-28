@@ -622,6 +622,26 @@ fn voice_db_error(error: sqlx::Error) -> ApiError {
     ApiError::internal()
 }
 
+/// Настройка и кто на самом деле распознаёт в «Облаке»: модель выбирает владелец в консоли AI.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VoiceChoice {
+    method: VoiceMethod,
+    /// Сервис облака: `ds_free`, `elevenlabs`…; `null` — не выбран.
+    cloud: Option<String>,
+}
+
+async fn voice_choice(state: &AppState, method: VoiceMethod) -> Result<VoiceChoice, ApiError> {
+    let cloud = match state.ai.model_for(qubite_ai::voice::STT_TASK).await {
+        Ok(model) => sqlx::query_scalar("SELECT provider_id FROM ai_models WHERE id = $1")
+            .bind(model)
+            .fetch_optional(state.db.pool())
+            .await
+            .map_err(voice_db_error)?,
+        Err(_) => None,
+    };
+    Ok(VoiceChoice { method, cloud })
+}
+
 async fn voice_method(state: &AppState, owner: Uuid) -> Result<VoiceMethod, ApiError> {
     let method: Option<String> =
         sqlx::query_scalar("SELECT method FROM voice_prefs WHERE account_id = $1")
@@ -636,24 +656,23 @@ async fn voice_method(state: &AppState, owner: Uuid) -> Result<VoiceMethod, ApiE
 /// Способ распознавания голосовых записей.
 #[utoipa::path(get, path = "/api/v1/voice/prefs", tag = "inbox",
     responses(
-        (status = 200, description = "Настройка", body = VoicePrefs),
+        (status = 200, description = "Настройка", body = VoiceChoice),
         (status = 401, description = "Нужно войти", body = ApiErrorBody),
         (status = 403, description = "Нет права записи", body = ApiErrorBody),
     ))]
 pub async fn voice_prefs(
     State(state): State<AppState>,
     session: Authenticated,
-) -> Result<Json<VoicePrefs>, ApiError> {
+) -> Result<Json<VoiceChoice>, ApiError> {
     let proof = authorize::<Write>(&state, &session, qubite_inbox::MODULE).await?;
-    Ok(Json(VoicePrefs {
-        method: voice_method(&state, proof.account_id()).await?,
-    }))
+    let method = voice_method(&state, proof.account_id()).await?;
+    Ok(Json(voice_choice(&state, method).await?))
 }
 
 /// Выбрать способ распознавания голосовых записей.
 #[utoipa::path(put, path = "/api/v1/voice/prefs", tag = "inbox", request_body = VoicePrefs,
     responses(
-        (status = 200, description = "Сохранено", body = VoicePrefs),
+        (status = 200, description = "Сохранено", body = VoiceChoice),
         (status = 401, description = "Нужно войти", body = ApiErrorBody),
         (status = 403, description = "Нет права записи", body = ApiErrorBody),
     ))]
@@ -661,7 +680,7 @@ pub async fn set_voice_prefs(
     State(state): State<AppState>,
     session: Authenticated,
     Json(prefs): Json<VoicePrefs>,
-) -> Result<Json<VoicePrefs>, ApiError> {
+) -> Result<Json<VoiceChoice>, ApiError> {
     let proof = authorize::<Write>(&state, &session, qubite_inbox::MODULE).await?;
     sqlx::query(
         "INSERT INTO voice_prefs (account_id, method) VALUES ($1, $2) \
@@ -672,7 +691,7 @@ pub async fn set_voice_prefs(
     .execute(state.db.pool())
     .await
     .map_err(voice_db_error)?;
-    Ok(Json(prefs))
+    Ok(Json(voice_choice(&state, prefs.method).await?))
 }
 
 /// Аудио вместе с необязательным текстом, распознанным на устройстве.

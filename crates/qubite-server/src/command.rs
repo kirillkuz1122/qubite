@@ -113,6 +113,18 @@ pub struct DispatchResult {
     /// Оценка запуска в долларах по данным Пульта.
     estimate_usd: Option<f64>,
     estimate_percent: Option<f64>,
+    /// Поручение ушло агенту: его ответ — в `GET /api/v1/agent/chat`, после этого места.
+    #[serde(default)]
+    agent: Option<AgentTicket>,
+}
+
+/// Сообщение, на которое ответит агент.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
+pub struct AgentTicket {
+    /// На это сообщение будет `reply_to` ответа.
+    id: Uuid,
+    /// Курсор `after`.
+    seq: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -369,8 +381,8 @@ async fn enqueue(
     account: Uuid,
     text: &str,
     model: &str,
-) -> Result<(), ApiError> {
-    chat::post_in(
+) -> Result<AgentTicket, ApiError> {
+    let message = chat::post_in(
         conn,
         chat::NewMessage {
             account,
@@ -383,7 +395,10 @@ async fn enqueue(
     )
     .await
     .map_err(agent_error)?;
-    Ok(())
+    Ok(AgentTicket {
+        id: message.id,
+        seq: message.seq,
+    })
 }
 
 /// Разобрать одно сообщение Command или подтвердить ранее предложенный запуск.
@@ -437,7 +452,7 @@ pub async fn dispatch_command(
             && result.status == DispatchStatus::NeedsConfirm
             && let Some(model) = turn.agent_model
         {
-            enqueue(&mut tx, account, text, &model).await?;
+            result.agent = Some(enqueue(&mut tx, account, text, &model).await?);
             result.status = DispatchStatus::Done;
             result.message = "Передал поручение агенту".into();
             sqlx::query("UPDATE command_turns SET result = $3 WHERE account_id = $1 AND id = $2")
@@ -473,6 +488,7 @@ pub async fn dispatch_command(
         cost_usd: usage.cost_usd,
         estimate_usd: None,
         estimate_percent: None,
+        agent: None,
     };
     let mut agent_model = None;
     let mut inbox_id = None;
@@ -568,12 +584,14 @@ pub async fn dispatch_command(
                 }
                 OrderTarget::Agent => {
                     let model = state.ai.model_for(qubite_agent::brain::CHAT_TASK).await?;
-                    let external: String =
-                        sqlx::query_scalar("SELECT external_id FROM ai_models WHERE id = $1")
-                            .bind(&model)
-                            .fetch_one(&mut *tx)
-                            .await
-                            .map_err(db)?;
+                    let (external, free): (String, bool) = sqlx::query_as(
+                        "SELECT external_id, price_in_per_mtok = 0 AND price_out_per_mtok = 0 \
+                         FROM ai_models WHERE id = $1",
+                    )
+                    .bind(&model)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
                     // «Подключить AI» → ChatGPT: шлюз заменит модель на выбранную в подписке,
                     // поэтому цену исходной модели считать нельзя — спрашиваем «да».
                     let routed_to_subscription: bool = sqlx::query_scalar(
@@ -592,9 +610,12 @@ pub async fn dispatch_command(
                     result.estimate_usd = usd;
                     result.estimate_percent = percent;
                     let family = external.to_ascii_lowercase();
-                    if family.contains("opus")
-                        || family.contains("fable")
-                        || percent.is_none_or(|p| p > 5.0)
+                    // Бесплатную модель (ds-free) запускаем сразу: спрашивать не о чем.
+                    let free = free && !routed_to_subscription;
+                    if !free
+                        && (family.contains("opus")
+                            || family.contains("fable")
+                            || percent.is_none_or(|p| p > 5.0))
                     {
                         result.status = DispatchStatus::NeedsConfirm;
                         result.message = if percent.is_some() {
@@ -605,7 +626,7 @@ pub async fn dispatch_command(
                         };
                         agent_model = Some(model);
                     } else {
-                        enqueue(&mut tx, account, text, &model).await?;
+                        result.agent = Some(enqueue(&mut tx, account, text, &model).await?);
                         result.message = "Передал поручение агенту".into();
                     }
                 }

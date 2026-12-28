@@ -93,7 +93,7 @@ private enum class Step { Menu, Stickers, Qubite, Graph, Table, Link, Library }
 fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, close: () -> Unit) {
     var step by remember { mutableStateOf(Step.Menu) }
     val title = when (step) { Step.Menu -> "Вставить"; Step.Stickers -> "Наклейки"; Step.Qubite -> "Из Qubite"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки" }
-    Pane(title, { if (step == Step.Menu) close() else step = Step.Menu }) {
+    Pane(title, if (step == Step.Menu) null else ({ step = Step.Menu })) {
         when (step) {
             Step.Menu -> {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })

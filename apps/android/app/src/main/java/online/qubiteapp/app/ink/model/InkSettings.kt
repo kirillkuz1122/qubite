@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.engine.Symmetry
@@ -105,6 +106,8 @@ class InkSettings private constructor(context: Context) {
     /** «Моим почерком»: красивый или быстрый и какой высоты строчные буквы, единицы листа. */
     var scribeNeat by flag("scribe-neat", false)
     var scribeSize by number("scribe-size", 14f)
+    /** Сколько Нейт думает перед ответом. */
+    var pace by choice("agent-pace", Pace.Auto)
     /** Недавние наклейки, последняя — первой. */
     var stickers by names("stickers")
     /** Во сколько раз крупнее пишут в лупе. */

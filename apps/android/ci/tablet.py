@@ -42,6 +42,9 @@ def reach(label):
         sh(f"input swipe {w // 2} {int(h * .7)} {w // 2} {int(h * .4)} 300"); time.sleep(.8)
     return tap(label, 1)
 
+def away():
+    """Окошко инструмента закрывает «Назад» — или само, как только коснулись листа."""
+    sh("input keyevent 4"); time.sleep(.8)
 def pen(points, hold=0):
     """Линия стилусом одной командой: быстрее, чем по одной."""
     x, y = points[0]
@@ -74,8 +77,8 @@ wave = [(cx - 500 + i * 25, cy - 200 + int(60 * __import__("math").sin(i / 2))) 
 pen(wave); pen([(cx - 450, cy - 60), (cx + 420, cy - 52)], hold=1); shot("05-shtrihi"); alive("письмо")
 tap("Маркер"); pen([(cx - 500, cy - 200), (cx - 100, cy - 200), (cx + 300, cy - 200)]); time.sleep(1); shot("06-marker")
 tap("Перо"); pen([(cx - 400 + i * 30, cy + 80 + (i % 2) * 70) for i in range(20)]); tap("Карандаш"); pen([(cx - 400 + i * 30, cy + 240 + (i % 2) * 60) for i in range(20)]); shot("07-kisti")
-tap("Карандаш"); shot("08-nastroika"); tap("Закрыть")
-tap("Стабилизация"); shot("08-stabilizaciya"); tap("Плавно"); shot("08-plavno"); tap("Адаптивно"); tap("Закрыть")
+tap("Карандаш"); shot("08-nastroika"); away()
+tap("Стабилизация"); shot("08-stabilizaciya"); tap("Плавно"); shot("08-plavno"); tap("Адаптивно"); away()
 tap("Слои"); tap("Новый слой"); shot("08-sloi"); tap("Закрыть панель"); alive("слои")
 pen([(cx - 120 + i * 12, cy - 30 + (i % 3) * 20) for i in range(20)]); tap("Слои"); tap("Скрыть слой"); shot("08-sloi-skryt"); tap("Показать слой"); tap("Закрыть панель")
 
@@ -89,16 +92,18 @@ tap("Текст"); pen([(cx - 420, cy + 400), (cx - 419, cy + 400)]); time.sleep
 time.sleep(1); shot("08-tekst-na-liste")
 
 # 3в. Цвета, фигуры, линейка, таблица
-tap("Ручка"); tap("Все цвета"); shot("21-cveta"); tap("Мягкая"); time.sleep(.5); tap("Qubite"); tap("Закрыть"); alive("цвета")
-tap("Фигуры"); shot("22-figury"); tap("Звезда"); tap("Закрыть"); pen([(cx - 560, cy + 300), (cx - 480, cy + 360), (cx - 380, cy + 470)]); shot("22-zvezda"); alive("фигуры"); tap("Ручка")
+tap("Ручка"); tap("Все цвета"); shot("21-cveta"); tap("Мягкая"); time.sleep(.5); tap("Qubite"); away(); alive("цвета")
+tap("Фигуры"); shot("22-figury"); tap("Звезда"); pen([(cx - 560, cy + 300), (cx - 480, cy + 360), (cx - 380, cy + 470)]); time.sleep(1); shot("22-zvezda")
+if find("Прилипать к фигурам", 1): failures.append("окошко фигур не закрылось, когда начали рисовать")
+alive("фигуры"); tap("Ручка")
 tap("Инструменты"); shot("23-instrumenty"); tap("Линейка"); time.sleep(1); pen([(cx - 300 + i * 25, h // 2 - 8 + (i % 3) * 7) for i in range(25)]); shot("23-lineika"); alive("линейка")
-tap("Инструменты"); tap("Трансп."); time.sleep(1); shot("23-transportir"); tap("Инструменты"); tap("Трансп."); tap("Закрыть"); alive("транспортир")
+tap("Инструменты"); tap("Трансп."); time.sleep(1); shot("23-transportir"); tap("Инструменты"); tap("Трансп."); away(); alive("транспортир")
 tap("Вставить"); shot("24-vstavit"); tap("Наклейки и украшения"); time.sleep(1); shot("24-nakleiki"); tap("Бумага"); tap("Жёлтая бумажка"); time.sleep(1.5); shot("24-bumazhka"); tap("Удалить"); alive("наклейки")
 tap("Вставить"); tap("Таблица"); tap("Вставить таблицу"); time.sleep(1); shot("24-tablica"); tap("Править"); time.sleep(1); shot("24-tablica-pravka"); tap("Готово"); tap("Удалить"); alive("таблица")
 
 # 3в2. График с живым числом и схема
 tap("Вставить"); tap("График по формуле"); time.sleep(.5); at = find("y = a·x² + b")
-if at: sh(f"input tap {at[0]} {at[1]}"); time.sleep(1); sh("input text 'y=a*x^2-2'"); tap("Построить"); time.sleep(2); shot("31-grafik"); tap("Двигать числа"); time.sleep(1); tap("a: больше"); tap("a: больше"); time.sleep(1); shot("31-grafik-chisla"); tap("Закрыть"); tap("Удалить"); alive("график")
+if at: sh(f"input tap {at[0]} {at[1]}"); time.sleep(1); sh("input text 'y=a*x^2-2'"); tap("Построить"); time.sleep(2); shot("31-grafik"); tap("Двигать числа"); time.sleep(1); tap("a: больше"); tap("a: больше"); time.sleep(1); shot("31-grafik-chisla"); away(); tap("Удалить"); alive("график")
 tap("Вставить"); tap("Схема"); time.sleep(1.5); shot("32-shema"); tap("Править"); time.sleep(1.5); shot("32-shema-pravka"); tap("Блок"); time.sleep(1); shot("32-shema-blok"); tap("Готово"); time.sleep(1); tap("Удалить"); alive("схема")
 
 # 3г. Бумага, листы, кнопка пера, проверка пера, лупа
