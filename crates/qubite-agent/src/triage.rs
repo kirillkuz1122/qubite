@@ -360,6 +360,7 @@ pub async fn triage(
                 input_tokens: 0,
                 max_output_tokens: MAX_OUTPUT_TOKENS,
                 job_id: job,
+                quick: false,
             },
         )
         .await;

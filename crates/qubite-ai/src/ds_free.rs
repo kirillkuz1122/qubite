@@ -82,7 +82,7 @@ impl DsFree {
             "model": call.external_id,
             "messages": messages(call),
             "max_tokens": MAX_TOKENS,
-            "reasoning_effort": "max",
+            "reasoning_effort": if call.quick { "none" } else { "max" },
             "stream": delta.is_some(),
         });
         if delta.is_some() {

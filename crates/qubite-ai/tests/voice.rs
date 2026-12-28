@@ -326,6 +326,7 @@ async fn voice_and_text_models_do_not_mix() {
                 input_tokens: 0,
                 max_output_tokens: 10,
                 job_id: None,
+                quick: false,
             },
         )
         .await

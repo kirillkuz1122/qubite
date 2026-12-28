@@ -1102,6 +1102,7 @@ pub async fn run(db: &Database, args: &AiArgs, command: AiCommand) -> anyhow::Re
                 input_tokens: 0,
                 max_output_tokens: max_tokens,
                 job_id: None,
+                quick: false,
             };
             let reply = runtime.gateway.complete(&auth, request).await?;
             Ok(format!(

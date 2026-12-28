@@ -1014,6 +1014,7 @@ pub async fn answer(
                             input_tokens: 0,
                             max_output_tokens: 500,
                             job_id: None,
+                            quick: false,
                         },
                     )
                     .await?;
@@ -1675,6 +1676,7 @@ async fn review(
                 input_tokens: 0,
                 max_output_tokens: 1500,
                 job_id: None,
+                quick: false,
             },
         )
         .await?;
@@ -1839,6 +1841,7 @@ pub async fn adapt(
                 input_tokens: 0,
                 max_output_tokens: 1500,
                 job_id: None,
+                quick: false,
             },
         )
         .await?;
@@ -1928,6 +1931,7 @@ pub async fn ask(
                 input_tokens: 0,
                 max_output_tokens: 600,
                 job_id: None,
+                quick: false,
             },
         )
         .await?;

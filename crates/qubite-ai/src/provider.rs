@@ -95,6 +95,8 @@ pub struct ProviderCall {
     pub account_id: uuid::Uuid,
     /// Свой ключ человека (D-493); `None` — ключ платформы у адаптера.
     pub api_key: Option<qubite_kernel::Secret>,
+    /// Без долгих раздумий, если модель это умеет ([`crate::AiRequest::quick`]).
+    pub quick: bool,
 }
 
 /// Ответ провайдера с фактическим расходом токенов.

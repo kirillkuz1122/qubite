@@ -241,6 +241,7 @@ pub async fn recognize_photo(
                 input_tokens: 0,
                 max_output_tokens: 2500,
                 job_id: None,
+                quick: false,
             },
             &[image],
         )

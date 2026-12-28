@@ -274,6 +274,8 @@ pub struct AiRequest {
     /// Фоновая задача, от имени которой идёт запрос: у неё свой потолок
     /// запросов в минуту (защита от зацикливания).
     pub job_id: Option<Uuid>,
+    /// Ответить сразу, без долгих раздумий (если модель умеет): человек ждёт у экрана.
+    pub quick: bool,
 }
 
 /// Ответ.
@@ -316,6 +318,8 @@ enum Work<'a> {
         delta: Option<provider::Delta>,
         /// Картинки к данным ([`Gateway::look`]).
         images: &'a [provider::Image],
+        /// Без долгих раздумий.
+        quick: bool,
     },
     /// Распознать речь.
     Listen(&'a voice::Listen),
@@ -929,6 +933,7 @@ impl Gateway {
                 max_output_tokens: request.max_output_tokens,
                 delta: delta.clone(),
                 images,
+                quick: request.quick,
             },
         };
         let first = self
@@ -996,6 +1001,7 @@ impl Gateway {
                 max_output_tokens,
                 delta,
                 images,
+                quick,
             } => {
                 let provider = self.providers[&model.provider_id].clone();
                 let patience = provider
@@ -1015,6 +1021,7 @@ impl Gateway {
                     },
                     account_id,
                     api_key,
+                    quick: *quick,
                 };
                 match delta {
                     Some(delta) => {

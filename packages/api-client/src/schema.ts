@@ -5580,6 +5580,8 @@ export interface components {
     };
     /** @description Вопрос агенту про обведённый кусок страницы. */
     InkAsk: {
+      /** @description Подумать дольше: для трудной задачи. Обычно ответ приходит за пару секунд. */
+      deep?: boolean;
       /** @description Прошлые вопросы и ответы про эту же картинку, до 8. */
       history?: components['schemas']['InkAskTurn'][];
       /** @description Картинка обведённого (PNG, JPEG или WebP), standard base64, до 4 МБ. */
@@ -5973,6 +5975,11 @@ export interface components {
       | 'summary'
       | 'notes';
     InkThink: {
+      /**
+       * @description Подумать дольше. Без этого — сразу: чтение и проверка от раздумий лучше не становятся
+       *     (замеры — docs/engineering/INK_FORMAT.md), а человек ждёт.
+       */
+      deep?: boolean;
       /** @description Последняя картинка — образцы почерка (прописи). */
       hand?: boolean;
       /** @description PNG, JPEG или WebP, standard base64, до четырёх по 4 МБ. */

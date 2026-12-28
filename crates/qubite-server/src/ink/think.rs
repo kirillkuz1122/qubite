@@ -125,7 +125,8 @@ impl InkTask {
             Self::Check => format!(
                 "{HAND} Проверь решение на картинке по шагам: каждую строку, знак, число, \
                  единицу и логику; пересчитай всё сам. {PLAIN_MATH} {ONLY_JSON} Вид: \
-                 {{\"steps\":[{{\"box\":[0.1,0.2,0.5,0.08],\"ok\":true,\"note\":\"\"}}],\
+                 {{\"steps\":[{{\"t\":\"строка, как написана\",\
+                 \"box\":[0.1,0.2,0.5,0.08],\"ok\":true,\"note\":\"\"}}],\
                  \"summary\":\"итог в одной-двух фразах\"}}. {BOXES} Шаги — по порядку, как \
                  записаны. У верного шага note пустой; у неверного — коротко, что не так и как \
                  должно быть. Ошибку, которая только тянется из прошлого шага, отмечай ok: true и \
@@ -213,6 +214,10 @@ pub struct InkThink {
     /// Черновые варианты чтения, вопрос, расшифровка — что нужно задаче.
     #[serde(default)]
     text: String,
+    /// Подумать дольше. Без этого — сразу: чтение и проверка от раздумий лучше не становятся
+    /// (замеры — docs/engineering/INK_FORMAT.md), а человек ждёт.
+    #[serde(default)]
+    deep: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -291,6 +296,7 @@ pub async fn think(
         input_tokens: 0,
         max_output_tokens: 8_000,
         job_id: None,
+        quick: !input.deep,
     };
     let reply = if images.is_empty() {
         state.ai.complete(&auth, request).await?
