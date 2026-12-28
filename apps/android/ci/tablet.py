@@ -57,7 +57,7 @@ def alive(where):
 
 if "assets/licenses.txt" not in zipfile.ZipFile(sys.argv[1]).namelist(): failures.append("в APK нет лицензий чужого кода")
 adb("install", "-r", sys.argv[1])
-sh("settings put system accelerometer_rotation 0"); sh("cmd locale set-device-locale ru-RU", check=False)
+sh("settings put global hide_error_dialogs 1"); sh("settings put system accelerometer_rotation 0"); sh("cmd locale set-device-locale ru-RU", check=False)
 adb("logcat", "-c")
 size = list(map(int, re.findall(r"\d+", sh("wm size")))); w, h = max(size[:2]), min(size[:2])
 print("экран", w, h, flush=True)

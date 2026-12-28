@@ -10,6 +10,8 @@ adb("uninstall", PKG)
 for name in ("app-debug.apk", "app-debug-androidTest.apk"):
     r = adb("install", "-r", "-t", str(folder / name)); print(name, r.stdout.strip() or r.stderr.strip(), flush=True)
 adb("logcat", "-c")
+# Чужие окна «Pixel Launcher не отвечает» закрыли бы экран посреди проверки.
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
 out = adb("shell", "am", "instrument", "-w", "-r", f"{PKG}.test/androidx.test.runner.AndroidJUnitRunner").stdout
 (SHOTS / "canvas.txt").write_text(out)
 subprocess.run(["adb", "pull", f"/sdcard/Android/data/{PKG}/files/shots/.", str(SHOTS)], capture_output=True)

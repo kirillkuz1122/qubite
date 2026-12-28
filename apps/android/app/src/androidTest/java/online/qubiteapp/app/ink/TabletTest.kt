@@ -111,11 +111,13 @@ abstract class TabletTest {
         tools.waitForIdleSync(); SystemClock.sleep(600)
     }
 
-    /** Вписать текст в поле: по его подписи. */
-    protected fun type(field: String, text: String) {
+    private fun editable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? = if (n.isEditable) n else (0 until n.childCount).firstNotNullOfOrNull { i -> n.getChild(i)?.let(::editable) }
+    /** Вписать текст в поле: по его подписи. [top] — как у [node]. */
+    protected fun type(field: String, text: String, top: Boolean = false) {
         val end = SystemClock.uptimeMillis() + 10_000
         while (true) {
-            val node = see(field) ?: throw AssertionError("нет поля «$field»")
+            // Подпись — у рамки поля, а текст — у того, что внутри неё.
+            val node = generateSequence(see(field, top = top) ?: throw AssertionError("нет поля «$field»")) { it.parent }.take(4).firstNotNullOfOrNull { editable(it) } ?: throw AssertionError("в «$field» не пишут")
             if (node.text?.toString() == text) return
             if (SystemClock.uptimeMillis() > end) throw AssertionError("в «$field» осталось «${node.text}»")
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })

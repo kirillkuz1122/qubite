@@ -139,7 +139,12 @@ class InkViewTest : TabletTest() {
     }
 
     @Test fun circledAndHeldBecomesSelected() = open(List(4) { i -> stroke(List(20) { (300f + it * 3) to (300f + i * 16f) }) }) {
-        pen(circle(width / 2f, height / 2f, minOf(width, height) * .4f), hold = 900)
+        // На медленном эмуляторе между двумя точками проходит и полсекунды, и перо «замирает» посреди круга. Тогда — ещё раз.
+        for (i in 1..4) {
+            pen(circle(width / 2f, height / 2f, minOf(width, height) * .4f), hold = 900)
+            if (on { it.view.selection } != null) break
+            on { it.doc.undo() }
+        }
         assertEquals(4, on { it.view.selection?.items?.size })
         assertEquals("сама обводка на лист не попала", 4, items.size)
         shot("t4-obvel")
@@ -271,7 +276,7 @@ class InkViewTest : TabletTest() {
             assertTrue("знает ${MyHand.known(app)} букв", MyHand.known(app) >= 33)
             settings.nib(null); settings.scribeSmooth = 0f; settings.scribePress = 1f; settings.scribeManner = Manner.Alive
             open(emptyList(), canvas = false) {
-                press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением")
+                press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением", top = true)
                 assertNotNull(see("Пример вашим почерком: Сила упругости растёт вместе с удлинением")); assertNotNull("пока пером, что в руке", see("Ручка, как в жизни")); shot("t9-pocherk")
                 press("Перо и линия"); press("Перо", top = true); press("Голубой", top = true); assertNotNull(see("Перо, как в жизни")); shot("t9-pocherk-pero")
                 press("Написать"); until("написано") { items.size > 20 }
