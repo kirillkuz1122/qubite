@@ -18,6 +18,7 @@ import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.PersistableBundle
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
@@ -54,17 +55,21 @@ object CopyJobs {
     private const val DAILY = "copy-daily"
     private const val FRESH = "copy-fresh"
     private const val JOB = 1
+    /** Откуда вернуть файлы в телефон; нет — копируем из него. */
+    const val FROM = "from"
 
-    fun now(context: Context) {
+    /** Начать сейчас. [from] — папка копии на Диске, если файлы надо вернуть в телефон. */
+    fun now(context: Context, from: String? = null) {
         val app = context.applicationContext; val settings = CopySettings(app)
         // Фоновая, если идёт прямо сейчас, уступает: у неё только несколько минут.
         watch(app)
         if (Build.VERSION.SDK_INT >= 34 && jobs(app).schedule(
                 JobInfo.Builder(JOB, ComponentName(app, CopyJob::class.java)).setUserInitiated(true)
                     .setRequiredNetwork(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).apply { if (!settings.mobile) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }.build())
-                    .setEstimatedNetworkBytes(JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), Copier.state.value.let { (it.allSize - it.size).coerceAtLeast(1) }).build(),
+                    .setExtras(PersistableBundle().apply { putString(FROM, from) })
+                    .setEstimatedNetworkBytes(JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), if (from != null) JobInfo.NETWORK_BYTES_UNKNOWN.toLong() else Copier.state.value.let { (it.allSize - it.size).coerceAtLeast(1) }).build(),
             ) == JobScheduler.RESULT_SUCCESS) return
-        WorkManager.getInstance(app).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<CopyWorker>().setInputData(workDataOf("asked" to true))
+        WorkManager.getInstance(app).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<CopyWorker>().setInputData(workDataOf("asked" to true, FROM to from))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network(settings)).build()).build())
     }
 
@@ -102,7 +107,7 @@ class CopyJob : JobService() {
         tell()
         work = scope.launch {
             val told = launch { while (true) { delay(CopyNotice.OFTEN_MS); tell() } }
-            val clean = Copier.run(applicationContext, asked = true)
+            val clean = params.extras.getString(CopyJobs.FROM)?.let { Copier.bring(applicationContext, it) } ?: Copier.run(applicationContext, asked = true)
             told.cancel()
             CopyNotice.done(applicationContext)
             jobFinished(params, !clean)
@@ -123,7 +128,7 @@ class CopyWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
         val app = applicationContext; val asked = inputData.getBoolean("asked", false)
         if (asked) setForeground(foregroundInfo())
         val told = if (asked) launch { while (true) { delay(CopyNotice.OFTEN_MS); CopyNotice.tell(app) } } else null
-        val clean = Copier.run(app, asked)
+        val clean = inputData.getString(CopyJobs.FROM)?.let { Copier.bring(app, it) } ?: Copier.run(app, asked)
         told?.cancel()
         if (asked) CopyNotice.done(app) else { CopyNotice.stuck(app); if (clean && inputData.getBoolean("fresh", false)) CopyJobs.watch(app, inside = true) }
         if (clean) Result.success() else Result.retry()
@@ -147,16 +152,17 @@ object CopyNotice {
     fun going(context: Context): Notification = Copier.state.value.let { now ->
         val left = Words.left(now.allSize - now.size, now.speed)
         build(context).setOngoing(true).setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setContentTitle(if (now.step == Copier.Step.Copying) "Копирую телефон: ${Words.number(now.count)} из ${Words.number(now.all)}" else "Копия телефона: смотрю, что нового")
+            .setContentTitle(when (now.step) { Copier.Step.Copying -> "Копирую телефон: ${of(now)}"; Copier.Step.Returning -> "Возвращаю файлы в телефон: ${of(now)}"; else -> "Копия телефона: смотрю, что нового" })
             .setContentText(listOfNotNull("${Words.size(now.size)} из ${Words.size(now.allSize)}".takeIf { now.allSize > 0 }, left).joinToString(" · "))
-            .setProgress(1000, (now.part * 1000).toInt(), now.step != Copier.Step.Copying)
+            .setProgress(1000, (now.part * 1000).toInt(), now.all == 0 || now.step == Copier.Step.Looking)
             .addAction(0, "Остановить", PendingIntent.getBroadcast(context, ID, Intent(context, CopyReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
     }
+    private fun of(now: Copier.State) = "${Words.number(now.count)} из ${Words.number(now.all)}"
     /** Человек просил и, может быть, ушёл: сказать, чем кончилось. Экран копии открыт — там и так видно. */
     fun done(context: Context) {
         val now = Copier.state.value
         if (CopyActivity.shown || now.stop?.wait == true) return
-        show(context, if (now.stop != null) "Копия телефона остановилась" else "Телефон скопирован", now.stop?.say ?: if (now.fresh > 0) "Новых: ${Words.files(now.fresh)}" else "Нового не было")
+        show(context, if (now.stop != null) "Копия телефона остановилась" else if (now.note != null) "Файлы вернулись" else "Телефон скопирован", now.stop?.say ?: now.note ?: if (now.fresh > 0) "Новых: ${Words.files(now.fresh)}" else "Нового не было")
     }
     /** Сама не копируется уже неделю: значит, без человека не обойтись. Напоминаем раз в неделю. */
     fun stuck(context: Context) {

@@ -72,6 +72,9 @@ class Ledger private constructor(context: Context, account: String) : SQLiteOpen
     private fun mark(change: String, value: String?, file: PhoneFile) =
         writableDatabase.execSQL("UPDATE file SET $change WHERE path = ?2 AND size = ?3 AND time = ?4", arrayOf<Any?>(value, file.path, file.size, file.time))
 
+    /** Файл вернулся в телефон с Диска: относить его туда снова незачем. */
+    fun brought(file: PhoneFile, item: String) = writableDatabase.execSQL("INSERT OR REPLACE INTO file (path, top, size, time, state, item, seen) VALUES (?, ?, ?, ?, 1, ?, CAST(? AS INTEGER))", arrayOf<Any?>(file.path, file.top, file.size, file.time, item, seen))
+
     /** Папку с копией удалили с Диска, а человек хочет копировать заново. */
     fun forget() { writableDatabase.execSQL("UPDATE file SET state = 0, item = NULL, upload = NULL, why = NULL"); writableDatabase.execSQL("DELETE FROM note WHERE name <> ?", arrayOf(SEEN)) }
 

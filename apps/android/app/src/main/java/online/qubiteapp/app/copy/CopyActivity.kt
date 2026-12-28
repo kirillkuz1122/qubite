@@ -125,6 +125,7 @@ class CopyActivity : ComponentActivity() {
                     Now(now)
                     tops?.takeIf { it.isNotEmpty() }?.let { What(it) }
                     When()
+                    Back(now.step == Copier.Step.Idle)
                 }
                 QText("Переписку и данные внутри программ Android копировать не даёт. Удалили файл в телефоне — на Диске он останется.", QText.small, c.mute)
             }
@@ -147,16 +148,17 @@ class CopyActivity : ComponentActivity() {
     /** Сколько скопировано, что идёт сейчас и главная кнопка. */
     @Composable
     private fun Now(now: Copier.State) {
-        val c = LocalColors.current; val copying = now.step == Copier.Step.Copying; val looking = now.step == Copier.Step.Looking
+        val c = LocalColors.current; val back = now.step == Copier.Step.Returning; val copying = now.step == Copier.Step.Copying || back; val looking = now.step == Copier.Step.Looking
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
             DotPhone(now.part, copying)
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
-                    now.all == 0 && looking -> { QText("Смотрю, что есть в телефоне", QText.window, c.ink); Loader() }
+                    now.all == 0 && (looking || back) -> { QText(if (back) "Смотрю, чего в телефоне нет" else "Смотрю, что есть в телефоне", QText.window, c.ink); Loader() }
                     now.full && !copying -> QText("Всё на Диске", QText.window, c.ink)
                     else -> QText("${(now.part * 100).toInt()}%", QText.dots, c.ink)
                 }
                 if (now.all > 0) {
+                    if (back) QText("Возвращаю в телефон", QText.ui, c.ink)
                     QText(if (now.count == now.all) "${Words.files(now.all)} · ${Words.size(now.allSize)}" else "${Words.number(now.count)} из ${Words.files(now.all)}\n${Words.size(now.size)} из ${Words.size(now.allSize)}", QText.body, c.ink)
                     val say = if (copying) Words.left(now.allSize - now.size, now.speed)?.let { "Осталось $it · ${Words.size(now.speed)}/с" } else if (settings.last > 0) "Последний раз — ${date(settings.last)}" else null
                     if (say != null) QText(say, QText.small, c.mute)
@@ -164,6 +166,7 @@ class CopyActivity : ComponentActivity() {
                 if (copying && now.now != null) QText(now.now, QText.micro, c.dim, maxLines = 1)
             }
         }
+        if (now.note != null && !copying) QText(now.note, QText.ui, c.ink, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (now.stop != null && !copying) QText(now.stop.say, QText.ui, if (now.stop.wait) c.mute else c.redInk, Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
         val folder by produceState<String?>(null, now.step) { value = withContext(Dispatchers.IO) { Copier.folder(applicationContext) } }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -210,6 +213,19 @@ class CopyActivity : ComponentActivity() {
             QSwitch("Сама", "После новых снимков и раз в несколько часов", auto) { auto = it; changed { settings.auto = it } }
             QSwitch("И по мобильной сети", "Иначе — только по Wi‑Fi", mobile) { mobile = it; changed { settings.mobile = it } }
             QSwitch("Сама — только на зарядке", null, charging) { charging = it; changed { settings.charging = it } }
+        }
+    }
+
+    /** Обратный путь: новый телефон или случайно удалённое. */
+    @Composable
+    private fun Back(free: Boolean) {
+        val c = LocalColors.current; var open by remember { mutableStateOf(false) }
+        val phones by produceState<List<Pair<String, String>>?>(null, open) { if (open) value = Copier.phones(applicationContext) }
+        Unfold("Вернуть файлы в телефон", "", open, { open = it }) {
+            QText("Скачает из копии то, чего в телефоне нет, и положит на прежние места. Остальное не тронет.", QText.small, c.mute, Modifier.padding(bottom = 12.dp))
+            val all = phones
+            if (all == null) Loader() else if (all.isEmpty()) QText("Копий на Диске пока нет", QText.small, c.mute)
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((id, name) in all) QButton(name, { CopyJobs.now(this@CopyActivity, id) }, enabled = free) }
         }
     }
 

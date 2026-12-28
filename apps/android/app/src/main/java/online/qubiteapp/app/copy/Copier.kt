@@ -45,7 +45,7 @@ class CopySettings(context: Context) {
 
 /** Копия телефона на Диске: обойти файлы и отнести те, которых там ещё нет. В обратную сторону ничего не удаляет. */
 object Copier {
-    enum class Step { Idle, Looking, Copying }
+    enum class Step { Idle, Looking, Copying, Returning }
     /** Почему стоит: само не пройдёт, пока человек не вмешается ([wait] = false), или пройдёт, когда вернётся сеть. */
     enum class Stop(val say: String, val wait: Boolean = false) {
         SignedOut("Войдите в Qubite, и копия продолжится"), NoAccess("Android ещё не дал доступ к файлам"), NoDrive("«Диск» этому аккаунту не открыт"),
@@ -53,11 +53,11 @@ object Copier {
     }
     /**
      * [kept] — байтов в готовых файлах, [going] — ушло у тех, что идут сейчас, [fresh] — скопировано за этот раз, [speed] — байтов
-     * в секунду, [now] — какой файл идёт.
+     * в секунду, [now] — какой файл идёт. [note] — чем кончился путь обратно, в телефон.
      */
     data class State(
         val step: Step = Step.Idle, val stop: Stop? = null, val count: Int = 0, val all: Int = 0, val kept: Long = 0, val going: Long = 0, val allSize: Long = 0,
-        val failed: Int = 0, val fresh: Int = 0, val speed: Long = 0, val now: String? = null,
+        val failed: Int = 0, val fresh: Int = 0, val speed: Long = 0, val now: String? = null, val note: String? = null,
     ) {
         val size get() = kept + going
         val part get() = if (allSize > 0) (size.toDouble() / allSize).toFloat().coerceIn(0f, 1f) else if (all > 0) count.toFloat() / all else 0f
@@ -129,17 +129,55 @@ object Copier {
         } finally { settle(); lock.unlock() }
     }
 
-    private suspend fun work(context: Context, settings: CopySettings): Stop? {
+    /** Телефоны, чьи копии лежат на Диске: номер папки и имя. */
+    suspend fun phones(context: Context): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        try {
+            val api = Api(context); fun folders(parent: String?) = children(api, parent).filter { it.getString("kind") == "folder" }
+            folders(null).firstOrNull { it.getString("name") == HOME }?.let { home -> folders(home.getString("id")).map { it.getString("id") to it.getString("name") }.toList() }.orEmpty()
+        } catch (_: IOException) { emptyList() }
+    }
+
+    /** Вернуть в телефон то, что есть в копии [folder], а в нём нет. Ответ — как у [run]. */
+    suspend fun bring(context: Context, folder: String): Boolean {
+        lock.lock()
+        try {
+            val stop = withContext(Dispatchers.IO) { attempt(context) { api, ledger -> back(context, api, ledger, folder) } }
+            current.update { it.copy(stop = stop) }
+            return stop?.wait != true
+        } finally { settle(); lock.unlock() }
+    }
+    private suspend fun back(context: Context, api: Api, ledger: Ledger, folder: String) = coroutineScope {
+        current.update { it.copy(step = Step.Returning, count = 0, all = 0, kept = 0, allSize = 0, failed = 0) }
+        val bringer = Bringer(context, api, ledger); val left = ArrayDeque(bringer.missing(folder)); val meter = Meter(); val moving = ConcurrentHashMap<String, Long>()
+        current.update { it.copy(all = left.size, allSize = left.sumOf { leaf -> leaf.file.size }) }
+        val told = launch { moving.tell(meter) {} }
+        coroutineScope { repeat(HANDS) { launch { while (true) {
+            val leaf = synchronized(left) { left.removeFirstOrNull() } ?: break; val path = leaf.file.path
+            val came = try { bringer.bring(leaf) { moving.moved(path, it, meter) } } finally { moving -= path }
+            current.update { if (came) it.copy(count = it.count + 1, fresh = it.fresh + 1, kept = it.kept + leaf.file.size) else it.copy(failed = it.failed + 1) }
+        } } } }
+        told.cancel()
+        current.update { it.copy(note = if (it.all == 0) "Возвращать нечего: всё уже в телефоне" else "Вернулось в телефон: ${Words.files(it.fresh)}" + if (it.failed > 0) ", не вышло: ${Words.number(it.failed)}" else "") }
+    }
+
+    // Сколько уже ушло у файлов, которые идут прямо сейчас.
+    private fun ConcurrentHashMap<String, Long>.moved(path: String, at: Long, meter: Meter) { val before = put(path, at) ?: 0; if (at > before) meter.add(at - before, SystemClock.elapsedRealtime()) }
+    private suspend fun ConcurrentHashMap<String, Long>.tell(meter: Meter, each: (Int) -> Unit) {
+        var turn = 0
+        while (true) { delay(OFTEN_MS); each(++turn); current.update { it.copy(going = values.sum(), speed = meter.speed(SystemClock.elapsedRealtime()), now = keys.firstOrNull()) } }
+    }
+
+    private suspend fun work(context: Context, settings: CopySettings): Stop? = attempt(context) { api, ledger ->
+        look(context, ledger)
+        carry(context, api, ledger, root(context, api, ledger), settings)
+    }
+    /** Общее для пути туда и обратно: можно ли начать и почему остановились. */
+    private suspend fun attempt(context: Context, action: suspend (Api, Ledger) -> Unit): Stop? {
         val api = Api(context); val ledger = ledger(context)
         if (!api.signedIn || ledger == null) return Stop.SignedOut
         if (!Phone.allowed(context)) return Stop.NoAccess
-        current.update { it.copy(stop = null, fresh = 0) }
-        return try {
-            look(context, ledger)
-            val root = root(context, api, ledger)
-            carry(context, api, ledger, root, settings)
-            null
-        } catch (error: Halt) { error.stop }
+        current.update { it.copy(stop = null, note = null, fresh = 0) }
+        return try { action(api, ledger); null } catch (error: Halt) { error.stop }
         catch (error: ApiException) { Log.w(TAG, "сервер: ${error.status} ${error.code}"); why(error) }
         catch (error: IOException) { currentCoroutineContext().ensureActive(); Log.i(TAG, "нет связи: ${error.message}"); Stop.Offline }
         catch (error: JSONException) { Log.w(TAG, "ответ не понят", error); Stop.Offline }
@@ -198,22 +236,12 @@ object Copier {
             current.update { if (item != null) it.copy(count = it.count + 1, fresh = it.fresh + 1, kept = it.kept + file.size, going = moving.values.sum()) else it.copy(failed = it.failed + 1, going = moving.values.sum()) }
         }
         current.update { it.copy(step = Step.Copying) }
-        val told = launch {
-            var turn = 0
-            while (true) {
-                delay(OFTEN_MS)
-                if (++turn % RECOUNT == 0) count(context, ledger)
-                current.update { it.copy(going = moving.values.sum(), speed = meter.speed(SystemClock.elapsedRealtime()), now = moving.keys.firstOrNull()) }
-            }
-        }
+        val told = launch { moving.tell(meter) { turn -> if (turn % RECOUNT == 0) count(context, ledger) } }
         coroutineScope { repeat(HANDS) { launch { while (true) {
             val row = take() ?: break; val file = row.file; val path = file.path; val from = Phone.file(memories, path)
             moving[path] = 0
             try {
-                val end = courier.carry(from, row, root, { ledger.started(file, it) }) { at ->
-                    val before = moving.put(path, at) ?: 0
-                    if (at > before) meter.add(at - before, SystemClock.elapsedRealtime())
-                }
+                val end = courier.carry(from, row, root, { ledger.started(file, it) }) { moving.moved(path, it, meter) }
                 when (end) { is Courier.Ending.Done -> settled(file, end.item, null); is Courier.Ending.Failed -> settled(file, null, end.why); Courier.Ending.Later -> {} }
             } catch (error: ApiException) {
                 // Не понравился один файл — остальные ни при чём; нет места или входа — останавливаемся все.

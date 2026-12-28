@@ -24,6 +24,7 @@
     <!-- Копия телефона на Диске: все файлы, а не только снимки; человек сам включает доступ в настройках Android. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <!-- Без него Android вырезает из снимков место съёмки. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <!-- Контакты в копию — только если человек включил. -->

@@ -3,6 +3,7 @@ package online.qubiteapp.app.ink.sync
 import android.content.Context
 import android.webkit.CookieManager
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineStart
@@ -68,6 +69,17 @@ class Api(context: Context) {
         call(request(method, path, body.toString().toRequestBody(JSON)), slow) { JSONObject(it.body.string().ifEmpty { "{}" }) }
     /** Кусок файла или всё, что обрывают на полпути: отменили — запрос обрывается сразу, а не когда уйдёт до конца. */
     suspend fun put(path: String, body: RequestBody): JSONObject = guarded(patient.newCall(request("PUT", path, body))) { JSONObject(it.body.string()) }
+    /** Скачать в [to], продолжив с того, что там уже есть; [got] — сколько байт на месте. */
+    suspend fun load(path: String, to: File, got: (Long) -> Unit) {
+        val had = to.length()
+        guarded(patient.newCall(request("GET", path, null).newBuilder().apply { if (had > 0) header("Range", "bytes=$had-") }.build())) { response ->
+            val going = response.code == 206; var done = if (going) had else 0L
+            FileOutputStream(to, going).use { out ->
+                val input = response.body.byteStream(); val part = ByteArray(64 * 1024)
+                while (true) { val n = input.read(part); if (n < 0) break; out.write(part, 0, n); done += n; got(done) }
+            }
+        }
+    }
     private suspend fun <T> guarded(call: Call, read: (okhttp3.Response) -> T): T = coroutineScope {
         val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
         withContext(Dispatchers.IO) { run(call, read) }.also { guard.cancel() }
