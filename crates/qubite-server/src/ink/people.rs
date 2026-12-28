@@ -580,9 +580,12 @@ async fn comments_of(
     me: Option<Uuid>,
 ) -> Result<Vec<InkComment>, ApiError> {
     sqlx::query_as(
-        "SELECT id, page_id, parent_id, x, y, author_name AS author, \
-             coalesce(author_id = $2, false) AS mine, body, created_at, resolved_at \
-         FROM ink_comments WHERE notebook_id = $1 ORDER BY created_at, id",
+        // Лист в корзине — и комментарии к нему не видны; вернут лист — вернутся и они.
+        "SELECT c.id, c.page_id, c.parent_id, c.x, c.y, c.author_name AS author, \
+             coalesce(c.author_id = $2, false) AS mine, c.body, c.created_at, c.resolved_at \
+         FROM ink_comments c JOIN ink_pages p \
+             ON p.notebook_id = c.notebook_id AND p.page_id = c.page_id AND p.trashed_at IS NULL \
+         WHERE c.notebook_id = $1 ORDER BY c.created_at, c.id",
     )
     .bind(id)
     .bind(me)

@@ -520,12 +520,20 @@ async fn access_lives_as_long_as_its_link_and_rights() {
     // Лист убрали в корзину — по прежнему адресу его гостю не отдают.
     let sheet = sheet_path.rsplit('/').next().unwrap();
     let picture = format!("{open}/pages/{sheet}/preview?pass={pass}");
+    let talk = format!("/api/v1/ink/{id}/comments");
+    let note = json!({ "id": Uuid::now_v7(), "page_id": sheet, "parent_id": null,
+        "x": 10.0, "y": 20.0, "body": "Здесь минус" });
+    me.post_json(address, &talk, note).await;
+    let said = |body: &Value| body["items"].as_array().unwrap().len();
+    assert_eq!(said(&me.get(address, &talk).await.body), 1);
     assert_eq!(guest.get(address, &picture).await.status, 200);
     me.patch_json(address, &sheet_path, json!({ "trashed": true }))
         .await;
     assert_eq!(guest.get(address, &picture).await.status, 404);
+    assert_eq!(said(&me.get(address, &talk).await.body), 0);
     me.patch_json(address, &sheet_path, json!({ "trashed": false }))
         .await;
+    assert_eq!(said(&me.get(address, &talk).await.body), 1);
 
     // Право писать в «Рисовании» забрали — смотреть вместе можно, рисовать нельзя.
     let write = |on: bool| {
@@ -565,6 +573,18 @@ async fn access_lives_as_long_as_its_link_and_rights() {
     let (path, body) = join(json!({ "token": made.body["token"] }));
     let joined = other.post_json(address, path, body).await;
     assert_eq!(joined.body["access"], "view", "{}", joined.body);
+
+    // Лист вычистили из корзины насовсем — комментарии к нему ушли вместе с ним.
+    sqlx::query("UPDATE ink_pages SET trashed_at = now() - interval '31 days'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(ink::purge(db.pool()).await.unwrap(), 1);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM ink_comments")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[tokio::test]

@@ -1191,6 +1191,13 @@ pub async fn purge(pool: &sqlx::PgPool) -> Result<u64, sqlx::Error> {
             .execute(pool)
             .await?
             .rows_affected();
+    // Листа больше нет — и сказанное о нём ни к чему.
+    sqlx::query(
+        "DELETE FROM ink_comments c WHERE NOT EXISTS (SELECT 1 FROM ink_pages p \
+             WHERE p.notebook_id = c.notebook_id AND p.page_id = c.page_id)",
+    )
+    .execute(pool)
+    .await?;
     let books = sqlx::query(
         "UPDATE objects o SET deleted_at = now(), revision = revision + 1, updated_at = now() \
          FROM ink_notebooks n WHERE n.object_id = o.id AND o.deleted_at IS NULL \
