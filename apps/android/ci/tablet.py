@@ -140,6 +140,7 @@ else: failures.append("в тёмной теме нет тетради")
 sh("wm size 1080x2340; wm density 420"); sh(f"am force-stop {PKG}")
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(4); shot("19-telefon")
 tap("Новый рисунок"); tap("Черновик без краёв"); time.sleep(3); shot("20-telefon-chernovik"); alive("телефон")
+tap("Нейт, агент в тетради"); time.sleep(1.5); shot("20-telefon-neit"); tap("Закрыть панель"); alive("Нейт на телефоне")
 sh("wm size reset; wm density reset; cmd uimode night no")
 
 log = adb("logcat", "-d", "-v", "brief"); (SHOTS / "logcat.txt").write_text(log)

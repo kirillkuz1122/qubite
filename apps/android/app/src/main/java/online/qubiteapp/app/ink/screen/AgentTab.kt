@@ -75,10 +75,10 @@ import online.qubiteapp.app.ui.QText
 
 /**
  * Нейт справа от листа: пишешь слева, обсуждаешь здесь. [first] — первое решение, с которым сравнят обведённое; [look] — где
- * сейчас перо: туда он и смотрит.
+ * сейчас перо: туда он и смотрит, а пока оно пишет ([touches]), замирает.
  */
 @Composable
-fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, sheet: Int, look: () -> Offset?) {
+fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, sheet: Int, touches: () -> Boolean, look: () -> Offset?) {
     val c = LocalColors.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     var question by remember { mutableStateOf("") }
     var hand by remember { mutableStateOf<HandWriting?>(null) }; var cleared by remember { mutableIntStateOf(0) }
@@ -90,13 +90,13 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
     fun send() { scope.launch { hand?.settle(); val text = question.trim(); if (text.isEmpty()) return@launch; agent.ask(text); question = ""; hand?.reset(); cleared++ } }
 
     if (blank) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Companion(Atom.Neit, agent.mood, 6.dp, look = look)
+        Companion(Atom.Neit, agent.mood, 6.dp, busy = touches, look = look)
         QText("Я Нейт", QText.window, c.ink)
         QText(if (agent.cut == null) "Знаю всю эту тетрадь. Спроси о ней — или обведи задачу: решу, проверю, подскажу." else "Вижу, что ты обвёл. Что сделать?", QText.body.copy(textAlign = TextAlign.Center), c.mute, Modifier.widthIn(max = 320.dp))
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst) }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Companion(Atom.Neit, agent.mood, 2.6.dp, look = look)
+            Companion(Atom.Neit, agent.mood, 2.6.dp, busy = touches, look = look)
             Column(Modifier.weight(1f)) {
                 QText("Нейт", QText.window, c.ink)
                 QText(status(agent, sheet), QText.small, c.mute, maxLines = 2)

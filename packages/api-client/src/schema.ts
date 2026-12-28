@@ -2913,7 +2913,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Спросить агента про обведённое. */
+    /** Спросить агента про обведённое. Для приложений до 0.6: новые говорят через [`talk`]. */
     post: operations['ink_ask'];
     delete?: never;
     options?: never;
@@ -2967,6 +2967,26 @@ export interface paths {
     put?: never;
     /** Расшифровать кусок записи. */
     post: operations['ink_listen'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/talk': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`
+     *     (`{"t": "кусок"}`), в конце `done` ([`InkTalked`]) или `error` (как обычная ошибка).
+     */
+    post: operations['ink_talk'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5956,6 +5976,37 @@ export interface components {
       pass: string;
       title: string;
     };
+    InkTalk: {
+      /** @description Картинка — обведённый кусок, а не лист целиком. */
+      cut?: boolean;
+      /** @description Подумать дольше. */
+      deep?: boolean;
+      /** @description Прошлые реплики, старые первыми. */
+      history?: components['schemas']['InkAskTurn'][];
+      /** @description На что он смотрит: PNG, JPEG или WebP, standard base64. Пусто — хватит слов. */
+      image?: string;
+      /** @description Тетрадь словами: название, листы по порядку, уроки. */
+      notes?: string;
+      /** @description Что человек написал; у кнопки — её название. */
+      question: string;
+      /**
+       * Format: uuid
+       * @description ID действия: повтор с тем же ID не выполняется второй раз.
+       */
+      request_id: string;
+      want?: components['schemas']['InkWant'];
+    };
+    /** @description Последнее событие потока, `done`: ответ целиком. */
+    InkTalked: {
+      /** Format: int64 */
+      cost_usd_micros: number;
+      /** @description Поручение главному агенту Qubite — отправить в `POST /api/v1/agent/chat`. */
+      errand?: string | null;
+      /** @description Что показать: без служебных строк. */
+      text: string;
+      /** @description Попросили написать на листе — вот это. */
+      to_sheet?: string | null;
+    };
     /**
      * @description Что сделать. Имя — часть протокола с устройством.
      * @enum {string}
@@ -6022,6 +6073,11 @@ export interface components {
     InkVersions: {
       items: components['schemas']['InkVersion'][];
     };
+    /**
+     * @description Что сделать. Кнопка в панели — готовая просьба; словами — [`InkWant::Talk`].
+     * @enum {string}
+     */
+    InkWant: 'talk' | 'solve' | 'explain' | 'tell' | 'quiz' | 'learn' | 'mistakes';
     InvitationCreated: {
       /** @description Код приглашения. Показывается **один раз**. */
       code: string;
@@ -15987,6 +16043,48 @@ export interface operations {
       };
       /** @description Бюджет AI исчерпан, повтор или нет модели */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_talk: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InkTalk'];
+      };
+    };
+    responses: {
+      /** @description Поток: `text`, потом `done` или `error` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/event-stream': components['schemas']['InkTalked'];
+        };
+      };
+      /** @description Нет вопроса, слишком длинно или не картинка */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет доступа к Рисованию или AI */
+      403: {
         headers: {
           [name: string]: unknown;
         };

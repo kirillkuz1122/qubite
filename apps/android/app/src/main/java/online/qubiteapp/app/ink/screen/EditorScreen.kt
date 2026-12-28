@@ -278,14 +278,15 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.safeDrawingPadding().then(beside).padding(8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top,
             ) {
-                FloatingPanel {
+                // На телефоне уступает название, а не кнопки.
+                FloatingPanel(if (wide) Modifier else Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(DotIcons.Back, "К рисункам", { activity.finish() })
                         Row(
                             Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { if (access == Access.Owner) window = Window.Rename else side.left.to(1f) }.height(44.dp).padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            QText(book?.title.orEmpty(), QText.ui, c.ink, Modifier.widthIn(max = if (screenWidth >= 1360.dp && !opened) 200.dp else 120.dp), maxLines = 1)
+                            QText(book?.title.orEmpty(), QText.ui, c.ink, Modifier.weight(1f, fill = false).widthIn(max = if (screenWidth >= 1360.dp && !opened) 200.dp else 120.dp), maxLines = 1)
                             SyncDot(doc.saving || book?.waiting == true)
                         }
                     }
@@ -295,10 +296,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (people > 1) Counted(DotIcons.Team, people, "Сейчас в тетради: $people", c.green) { say("Сейчас в тетради: $people. Рисуете вместе") }
                         if (doc.closed) QText(if (access == Access.Comment) "Можно комментировать" else "Только смотреть", QText.small, c.mute, Modifier.padding(horizontal = 12.dp))
-                        // Открытая панель показывает то же вкладками: место нужнее инструментам.
+                        // Открытая панель показывает то же вкладками: место нужнее инструментам. На телефоне места на это нет вовсе.
                         if (!opened) {
                             if (waiting > 0 || access == Access.Comment) Counted(DotIcons.Talk, waiting, "Комментарии", c.orangeInk) { side.show(SideTab.Talk) }
-                            if (!doc.closed) {
+                            if (!doc.closed && wide) {
                                 IconButton(DotIcons.Mic, "Урок: запись и повтор", { side.show(SideTab.Lesson) }, chosen = player != null, tint = if (recording != null) c.red else null)
                                 IconButton(DotIcons.Layers, "Слои", { side.show(SideTab.Layers) })
                             }
@@ -308,7 +309,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                             IconButton(DotIcons.Redo, "Вернуть", { view.finish(); view.select(null); doc.redo() }, enabled = doc.canRedo)
                         }
                         IconButton(DotIcons.More, "Ещё", { window = Window.More })
-                        if (!opened) AgentButton(agent, look) { side.show(SideTab.Agent) }
+                        if (!opened) AgentButton(agent, { view.touched }, look) { side.show(SideTab.Agent) }
                     }
                 }
             }
@@ -370,7 +371,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         Drawer(side.right, From.Right, veiled = !wide) {
             SideTabs(tabs, side.tab, { side.tab = it }, { side.right.to(0f) }) { tab ->
                 when (tab) {
-                    SideTab.Agent -> AgentTab(agent, first, { first = it; if (it != null) say("Теперь обведите второе решение и нажмите «Сравнить с первым»") }, if (doc.canvas) 0 else page + 1, look)
+                    SideTab.Agent -> AgentTab(agent, first, { first = it; if (it != null) say("Теперь обведите второе решение и нажмите «Сравнить с первым»") }, if (doc.canvas) 0 else page + 1, { view.touched }, look)
                     SideTab.Pages -> PagesTab(doc, view, store, page, { if (!wide) side.right.to(0f) }, { said = it }) { window = Window.Pages }
                     SideTab.Layers -> doc.pages.getOrNull(page)?.let { LayersTab(doc, view, it, selection != null) }
                     SideTab.Talk -> CommentsTab(activity.comments, activity.live, doc, view, access >= Access.Comment, access == Access.Owner, comment) { comment = it }
@@ -525,13 +526,13 @@ private fun BoxScope.SelectionBar(
 
 /** Нейт в углу экрана: смотрит, что пишут; думает и радуется здесь же, пока панель закрыта. Нажать — поговорить. */
 @Composable
-private fun AgentButton(agent: Agent, look: () -> Offset?, open: () -> Unit) {
+private fun AgentButton(agent: Agent, touches: () -> Boolean, look: () -> Offset?, open: () -> Unit) {
     val c = LocalColors.current
     Box(
         Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = open).semantics { contentDescription = "Нейт, агент в тетради" + if (agent.fresh) ": ответил" else "" },
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Companion(Atom.Neit, if (agent.fresh && agent.mood == Mood.Idle) Mood.Happy else agent.mood, 1.9.dp, look = look)
+        Companion(Atom.Neit, if (agent.fresh && agent.mood == Mood.Idle) Mood.Happy else agent.mood, 1.9.dp, busy = touches, look = look)
         if (agent.fresh) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(8.dp).clip(RoundedCornerShape(2.dp)).background(c.orange))
     }
 }

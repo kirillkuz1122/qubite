@@ -159,8 +159,9 @@ class Agent(private val context: Context, private val store: InkStore, private v
         try {
             val sent = api.send("POST", "/api/v1/agent/chat", JSONObject().put("text", errand.take(3_900)))
             val id = sent.getString("id"); val seq = sent.getLong("seq")
-            repeat(40) {
-                delay(1_500)
+            // Главный агент думает основательно и бывает занят: ждём до трёх минут.
+            repeat(90) {
+                delay(2_000)
                 api.get("/api/v1/agent/chat?after=$seq").getJSONArray("messages").objects().firstOrNull { it.optString("reply_to") == id }?.let { return@withContext it.getString("text") }
             }
             "Поручение принято, ответ будет в разделе «Агент»."

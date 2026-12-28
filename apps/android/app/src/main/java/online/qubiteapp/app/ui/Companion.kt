@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +41,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 /** Настроение помощника — как в `packages/ui/src/dots/engine.ts`. */
 enum class Mood { Idle, Happy, Sad, Shut, Listen, Think, Talk, Angry }
@@ -93,6 +93,11 @@ class AtomBody(val kind: Atom, private val p: Float, seed: Int = 0) {
     var aim: Offset? = null
     /** Без движения: меняется только лицо. */
     var still = false
+    /** Мелкий: дыхания всё равно не видно, и в покое он замирает. */
+    var calm = false
+    /** Ещё движется или вот-вот моргнёт: такому нужны кадры. Замершему — нет, и батарея цела. */
+    fun restless(t: Float) = !still && (!calm || mood != Mood.Idle && mood != Mood.Happy && mood != Mood.Sad && mood != Mood.Shut || t >= nextBlink || t < blink + .1f || swing() > .02f)
+    private fun swing() = listOf(lean, squash, lift, lx, ly).maxOf { abs(it.v) + abs(it.x - it.to) } + speed.maxOf { abs(it) } / p
 
     init { settle() }
     fun settle() { for (i in home.indices) { val (x, y) = point(home[i].x, home[i].y); at[i * 2] = x; at[i * 2 + 1] = y; speed[i * 2] = 0f; speed[i * 2 + 1] = 0f } }
@@ -113,7 +118,7 @@ class AtomBody(val kind: Atom, private val p: Float, seed: Int = 0) {
     fun move(t: Float, dt: Float) {
         if (t > nextBlink) { blink = t + .12f; nextBlink = t + 2.2f + random.nextFloat() * 4 }
         if (still) { breath = 0f; lean.x = 0f; lx.x = 0f; ly.x = if (mood == Mood.Think) -.8f else 0f; settle(); return }
-        breath = sin(t * 1.7f + phase) * .014f + if (mood == Mood.Talk) abs(sin(t * 9)) * .03f else 0f
+        breath = (if (calm) 0f else sin(t * 1.7f + phase) * .014f) + if (mood == Mood.Talk) abs(sin(t * 9)) * .03f else 0f
         val target = aim ?: Offset.Zero; val far = target.getDistance().coerceAtLeast(1f); val k = min(1f, far / (p * 40))
         when (mood) {
             Mood.Listen -> { lx.to = 0f; ly.to = .25f; lean.to = kind.lean * (.45f + sin(t * 2.2f) * .12f) }
@@ -184,29 +189,35 @@ class AtomBody(val kind: Atom, private val p: Float, seed: Int = 0) {
 
 /**
  * Помощник на экране: дышит, моргает и смотрит туда, где [look] (точка окна: перо, палец); тронули — подпрыгнул. На радость и
- * после ответа подпрыгивает сам. [pitch] — шаг точек.
+ * после ответа подпрыгивает сам. [pitch] — шаг точек. Кадры берёт, только когда движется, а пока [busy] (перо пишет) — вовсе нет.
  */
 @Composable
-fun Companion(kind: Atom, mood: Mood, pitch: Dp, modifier: Modifier = Modifier, look: () -> Offset? = { null }) {
+fun Companion(kind: Atom, mood: Mood, pitch: Dp, modifier: Modifier = Modifier, busy: () -> Boolean = { false }, look: () -> Offset? = { null }) {
     val c = LocalColors.current; val density = LocalDensity.current; val context = LocalContext.current; val owner = LocalLifecycleOwner.current
     val p = with(density) { pitch.toPx() }
-    val body = remember(kind, p) { AtomBody(kind, p, kind.ordinal + 1) }
-    val seen by rememberUpdatedState(look)
-    var frame by remember { mutableIntStateOf(0) }; var time by remember { mutableFloatStateOf(0f) }; var corner by remember { mutableStateOf(Offset.Zero) }
+    val body = remember(kind, p) { AtomBody(kind, p, kind.ordinal + 1).apply { calm = pitch < 4.dp } }
+    val seen by rememberUpdatedState(look); val writes by rememberUpdatedState(busy)
+    // Часы — не состояние: сами по себе они ничего не перерисовывают, перерисовывает только [frame].
+    val clock = remember(body) { FloatArray(1) }; var frame by remember { mutableIntStateOf(0) }; var corner by remember { mutableStateOf(Offset.Zero) }
     val wide = pitch * (kind.wide + 3); val high = pitch * (kind.high + 4)
-    LaunchedEffect(mood) { body.mood = mood; if (mood == Mood.Happy && !body.still) body.jump() }
+    LaunchedEffect(mood) { body.mood = mood; if (mood == Mood.Happy && !body.still) body.jump(); body.move(clock[0], 0f); frame++ }
     LaunchedEffect(body) {
         body.still = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         // За экраном и в спящем приложении не считаем ничего.
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            var last = 0L; var odd = false
-            while (true) withFrameNanos { now ->
-                odd = !odd
-                // В покое хватает половины кадров: они нужнее перу.
-                if (body.mood == Mood.Idle && odd) return@withFrameNanos
-                val dt = if (last == 0L) .016f else (now - last) / 1e9f; last = now; time += min(dt, .1f)
-                with(density) { body.aim = seen()?.let { it - corner - Offset(wide.toPx() / 2, high.toPx() - p - kind.eyes[0].second * p) } }
-                body.move(time, dt); frame++
+            var last = 0L; var odd = false; var watched: Offset? = null
+            while (true) {
+                val at = with(density) { seen()?.let { it - corner - Offset(wide.toPx() / 2, high.toPx() - p - kind.eyes[0].second * p) } }
+                // Перо переехало — перевести взгляд.
+                if (at != watched && (at == null || watched == null || (at - checkNotNull(watched)).getDistance() > p)) { watched = at; body.aim = at; body.move(clock[0], 0f) }
+                if (body.still || writes() || !body.restless(clock[0])) { delay(NAP_MS); clock[0] += NAP_MS / 1_000f; last = 0L; continue }
+                withFrameNanos { now ->
+                    odd = !odd
+                    // В покое хватает половины кадров: они нужнее перу.
+                    if (body.mood == Mood.Idle && odd) return@withFrameNanos
+                    val dt = if (last == 0L) .016f else (now - last) / 1e9f; last = now; clock[0] += min(dt, .1f)
+                    body.move(clock[0], dt); frame++
+                }
             }
         }
     }
@@ -216,7 +227,10 @@ fun Companion(kind: Atom, mood: Mood, pitch: Dp, modifier: Modifier = Modifier, 
         frame
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas; native.save(); native.translate(size.width / 2, size.height - p)
-            body.draw(native, time, kind.color(c).toArgb(), c.panel.toArgb(), c.ink.toArgb()); native.restore()
+            body.draw(native, clock[0], kind.color(c).toArgb(), c.panel.toArgb(), c.ink.toArgb()); native.restore()
         }
     }
 }
+
+/** Как часто замерший помощник проверяет, не случилось ли чего. */
+private const val NAP_MS = 100L

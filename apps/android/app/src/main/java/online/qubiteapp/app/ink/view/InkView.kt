@@ -709,6 +709,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var gazeX = 0f; private var gazeY = 0f; private var gazeTime = 0L
     /** Где на экране перо или палец: туда смотрит агент. Давно ничего не трогали — null. */
     fun gaze(): Pair<Float, Float>? = if (gazeTime == 0L || SystemClock.uptimeMillis() - gazeTime > GAZE_MS) null else gazeX to gazeY
+    /** Перо или палец сейчас ведут по листу. */
+    val touched get() = act != Act.None || panning
     private fun gazeAt(e: MotionEvent) { gazeX = e.x; gazeY = e.y; gazeTime = SystemClock.uptimeMillis() }
     private var reportedPage = -1
     private var reportedZoom = 0f

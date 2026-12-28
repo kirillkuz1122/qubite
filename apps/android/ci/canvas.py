@@ -3,7 +3,7 @@ import pathlib, re, subprocess, sys
 
 PKG = "online.qubiteapp.app"
 SHOTS = pathlib.Path("shots"); SHOTS.mkdir(exist_ok=True)
-def adb(*args): return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=900)
+def adb(*args): return subprocess.run(["adb", *args], capture_output=True, text=True, timeout=1_800)
 
 folder = pathlib.Path(sys.argv[1])
 adb("uninstall", PKG)
