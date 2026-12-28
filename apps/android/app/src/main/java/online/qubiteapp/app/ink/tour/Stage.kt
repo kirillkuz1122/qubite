@@ -126,9 +126,10 @@ class Trip(at: Offset, start: Float = 0f) {
 /** Подготовка сценки: слова рукой [hand] и сколько она длится. */
 class Making(private val hand: Hand) {
     var seconds = 6f
-    /** Слово на строке [y] от [x]; [center] — [x] его середина. */
-    fun word(text: String, x: Float, y: Float, height: Float = 15f, center: Boolean = true): Word {
-        val row = Scribe(hand, Scribe.Look(height, Manner.Even, size = 1f), text.hashCode()).write(text); val left = if (center) x - row.width / 2 else x
+    /** Слово на строке [y] от [x]; [center] — [x] его середина. У кого почерк шире [most], у того буквы мельче: место на сцене одно. */
+    fun word(text: String, x: Float, y: Float, height: Float = 15f, center: Boolean = true, most: Float = 290f): Word {
+        fun write(height: Float) = Scribe(hand, Scribe.Look(height, Manner.Even, size = 1f), text.hashCode()).write(text)
+        val row = write(height).let { if (it.width > most) write(height * most / it.width) else it }; val left = if (center) x - row.width / 2 else x
         return Word(row.strokes.filter { it.count > 0 }.map { s -> Track(FloatArray(s.count * 2) { if (it % 2 == 0) s.x(it / 2) + left else s.y(it / 2) + y }) })
     }
 }

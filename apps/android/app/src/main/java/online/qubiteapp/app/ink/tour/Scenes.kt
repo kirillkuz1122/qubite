@@ -324,7 +324,7 @@ object Scenes {
     }
 
     val loupe = Scene {
-        val big = word("мелкий текст", 22f, 146f, 19f, center = false); val k = .34f; val spot = o(96, 44); val pen = Trip(o(320, 150), .3f); val draw = pen.write(big, 3.4f); pen.go(o(330, 120), .5f); seconds = pen.now + 1f
+        val big = word("мелкий текст", 22f, 146f, 19f, center = false, most = 274f); val k = .34f; val spot = o(96, 44); val pen = Trip(o(320, 150), .3f); val draw = pen.write(big, 3.4f); pen.go(o(330, 120), .5f); seconds = pen.now + 1f
         return@Scene {
             moved(spot, k, pivot = Offset.Zero) { moved(o(-22, -146)) { write(big, draw.even(t), width = 3f) } }
             val x = spot.x + (big.tip(draw.even(t)).x - 22) * k; scope.drawRoundRect(c.orange, o(spot.x - 6, 27f), androidx.compose.ui.geometry.Size(big.box.right * k + 6, 24f), androidx.compose.ui.geometry.CornerRadius(3f), style = Stroke(1.2f)); if (t < draw.to) dot(o(x, 58f), 2.2f, c.orange)
@@ -336,7 +336,7 @@ object Scenes {
     // ------------------------------------------------------------ учиться
 
     val ask = Scene {
-        val text = word("2х + 6 = 14", 94f, 104f, 12.5f); val area = text.box.inflate(8f); val a = word("2х = 8", 252f, 104f, 13f); val b = word("х = 4", 252f, 134f, 13f)
+        val text = word("2х + 6 = 14", 94f, 104f, 12.5f, most = 152f); val area = text.box.inflate(8f); val a = word("2х = 8", 252f, 104f, 13f, most = 96f); val b = word("х = 4", 252f, 134f, 13f, most = 80f)
         val pen = Trip(REST, .5f); pen.go(o(46, 46)); val tap = pen.tap(); pen.go(o(330, 170), .7f); val come = Span(tap.from + .2f, tap.from + .7f); val first = Span(come.to + .7f, come.to + 1.5f); val second = Span(first.to + .2f, first.to + .9f); seconds = second.to + 1.8f
         return@Scene {
             write(text); frame(area, knobs = false); panel(Rect(18f, 34f, 170f, 58f)); val press = Span(tap.from, tap.to + .1f).seen(t, .08f)
@@ -347,8 +347,8 @@ object Scenes {
     }
 
     val sums = Scene {
-        val task = word("12 · 8 =", 124f, 70f, 18f); val answer = word("96", 0f, 70f, 18f, center = false); val x = task.box.right + 16
-        val next = word("х = 5", 58f, 126f, 14f); val then = word("3х + 1 =", 186f, 126f, 14f); val result = word("16", 0f, 126f, 14f, center = false); val y = then.box.right + 13
+        val task = word("12 · 8 =", 124f, 70f, 18f, most = 150f); val answer = word("96", 0f, 70f, 18f, center = false, most = 44f); val x = task.box.right + 16
+        val next = word("х = 5", 54f, 126f, 14f, most = 78f); val then = word("3х + 1 =", 184f, 126f, 14f, most = 126f); val result = word("16", 0f, 126f, 14f, center = false, most = 34f); val y = then.box.right + 13
         val pen = Trip(REST, .2f); val a = pen.write(task); pen.go(o(300, 100), .5f); val one = Span(a.to + .45f, a.to + 1.1f); pen.wait(.9f); val b = pen.write(next); val d = pen.write(then); pen.go(REST, .5f); val two = Span(d.to + .45f, d.to + 1f); seconds = two.to + 1.5f
         return@Scene {
             write(task, a.even(t), width = 2.1f); moved(o(x, 0f)) { write(answer, one.even(t), orange, 2.3f) }; write(next, b.even(t), blue, 1.9f); write(then, d.even(t), width = 1.9f); moved(o(y, 0f)) { write(result, two.even(t), orange, 2.1f) }
@@ -357,7 +357,7 @@ object Scenes {
     }
 
     val type = Scene {
-        val text = word("площадь круга", 160f, 104f, 17f); val area = text.box.inflate(10f); val pen = Trip(REST, .4f); pen.go(o(136, 50)); val print = pen.tap(); pen.go(o(240, 60), .4f); pen.wait(1.1f); pen.go(o(184, 50)); val hand = pen.tap(); pen.go(REST, .5f); val anew = Span(hand.to + .3f, hand.to + 2.1f); seconds = anew.to + 1f
+        val text = word("площадь круга", 160f, 104f, 17f, most = 256f); val area = text.box.inflate(10f); val pen = Trip(REST, .4f); pen.go(o(136, 50)); val print = pen.tap(); pen.go(o(240, 60), .4f); pen.wait(1.1f); pen.go(o(184, 50)); val hand = pen.tap(); pen.go(REST, .5f); val anew = Span(hand.to + .3f, hand.to + 2.1f); seconds = anew.to + 1f
         return@Scene {
             val typed = seen(print.from + .15f, hand.from + .15f); write(text, if (t > hand.from) anew.even(t) else 1f, width = 2f, alpha = if (t > hand.from + .15f) 1f else 1 - typed); label("площадь круга", area.center, size = 19f, alpha = typed); frame(area, knobs = false)
             panel(Rect(114f, 38f, 206f, 62f)); icon(DotIcons.Text, o(136, 50), t > print.from && t < hand.from, size = 14f); icon(DotIcons.Ink, o(184, 50), t > hand.from, size = 14f); for (one in listOf(print, hand)) ring(pen.where(one.from), one.from); pen(pen)
