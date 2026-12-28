@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -124,6 +125,8 @@ private fun Signs(open: (String) -> Unit) {
                     Modifier.weight(1f).widthIn(min = 260.dp).heightIn(min = 60.dp).clip(shape).border(1.dp, c.line, shape).clickable(role = Role.Button) { open(one.topic) }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) { DotIcon(one.icon, c.ink, 24.dp); Column { QText(one.title, QText.ui, c.ink); QText(one.text, QText.small, c.mute) } }
+                // Последний в нечётном ряду не растягивается на всю ширину.
+                if (signs.size % 2 == 1) Spacer(Modifier.weight(1f).widthIn(min = 260.dp))
             }
         }
     }

@@ -46,10 +46,11 @@ class Track(private val xy: FloatArray) {
     }
     /** Кусок пути от доли [from] до [to]. */
     fun path(to: Float = 1f, from: Float = 0f) = Path().apply {
-        val a = at(from); moveTo(a.x, a.y)
-        for (i in 0 until count) if (gone[i] > length * from && gone[i] < length * to) lineTo(xy[i * 2], xy[i * 2 + 1])
+        var last = at(from); moveTo(last.x, last.y)
+        // Замеры пера редкие, а картинка крупная: между ними — дугами, а не углами.
+        for (i in 0 until count) if (gone[i] > length * from && gone[i] < length * to) { val next = point(i); quadraticTo(last.x, last.y, (last.x + next.x) / 2, (last.y + next.y) / 2); last = next }
         // Точка — тоже линия: у неё круглые концы.
-        at(to).let { lineTo(it.x + .01f, it.y) }
+        val end = at(to); quadraticTo(last.x, last.y, end.x + .01f, end.y)
     }
     fun moved(dx: Float, dy: Float) = Track(FloatArray(xy.size) { xy[it] + if (it % 2 == 0) dx else dy })
     /** Между этой линией и [o]: точек поровну. */

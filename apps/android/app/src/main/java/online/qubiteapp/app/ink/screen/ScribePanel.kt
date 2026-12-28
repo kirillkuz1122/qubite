@@ -114,7 +114,8 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
         }
     })) {
         if (known == null) { Thinking(); return@Sheet }
-        Letters(face) { settings.scribeFace = it }
+        // Почерка ещё нет — но шрифтом писать уже можно, поэтому выбор букв виден сразу.
+        if (hand == null) Letters(face) { settings.scribeFace = it }
         if (!mine && hand == null) { Thinking(); return@Sheet }
         if (hand == null) {
             QText("Я ещё не знаю, как вы пишете. Пишите конспекты как обычно — буквы запомню сам. Нужно сейчас — впишите их в прописи: это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
@@ -153,8 +154,10 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
 @Composable
 private fun Letters(now: String, pick: (String) -> Unit) = FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
     Chip("Мой почерк", now == InkSettings.OWN_HAND, Role.RadioButton) { pick(InkSettings.OWN_HAND) }
-    for (face in listOf(Face.Plain to "Контур", Face.Script to "Рукописный", Face.Brush to "Кисть", Face.Soft to "Плотный")) Chip(face.second, now == face.first.key, Role.RadioButton) { pick(face.first.key) }
+    for (face in FACES) Chip(face.second, now == face.first.key, Role.RadioButton) { pick(face.first.key) }
 }
+
+private val FACES = listOf(Face.Plain to "Контур", Face.Script to "Рукописный", Face.Brush to "Кисть", Face.Soft to "Плотный")
 
 /** Чем и как вести линию. Буквы хранятся движением руки, поэтому перо, нажим и плавность здесь можно взять любые. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -164,7 +167,9 @@ private fun Line(settings: InkSettings) {
     var open by remember { mutableStateOf(false) }
     val press = when (settings.scribePress) { 0f -> "без нажима"; 1f -> "как в жизни"; else -> "${(settings.scribePress * 100).roundToInt()}%" }
     val smooth = if (settings.scribeSmooth == 0f) "как в жизни" else "${(settings.scribeSmooth * 100).roundToInt()}%"
-    Unfold("Перо и линия", nib.pen.title + if (settings.scribeSmooth == 0f && settings.scribePress == 1f) ", как в жизни" else ", свои", open, { open = it }) {
+    val face = if (settings.scribeFace == InkSettings.OWN_HAND) "" else FACES.first { it.first.key == settings.scribeFace }.second + ", "
+    Unfold("Буквы, перо и линия", face + nib.pen.title.let { if (face.isEmpty()) it else it.lowercase() } + if (settings.scribeSmooth == 0f && settings.scribePress == 1f) ", как в жизни" else ", свои", open, { open = it }) {
+        Letters(settings.scribeFace) { settings.scribeFace = it }
         val pens = PenKind.entries - PenKind.Highlighter
         Segmented(pens.map { it to it.title }, nib.pen, { settings.nib(Nib(it, nib.color, settings.size(it))) }, Modifier.fillMaxWidth())
         FlowRow(Modifier.padding(vertical = 4.dp)) { for (color in (settings.palette.colors.ifEmpty { InkSettings.PALETTE } + nib.color).distinct()) Swatch(color, color == nib.color, settings.darkPaper, 44) { settings.nib(nib.copy(color = color)) } }
