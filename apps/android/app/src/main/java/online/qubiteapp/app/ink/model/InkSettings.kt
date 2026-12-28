@@ -16,12 +16,14 @@ import online.qubiteapp.app.ink.hand.Scribe
 enum class Tool { Write, Erase, Lasso, Fill, Text, Shape, Tape, Laser, Pick;
     /** Рисует выбранным цветом. */
     val colored get() = this == Write || this == Fill || this == Text || this == Shape || this == Tape
+    /** Оставляет след под остриём: его видно ещё до касания. */
+    val traces get() = this == Write || this == Shape || this == Tape || this == Erase
 }
 
 /** Что делает кнопка пера или жест пальцев. [tool] — на время взять этот инструмент. */
 enum class Deed(val title: String, val tool: Tool? = null) {
     Nothing("Ничего"), Eraser("Ластик", Tool.Erase), Lasso("Лассо", Tool.Lasso), Marker("Маркер", Tool.Write), Laser("Лазерная указка", Tool.Laser),
-    Pick("Пипетка", Tool.Pick), Last("Прошлый инструмент"), Undo("Отменить"), Redo("Вернуть"), Whole("Весь лист"), Bare("Спрятать панели"), Rule("Линейка"),
+    Pick("Пипетка", Tool.Pick), Last("Прошлый инструмент"), Undo("Отменить"), Redo("Вернуть"), Whole("Весь лист"), Bare("Спрятать панели"), Rule("Линейка"), Near("Палитра у пера"),
 }
 
 /** Чем писать: перо, цвет и толщина. */
@@ -97,6 +99,8 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
     var darkPaper by flag("darkPaper", false)
     /** Ластик убирает штрих целиком (иначе — только под собой). */
     var eraseWhole by flag("eraseWhole", true)
+    /** Стёр одним движением — снова прежнее перо. */
+    var eraseOnce by flag("erase-once", false)
     /** Диаметр ластика, dp. */
     var eraserSize by number("eraserSize", 24f)
     /** Какие щели в контуре заливка считает закрытыми, dp. */

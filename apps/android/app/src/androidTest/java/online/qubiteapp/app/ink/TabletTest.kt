@@ -42,7 +42,7 @@ abstract class TabletTest {
         settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.fingerDraws = false; settings.penSeen = true
         settings.darkPaper = false; settings.paint(InkStroke.INK_COLOR)
         settings.symmetry = Symmetry.None; settings.snaps = true; settings.snapsToGrid = false; settings.penButton = Deed.Eraser; settings.longPress = Deed.Pick
-        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo
+        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo; settings.eraseOnce = false
     }
 
     /** Экран глазами читалки. Она запоминает прошлый вид, и без сброса отвечает про то, чего уже нет. */
@@ -146,7 +146,11 @@ abstract class TabletTest {
         send(MotionEvent.ACTION_UP, bx, by, SystemClock.uptimeMillis())
         tools.waitForIdleSync(); SystemClock.sleep(700)
     }
-    protected fun shoot(name: String) { tools.uiAutomation.takeScreenshot()?.let { p -> File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
+    /** Снимок экрана, когда движение на нём улеглось; [wait] — 0, если снимают на ходу. */
+    protected fun shoot(name: String, wait: Long = 900) {
+        SystemClock.sleep(wait)
+        tools.uiAutomation.takeScreenshot()?.let { p -> File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
 
     protected inner class Desk(val scenario: ActivityScenario<EditorActivity>) {
         private var clock = SystemClock.uptimeMillis()

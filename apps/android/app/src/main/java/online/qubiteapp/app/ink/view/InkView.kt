@@ -106,11 +106,17 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var topInset = 0
         set(value) { if (field != value) { field = value; fitted = false; invalidate() } }
 
+    /** …и снизу: на телефоне инструменты там. */
+    var lowInset = 0
+    private var hidden = false
+
     // --- что сообщаем панелям ---
     var onSelection: (RectF?) -> Unit = {}
     var onViewport: (page: Int, zoom: Float) -> Unit = { _, _ -> }
     var onAddPage: () -> Unit = {}
     var onNote: (String) -> Unit = {}
+    /** Перо ведут под верхним рядом кнопок или под нижним: им пора уступить. */
+    var onUnder: (Boolean) -> Unit = {}
     /** Рука взялась за лист; true — пишет или рисует, а не двигает лист или выделенное. Зовётся до первой точки линии. */
     var onHand: (Boolean) -> Unit = {}
     /** Обвели или выбрали пальцем — а не вставили новое: об этом и могут спросить агента. */
@@ -570,6 +576,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         rule?.let { ruler.draw(canvas, onScreen(it), scale, dark, width, height) }
         if (act == Act.Write) rail?.let { ruler.label(canvas, it.label(railX, railY, lastX, lastY, RuleOnScreen.MM * scale), lastX, lastY) }
         drawPinch(canvas)
+        drawHover(canvas)
         if (laser.draw(canvas)) postInvalidateOnAnimation()
         sample?.let { color ->
             blot.color = Brushes.visible(color, dark)
@@ -789,12 +796,28 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (isPen(event, 0)) {
             proximity.hovered(event.eventTime); gazeAt(event)
+            hover = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else event.x to event.y
+            if (settings.tool.traces) postInvalidateOnAnimation()
             val down = event.buttonState and PEN_BUTTONS != 0
             if (down && clicked == 0L) clicked = event.eventTime
             else if (!down && clicked != 0L) { val quick = event.eventTime - clicked < CLICK_MS; clicked = 0; if (quick && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) perform(settings.penClick) }
             return true
         }
         return super.onHoverEvent(event)
+    }
+
+    /** Где висит перо; null — далеко или пишет. */
+    private var hover: Pair<Float, Float>? = null
+
+    /** Под висящим пером видно, чем оно сейчас коснётся: точка того же цвета и толщины или круг ластика. */
+    private fun drawHover(canvas: Canvas) {
+        val (x, y) = hover ?: return
+        if (act != Act.None || loupe || doc.closed || selection != null || film != null) return
+        if (settings.tool == Tool.Erase) { canvas.drawCircle(x, y, dp(settings.eraserSize / 2), ring); return }
+        if (!settings.tool.traces) return
+        val color = Brushes.visible(settings.shade, dark); val wide = (if (settings.tool == Tool.Tape) settings.tapeSize else settings.size()) * scale
+        blot.color = color and 0xFFFFFF or ((if (settings.tool == Tool.Write && settings.pen == PenKind.Highlighter) 0x55 else 0xB0) shl 24)
+        canvas.drawCircle(x, y, (wide / 2).coerceIn(dp(1.5f), dp(40f)), blot)
     }
 
     /** Сделать то, что назначено кнопке пера или жесту. */
@@ -805,7 +828,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Deed.Redo -> { finish(); select(null); doc.redo() }
             Deed.Last -> settings.tool = settings.lastTool
             Deed.Whole -> fitWidth()
-            Deed.Bare -> onDeed(deed)
+            Deed.Bare, Deed.Near -> onDeed(deed)
             Deed.Rule -> lay(if (rule == null) RuleKind.Ruler else null)
             Deed.Marker -> { settings.pen = if (settings.tool == Tool.Write && settings.pen == PenKind.Highlighter) PenKind.Pen else PenKind.Highlighter; settings.tool = Tool.Write }
             else -> deed.tool?.let { settings.tool = if (settings.tool == it) settings.lastTool else it }
@@ -829,7 +852,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 // Первые два пальца могли успеть сдвинуть лист: вернуть.
                 if (!trio.on) { trio.start(careful = near); if (together) { scale = home[0]; tx = home[1]; ty = home[2] } }
                 fingersIgnored = false; panning = true; ruling = false; tapFingers = maxOf(tapFingers, e.pointerCount)
-                removeCallbacks(press); dropSwipe(0f); scroller.forceFinished(true)
+                removeCallbacks(press); removeCallbacks(rapid); dropSwipe(0f); scroller.forceFinished(true)
+                again = 0; postDelayed(rapid, PRESS_MS)
                 aim(e); trio.move(e.pointerCount, focusX, focusY, span); calm()
                 return
             }
@@ -853,6 +877,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         } else {
             if (byFinger && act != Act.None) abort()
             dropSwipe(0f)
+            again = 0; postDelayed(rapid, PRESS_MS)
         }
         scroller.forceFinished(true)
         panning = true
@@ -961,8 +986,21 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
     private var heldFinger = MotionEvent.INVALID_POINTER_ID
 
+    /** Два пальца задержали — отменяется шаг за шагом, всё быстрее; три — возвращается. То же, что их касание, только подряд. */
+    private val rapid: Runnable = object : Runnable {
+        override fun run() {
+            val deed = if (tapFingers == 2) settings.twoFingers else settings.threeFingers
+            if (!panning || tapMoved && again == 0 || abs(trio.pull) > Trio.SEEN || ruling || loupe || doc.closed || deed != Deed.Undo && deed != Deed.Redo) return
+            if (if (deed == Deed.Undo) !doc.canUndo else !doc.canRedo) return
+            if (again == 0) { restX = focusX; restY = focusY } else if (hypot(focusX - restX, focusY - restY) > slop) return
+            tapMoved = true; again++; perform(deed)
+            postDelayed(this, (RAPID_MS - again * 12).coerceAtLeast(RAPID_MS / 3))
+        }
+    }
+    private var again = 0; private var restX = 0f; private var restY = 0f
+
     private fun fingersUp(e: MotionEvent) {
-        removeCallbacks(press)
+        removeCallbacks(press); removeCallbacks(rapid)
         if (!panning) return
         panning = false
         if (swipe == Swipe.Yes) { velocity?.computeCurrentVelocity(1000); dropSwipe(velocity?.xVelocity ?: 0f); return }
@@ -1002,7 +1040,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     override fun performClick(): Boolean { super.performClick(); return true }
     private fun buzz() = performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
 
-    private fun stopFingers() { removeCallbacks(press); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
+    private fun stopFingers() { removeCallbacks(press); removeCallbacks(rapid); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
 
     // ------------------------------------------------------------ линейка и симметрия
 
@@ -1164,6 +1202,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Act.Pick -> probe(e.getX(i), e.getY(i))
             Act.None, Act.Ignore -> return
         }
+        val under = lastY < topInset || lowInset > 0 && lastY > height - lowInset
+        if (under != hidden) { hidden = under; onUnder(under) }
         // Пока пишем, лист под пером не меняется: кадр нужен только без быстрого слоя, для верёвки и подписи у линейки.
         if (act != Act.Write || wet == null || settings.steady.rope || rail != null) postInvalidateOnAnimation()
     }
@@ -1650,7 +1690,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun release() {
         when (act) {
             Act.Write -> finishWriting()
-            Act.Erase -> finishErasing()
+            Act.Erase -> { finishErasing(); if (settings.eraseOnce && settings.tool == Tool.Erase) settings.tool = settings.lastTool.takeIf { it.colored } ?: Tool.Write }
             Act.Lasso -> finishLasso()
             Act.Move -> {
                 val held = lift; drop()
@@ -1686,6 +1726,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun reset() {
         removeCallbacks(hold)
         act = Act.None; pointer = MotionEvent.INVALID_POINTER_ID; byFinger = false; page = null
+        if (hidden) { hidden = false; onUnder(false) }
         active = null; wetTwins.clear(); slow = null
         rail = null; twins = emptyList(); snapper = null; grip = -1
         lineX = null; lineY = null; hitAt = null; tape = null; sample = null; peeled.clear()
@@ -1717,6 +1758,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val GAZE_MS = 5_000L
         /** Палец на месте дольше этого — жест «задержал». */
         const val PRESS_MS = 480L
+        /** Как часто отменяется, пока пальцы держат; потом втрое быстрее. */
+        const val RAPID_MS = 240L
         /** Кнопку пера нажали и отпустили быстрее этого — щелчок. */
         const val CLICK_MS = 600L
         /** С какого расстояния притягивает, dp. */

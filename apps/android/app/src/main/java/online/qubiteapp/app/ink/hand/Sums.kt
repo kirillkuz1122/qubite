@@ -97,7 +97,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             cross(part)?.let { angles ->
                 fun off(known: List<Pair<Float, Float>>, usual: List<Pair<Float, Float>>): Float { val of = known.ifEmpty { usual }; return of.minOf { (turn(it.first, angles.first) + turn(it.second, angles.second)) / 2 } + if (known.isEmpty() && (plus.isNotEmpty() || times.isNotEmpty())) 8f else 0f }
                 val p = off(plus, PLUS); val t = off(times, TIMES)
-                if (p < 45) out += Sign("+", .08f + (p / 45).pow(1.5f) * .5f); if (t < 45) out += Sign("·", .08f + (t / 45).pow(1.5f) * .5f)
+                if (p < 45) out += Sign("+", .08f + (p / 45).pow(1.5f) * .5f); if (t < 45) out += Sign("·", RARE + (t / 45).pow(1.5f) * .5f)
             }
         }
         // Цифры, скобки, корень и буквы — по форме.
@@ -187,6 +187,8 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         }
 
         private const val DIGITS = "0123456789"
+        /** В тетради умножают точкой: крестик — почти всегда плюс, и умножением он читается, только если наклонён точно как «×». */
+        private const val RARE = .24f
         private const val MOST = 60
         private const val BEAM = 60
         private const val CHOICE = 24

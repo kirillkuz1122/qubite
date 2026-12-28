@@ -29,6 +29,7 @@ import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.By
+import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
@@ -309,6 +310,25 @@ class InkViewTest : TabletTest() {
         until("ответ ушёл") { items.none { it.place.by == By.Machine } }; assertTrue(items.size <= body + 1)
         on { it.doc.undo() }; assertEquals("отмена вернула и знак, и ответ", body + 3, items.size)
         settings.tool = Tool.Write
+    }
+
+    /** Два пальца задержали — отменяется шаг за шагом, пока их не отпустят. */
+    @Test fun heldFingersUndoStepByStep() = open(emptyList()) {
+        repeat(6) { i -> pen(line(width * .3f, height * (.35f + i * .06f), width * .6f, height * (.35f + i * .06f))) }
+        assertEquals(6, items.size); val two = listOf(width * .45f to height * .55f, width * .52f to height * .55f)
+        pause(1_000); touch(MotionEvent.ACTION_DOWN, two.take(1), MotionEvent.TOOL_TYPE_FINGER); touch(MotionEvent.ACTION_POINTER_DOWN, two, MotionEvent.TOOL_TYPE_FINGER, 1)
+        until("отменяется, пока держат") { items.size <= 3 }
+        touch(MotionEvent.ACTION_POINTER_UP, two, MotionEvent.TOOL_TYPE_FINGER, 1); touch(MotionEvent.ACTION_UP, two.take(1), MotionEvent.TOOL_TYPE_FINGER)
+        val left = items.size; pause(900); assertEquals("отпустили — остановилось", left, items.size)
+    }
+
+    /** Палитра у пера: выбрали — ушла, коснулись листа — ушла, а линия пишется. */
+    @Test fun paletteOpensAtThePen() = open(emptyList()) {
+        hover(width * .5f, height * .6f); shot("t22-pero-visit"); on { it.view.perform(Deed.Near) }
+        until("палитра у пера") { count("Лассо") > 1 }; shot("t22-palitra")
+        press("Маркер", top = true); assertEquals(PenKind.Highlighter, settings.pen); until("выбрали — ушла") { count("Лассо") == 1 }
+        hover(width * .5f, height * .6f); on { it.view.perform(Deed.Near) }; until("снова здесь") { count("Лассо") > 1 }
+        pen(line(width * .3f, height * .7f, width * .6f, height * .7f)); assertEquals("линия не потеряна", 1, items.size); until("коснулись листа — ушла") { count("Лассо") == 1 }
     }
 
     // ------------------------------------------------------------ инструменты листа

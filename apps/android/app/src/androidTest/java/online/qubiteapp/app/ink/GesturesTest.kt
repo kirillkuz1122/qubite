@@ -21,7 +21,7 @@ class GesturesTest : TabletTest() {
             val w = width.toFloat(); val y = height * .6f
             assertNull("панели нет", node("Закрыть панель"))
             // Влево по листу — справа выезжает панель с листами; на полпути она держится за пальцем.
-            finger(w * .7f, y, w * .7f - w * .3f, y) { shoot("g1-pravaya-na-polputi") }
+            finger(w * .7f, y, w * .7f - w * .3f, y) { shoot("g1-pravaya-na-polputi", wait = 0) }
             assertNotNull("правая панель открылась", see("Закрыть панель")); assertNotNull(node("Слои"))
             shot("g2-pravaya")
             // Потянули обратно чуть-чуть и отпустили — осталась; смахнули — ушла.
@@ -30,7 +30,7 @@ class GesturesTest : TabletTest() {
             finger(w * .4f, y, w * .4f + w * .3f, y)
             assertTrue("смахнули — закрылась", gone("Закрыть панель"))
             // Вправо — слева список рисунков.
-            finger(w * .3f, y, w * .3f + w * .3f, y) { shoot("g3-levaya-na-polputi") }
+            finger(w * .3f, y, w * .3f + w * .3f, y) { shoot("g3-levaya-na-polputi", wait = 0) }
             assertNotNull("левая панель", see("Соседняя тетрадь")); shot("g4-levaya")
             finger(w * .25f, y, w * .02f, y, ms = 200)
             assertTrue("левая закрылась", gone("Соседняя тетрадь"))
@@ -45,7 +45,7 @@ class GesturesTest : TabletTest() {
         val at = checkNotNull(node("Рисунок")).let { android.graphics.Rect().also(it::getBoundsInScreen) }
         finger(at.exactCenterX(), at.exactCenterY(), at.exactCenterX(), at.exactCenterY() + 30, ms = 500)
         assertNotNull("чуть потянули — вернулось", node("Бумага"))
-        finger(at.exactCenterX(), at.exactCenterY(), at.exactCenterX(), at.exactCenterY() + height * .5f) { shoot("g6-okno-tyanetsya") }
+        finger(at.exactCenterX(), at.exactCenterY(), at.exactCenterX(), at.exactCenterY() + height * .5f) { shoot("g6-okno-tyanetsya", wait = 0) }
         assertTrue("смахнули — закрылось", gone("Бумага"))
         // Нажали мимо.
         press("Ещё"); assertNotNull(see("Бумага")); finger(40f, height * .5f, 41f, height * .5f, ms = 64); assertTrue("нажали мимо — закрылось", gone("Бумага"))
