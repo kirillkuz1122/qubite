@@ -39,8 +39,13 @@ import online.qubiteapp.app.ink.sync.Think
  * и перезапуск, и перенос примера на другое место.
  */
 class Counting(private val context: Context, private val view: InkView, private val settings: InkSettings, private val scope: CoroutineScope) {
-    /** Что посчитано: на каком листе, когда написан знак «=», из каких штрихов состоял пример и что вышло. */
-    private class Done(val page: String, val mark: List<Long>, val body: Set<Long>, val text: String)
+    /**
+     * Что посчитано: на каком листе, когда написан знак «=», каким был пример ([look]) и что вышло. [uses] — чему были равны буквы,
+     * если ответ от них зависит; null — неизвестно: ответ стоял на листе ещё до перезапуска.
+     */
+    private class Done(val page: String, val mark: List<Long>, val body: Set<Long>, val text: String, val uses: Map<String, Double>?)
+    /** По чему видно, что штрихи те же. Время переживает перенос примера, а число точек меняется, когда от штриха отрезали ластиком. */
+    private fun look(ink: List<InkStroke>): Set<Long> = ink.mapTo(HashSet()) { it.place.born * 4_096 + it.count % 4_096 }
     private val done = HashMap<UUID, Done>()
     /** Что вышло у примера из таких штрихов: отменили правку — ответ снова этот, считать заново незачем. */
     private val answers = HashMap<Pair<UUID, Set<Long>>, String>()
@@ -89,8 +94,8 @@ class Counting(private val context: Context, private val view: InkView, private 
         for (n in 1 until ink.size) {
             val mark = listOf(ink[n - 1], ink[n]); val key = key(mark)
             if (key !in shown) continue
-            val body = Sums.before(mark, ink).mapTo(HashSet<Long>()) { it.place.born }; val text = answers[key to body]
-            refused -= key; done[key] = Done(page.info.id, mark.map { it.place.born }, if (text == null && near != null && beside(mark, near)) emptySet() else body, text.orEmpty())
+            val body = look(Sums.before(mark, ink)); val text = answers[key to body]
+            refused -= key; done[key] = Done(page.info.id, mark.map { it.place.born }, if (text == null && near != null && beside(mark, near)) emptySet() else body, text.orEmpty(), null)
         }
     }
 
@@ -107,8 +112,11 @@ class Counting(private val context: Context, private val view: InkView, private 
     private fun again(page: DocPage, areas: List<Box>?) {
         val ink = ink(page)
         for (one in done.values.toList()) {
-            val mark = pick(ink, one.mark)
-            if (mark.size == 2 && (areas == null || areas.any { beside(mark, it) }) && Sums.before(mark, ink).mapTo(HashSet()) { it.place.born } != one.body) count(page, mark, EDIT_MS)
+            val mark = pick(ink, one.mark); val sign = mark.takeIf { it.size == 2 }?.box() ?: continue
+            val own = (areas == null || areas.any { beside(mark, it) }) && look(Sums.before(mark, ink)) != one.body
+            // Выше поправили то, откуда пример берёт значения букв: «x = 5» стало «x = 6».
+            val given = one.uses?.isNotEmpty() != false && (areas == null || areas.any { it.top < sign.top })
+            if (own || given) count(page, mark, EDIT_MS)
         }
     }
 
@@ -120,15 +128,20 @@ class Counting(private val context: Context, private val view: InkView, private 
             delay(wait)
             val ink = ink(page); val now = pick(ink, times)
             if (now.size != 2) return@launch
-            val body = Sums.before(now, ink); val own = body.mapTo(HashSet()) { it.place.born }; val area = body.box() ?: return@launch
-            val known = givens(page, area)
+            val body = Sums.before(now, ink); val own = look(body); val area = body.box() ?: return@launch
+            var known = givens(page, area); val was = done[key]
+            // Пример тот же, и буквы равны тому же — ответ верен.
+            if (was != null && was.body == own && was.uses == known) return@launch
             val text = try { read(body + now, known) } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.w("QubiteSums", "пример не прочитан", error); null }
+            var answer = text?.let { Count.answer(it, known) }; var waits = 0
+            // Буква пока ничему не равна — может быть, строку с её значением ещё читают.
+            while (answer == null && text?.any(Char::isLetter) == true && waits++ < WAITS) { delay(WAIT_MS); known = givens(page, area); answer = Count.answer(text, known) }
             // Пока читали, «=» могли стереть, а пример поправить: прежний ответ уже не про него.
             val fresh = ink(page); val still = pick(fresh, times)
             if (still.size != 2) return@launch
-            if (Sums.before(still, fresh).mapTo(HashSet()) { it.place.born } != own) { count(page, still, EDIT_MS); return@launch }
-            val answer = text?.let { Count.answer(it, known) }
-            if (answer == null) { if (done.remove(key) != null) drop(page, key) } else put(page, now, body, answer, key)
+            if (look(Sums.before(still, fresh)) != own) { count(page, still, EDIT_MS); return@launch }
+            val uses = if (answer != null && Count.answer(text.orEmpty()) == answer) emptyMap() else known
+            if (answer == null) { if (done.remove(key) != null) drop(page, key) } else put(page, now, body, answer, key, uses)
         }
     }
 
@@ -142,7 +155,7 @@ class Counting(private val context: Context, private val view: InkView, private 
         val exact = withTimeoutOrNull(MODEL_MS) {
             try { MyHand.picture(line)?.let { Think.ask(context, "read", listOf(it), told).text.trim() } } catch (error: IOException) { null }
         }
-        return exact?.takeIf { Count.answer(it, known) != null } ?: mine?.text
+        return exact?.takeIf { Count.answer(it, known) != null || it.any(Char::isLetter) && it.any(Char::isDigit) } ?: mine?.text
     }
 
     /** Чему равны буквы: «x = 5» выше на этом листе. Берём из уже прочитанного и напечатанного. */
@@ -152,8 +165,8 @@ class Counting(private val context: Context, private val view: InkView, private 
         (read + typed).filter { (box, _) -> box.cy < area.cy }.sortedBy { (box, _) -> box.cy }.mapNotNull { (_, text) -> Count.given(text) }.toMap()
     }
 
-    private suspend fun put(page: DocPage, mark: List<InkStroke>, body: List<InkStroke>, answer: String, key: UUID) {
-        val was = done[key]; val now = Done(page.info.id, mark.map { it.place.born }, body.mapTo(HashSet()) { it.place.born }, answer)
+    private suspend fun put(page: DocPage, mark: List<InkStroke>, body: List<InkStroke>, answer: String, key: UUID, uses: Map<String, Double>) {
+        val was = done[key]; val now = Done(page.info.id, mark.map { it.place.born }, look(body), answer, uses)
         if (was?.text == answer) { done[key] = now; return }
         val sign = mark.box() ?: return; val line = body.map { it.tight }; val tallest = line.maxOf { it.height }
         val tall = line.filter { it.height > tallest * .4f }.sortedBy { it.left }; val high = tall.map { it.height }.sorted()[tall.size / 2]
@@ -165,7 +178,7 @@ class Counting(private val context: Context, private val view: InkView, private 
             val look = Scribe.Look(high / RISE, settings.scribeManner, COLOR, pen.pen, pen.size, settings.scribePress, settings.scribeSmooth)
             Scribe(hand, look, key.hashCode()).write(answer).strokes.map { it.turned(Turn.move(x, low)).at(place) }
         }
-        val room = items.map { it.bounds }.reduce(Box::union); val own = now.body + now.mark
+        val room = items.map { it.bounds }.reduce(Box::union); val own = (body + mark).mapTo(HashSet()) { it.place.born }
         // За край листа не пишем и на написанное не ложимся: там уже ответил сам человек.
         if (!view.fits(page, room) || ink(page).any { it.place.born !in own && it.tight.touches(room) }) { done -= key; drop(page, key); return }
         done[key] = now; answers[key to now.body] = answer
@@ -189,6 +202,9 @@ class Counting(private val context: Context, private val view: InkView, private 
         const val SETTLE_MS = 420L
         const val EDIT_MS = 700L
         const val MODEL_MS = 6_000L
+        /** Сколько раз и как часто проверять, не прочиталось ли значение буквы. */
+        const val WAITS = 6
+        const val WAIT_MS = 2_500L
         const val SURE = .22f
     }
 }

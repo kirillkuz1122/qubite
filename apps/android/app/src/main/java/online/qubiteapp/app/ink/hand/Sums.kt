@@ -36,9 +36,11 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
 
     /** [meaning] — что значит запись, null — бессмыслица. [names] — буквы, которые уже что-то значат: `x`. [whole] — запись целиком: после «=» есть ответ. */
     fun read(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Read? {
-        val line = order(strokes); val m = line.size
+        val line = order(strokes); val m = line.size; guesses = emptyList()
         if (m == 0 || m > MOST) return null
         val boxes = line.map { it.tight }; val tallest = boxes.maxOf { it.height }
+        // Одно тире или подчёркивание: ни у одного штриха нет высоты, мерить строку нечем.
+        if (tallest <= 0f) return null
         val tall = boxes.filter { it.height > tallest * .35f }; val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
         // Строка бывает наклонной: верх и низ у каждого места свои — по ближним высоким знакам.
         fun level(at: Float, of: (Box) -> Float): Float { var sum = 0f; var weight = 0f; for (b in tall) { val d = (at - b.cx) / (high * 2); val w = exp(-d * d) + 1e-6f; sum += w * of(b); weight += w }; return sum / weight }
