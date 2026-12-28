@@ -183,7 +183,9 @@ fun relined(items: List<InkItem>, thick: Float, smooth: Float, press: Float): Li
 }
 val InkView.lined get() = selection?.items?.any { it is InkStroke } == true
 
-fun InkView.paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); is Scheme -> it.painted(color); else -> it } }
+fun InkView.paintSelection(color: Int) = replace { it.dyed(color) }
+/** Тот же предмет другого цвета; у картинок и ссылок своего цвета нет. */
+internal fun InkItem.dyed(color: Int): InkItem = when (val it = this) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); is Scheme -> it.painted(color); else -> it }
 
 fun InkView.deleteSelection() {
     val s = selection ?: return

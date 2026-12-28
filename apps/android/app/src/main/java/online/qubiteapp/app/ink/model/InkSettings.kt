@@ -163,6 +163,13 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
     var penClick by choice("pen-click", Deed.Last)
     var twoFingers by choice("two-fingers", Deed.Undo)
     var threeFingers by choice("three-fingers", Deed.Redo)
+    var fourFingers by choice("four-fingers", Deed.Bare)
+    /** Перо поставили и держат, не ведя: кнопка на стилусе есть не у всех, а у кого-то её забирает система. */
+    var penHold by choice("pen-hold", Deed.Near)
+    /** Все инструменты отдельными кнопками; иначе — главные, остальное за ними. */
+    var fullBar by flag("full-bar", false)
+    /** Планшет отдаёт касание пальца, пока перо на экране: не все это умеют. */
+    var bothHands by flag("both-hands", false)
     /** Палец задержали на месте. */
     var longPress by choice("long-press", Deed.Pick)
 

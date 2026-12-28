@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.engine.Brushes.point
 import online.qubiteapp.app.ink.engine.FloodFill
+import online.qubiteapp.app.ink.engine.LeanLog
 import online.qubiteapp.app.ink.engine.LowLatencyInk
 import online.qubiteapp.app.ink.engine.PenProximity
 import online.qubiteapp.app.ink.engine.PenStabilizer
@@ -193,6 +194,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Чем пишут эту линию: кнопка пера может на время дать маркер. */
     private var kind = PenKind.Pen
     private val pen = PenStabilizer()
+    /** Как наклоняли карандаш, пока вели эту линию. */
+    private val leans = LeanLog()
+    private var leaning = false
     /** Сколько точек линии уже отдано быстрому слою насовсем. */
     private var sent = 0
     private var startTime = 0L
@@ -1156,7 +1160,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 twins = if (settings.symmetry == Symmetry.None) emptyList() else middle(at).let { (cx, cy) -> settings.symmetry.twins(cx, cy) }
                 pen.reset(if (rail != null) settings.steady.copy(rope = false, strength = 0f) else settings.steady)
                 holdX = x; holdY = y
-                write(x, y, if (finger) .5f else e.getPressure(i), e.eventTime)
+                leans.clear(); leaning = kind == PenKind.Pencil && !finger
+                write(x, y, if (finger) .5f else e.getPressure(i), e.getAxisValue(MotionEvent.AXIS_TILT, i), e.eventTime)
                 if (rail == null && (settings.holdShapes || settings.loopSelects)) waitHold()
             }
         }
@@ -1187,8 +1192,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (!byFinger) proximity.touched(e.eventTime)
         when (act) {
             Act.Write -> {
-                for (h in 0 until e.historySize) if (act == Act.Write) write(e.getHistoricalX(i, h), e.getHistoricalY(i, h), if (byFinger) .5f else e.getHistoricalPressure(i, h), e.getHistoricalEventTime(h))
-                if (act == Act.Write) write(e.getX(i), e.getY(i), if (byFinger) .5f else e.getPressure(i), e.eventTime)
+                for (h in 0 until e.historySize) if (act == Act.Write) write(e.getHistoricalX(i, h), e.getHistoricalY(i, h), if (byFinger) .5f else e.getHistoricalPressure(i, h), e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, h), e.getHistoricalEventTime(h))
+                if (act == Act.Write) write(e.getX(i), e.getY(i), if (byFinger) .5f else e.getPressure(i), e.getAxisValue(MotionEvent.AXIS_TILT, i), e.eventTime)
             }
             Act.Erase -> { for (h in 0 until e.historySize) erase(e.getHistoricalX(i, h), e.getHistoricalY(i, h)); erase(e.getX(i), e.getY(i)) }
             Act.Lasso -> {
@@ -1208,13 +1213,15 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (act != Act.Write || wet == null || settings.steady.rope || rail != null) postInvalidateOnAnimation()
     }
 
-    private fun write(x: Float, y: Float, rawPressure: Float, time: Long) {
+    private fun write(x: Float, y: Float, rawPressure: Float, tilt: Float, time: Long) {
         val page = page ?: return
         val on = rail?.put(x, y)
         lastX = on?.first ?: x; lastY = on?.second ?: y
         // Отклик на нажим из Folio: чувствительность 0,5 — линейно, больше — полная толщина легче.
         val pressure = rawPressure.coerceIn(.02f, 1f).pow(1.8f - settings.sensitivity * 1.6f)
-        pen.add(lastX / density, lastY / density, pressure, (time - startTime).coerceAtLeast(0).toFloat())
+        val at = (time - startTime).coerceAtLeast(0).toFloat()
+        if (leaning) leans.add(at, (tilt / (PI.toFloat() / 2)).coerceIn(0f, 1f))
+        pen.add(lastX / density, lastY / density, pressure, at)
         show(page)
         if (on == null && (settings.holdShapes || settings.loopSelects) && hypot(x - holdX, y - holdY) > slop) {
             holdX = x; holdY = y; waitHold()
@@ -1253,9 +1260,10 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Точка отражения [twin]; null — сама линия. */
     private fun x(page: DocPage, i: Int, twin: Twin?) = lineX(page, i).let { x -> twin?.x(x, lineY(page, i)) ?: x }
     private fun y(page: DocPage, i: Int, twin: Twin?) = lineY(page, i).let { y -> twin?.y(lineX(page, i), y) ?: y }
-    private fun MutableStrokeInputBatch.put(page: DocPage, i: Int, twin: Twin?) = point(x(page, i, twin), y(page, i, twin), pen.line[i * 4 + 2].coerceIn(0f, 1f), pen.line[i * 4 + 3].toLong())
+    private fun MutableStrokeInputBatch.put(page: DocPage, i: Int, twin: Twin?) = point(x(page, i, twin), y(page, i, twin), pen.line[i * 4 + 2].coerceIn(0f, 1f), pen.line[i * 4 + 3].toLong(), lean(i))
+    private fun lean(i: Int) = if (leaning) leans.at(pen.line[i * 4 + 3]) else -1f
     private fun input(page: DocPage, i: Int, twin: Twin? = null) = StrokeInput.create(x = x(page, i, twin), y = y(page, i, twin), elapsedTimeMillis = pen.line[i * 4 + 3].toLong(),
-        toolType = InputToolType.STYLUS, pressure = pen.line[i * 4 + 2].coerceIn(0f, 1f))
+        toolType = InputToolType.STYLUS, pressure = pen.line[i * 4 + 2].coerceIn(0f, 1f), tiltRadians = Brushes.tilt(lean(i)))
 
     private fun brush(page: DocPage) = Brushes.of(kind, settings.color(kind), settings.size(kind), paperDark(page), settings.opacity(kind))
     internal fun place(page: DocPage) = Place(page.layer, born = System.currentTimeMillis(), by = if (doc.guest) By.Guest else By.Hand)
@@ -1278,7 +1286,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val n = pen.count
         val points = FloatArray(n * InkStroke.STRIDE) { val i = it / 4; when (it % 4) { 0 -> lineX(page, i); 1 -> lineY(page, i); 2 -> pen.line[it].coerceIn(0f, 1f); else -> pen.line[it] } }
         val hand = FloatArray(n * 2) { val i = it / 2; if (it % 2 == 0) ux(page, pen.handX(i) * density) else uy(page, pen.handY(i) * density) }
-        val stroke = InkStroke(kind, settings.color(kind), settings.size(kind), points, place = place(page), opacity = settings.opacity(kind), raw = hand, zoom = scale / density)
+        val stroke = InkStroke(kind, settings.color(kind), settings.size(kind), points, place = place(page), opacity = settings.opacity(kind), raw = hand, zoom = scale / density, lean = if (leaning) leans.samples() else null)
         val strokes = listOf(stroke) + twins.map { stroke.mapped(it::x, it::y) }
         val view = wet; val live = active
         if (view != null && live != null) (listOf(live) + wetTwins).forEachIndexed { k, id ->

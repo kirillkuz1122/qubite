@@ -37,7 +37,7 @@ object InkShapes {
     }
 
     private fun stroke(s: InkStroke): InkShape {
-        val shape = Brushes.mesh(s).shape
+        val shape = Brushes.mesh(s).shape; val shade = if (s.pen == PenKind.Pencil) Brushes.shade(s) else 1f
         var total = 0
         val vec = MutableVec()
         val coats = List(shape.getRenderGroupCount()) { group ->
@@ -49,7 +49,7 @@ object InkShapes {
                 for (i in 0 until n) { shape.populateOutlinePosition(group, outline, i, vec); xy[i * 2] = vec.x; xy[i * 2 + 1] = vec.y }
                 total += path.polygon(xy, thin(xy))
             }
-            InkShape.Coat(path, if (s.pen == PenKind.Pencil) Brushes.PENCIL_COATS.getOrElse(group) { 1f } else 1f)
+            InkShape.Coat(path, if (s.pen == PenKind.Pencil) (Brushes.PENCIL_COATS.getOrElse(group) { 1f } * shade).coerceAtMost(1f) else 1f)
         }
         return InkShape(coats, total)
     }

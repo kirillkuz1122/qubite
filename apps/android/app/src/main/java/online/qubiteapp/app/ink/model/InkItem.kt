@@ -97,6 +97,8 @@ class InkStroke(
     val raw: FloatArray? = null,
     /** Сколько dp экрана было в единице листа, когда писали: сглаживание считается в dp. */
     val zoom: Float = 1f,
+    /** Наклон пера по времени ([online.qubiteapp.app.ink.engine.LeanLog]); есть только у карандаша. */
+    val lean: FloatArray? = null,
 ) : InkItem() {
     val count get() = points.size / STRIDE
     fun x(i: Int) = points[i * STRIDE]
@@ -110,7 +112,7 @@ class InkStroke(
     fun outline() = FloatArray(count * 2) { points[it / 2 * STRIDE + it % 2] }
 
     private fun with(color: Int = this.color, size: Float = this.size, points: FloatArray = this.points, place: Place = this.place, opacity: Float = this.opacity,
-        raw: FloatArray? = this.raw, zoom: Float = this.zoom) = InkStroke(pen, color, size, points, shape, UUID.randomUUID(), place, opacity, raw, zoom)
+        raw: FloatArray? = this.raw, zoom: Float = this.zoom) = InkStroke(pen, color, size, points, shape, UUID.randomUUID(), place, opacity, raw, zoom, lean)
 
     override fun at(place: Place) = with(place = place)
     fun painted(color: Int) = with(color = color)

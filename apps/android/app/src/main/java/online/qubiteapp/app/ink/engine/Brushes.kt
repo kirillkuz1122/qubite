@@ -19,6 +19,8 @@ import androidx.ink.brush.behavior.TargetNode
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
+import androidx.ink.strokes.StrokeInput
+import kotlin.math.PI
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 
@@ -50,6 +52,27 @@ object Brushes {
         ).also { brushes.put(key, it) }
     }
 
+    /** Карандаш наклонили — он штрихует боком грифеля: шире и светлее. До [UPRIGHT] пишут как обычно, с [FLAT] он лежит. */
+    private fun lean(target: TargetNode.Target, flat: Float) = BrushBehavior(listOf(TargetNode(
+        target = target, targetModifierRangeStart = 1f, targetModifierRangeEnd = flat,
+        input = SourceNode(SourceNode.Source.TILT_IN_RADIANS, UPRIGHT, FLAT),
+    )))
+    private const val UPRIGHT = .82f
+    private const val FLAT = 1.2f
+    /** Наклонённый шире во столько раз. Движок не даёт кончику вырасти больше чем вдвое, поэтому сам кончик крупнее в [GROWN], а отклик на нажим мельче. */
+    private const val WIDER = 4.5f
+    private const val GROWN = 2.5f
+    private const val LIGHTER = .5f
+
+    /** Насколько карандаш светлее обычного: сильнее нажали — темнее, наклонили — светлее. У штрихов без записи наклона — как был. */
+    fun shade(s: InkStroke): Float {
+        val lean = s.lean ?: return 1f
+        if (s.count == 0) return 1f
+        var sum = 0f
+        for (i in 0 until s.count) { val flat = ((leanAt(lean, s.time(i)) * (PI.toFloat() / 2) - UPRIGHT) / (FLAT - UPRIGHT)).coerceIn(0f, 1f); sum += (.72f + .56f * s.pressure(i)) * (1 - (1 - LIGHTER) * flat) }
+        return (sum / s.count).coerceIn(.2f, 1.25f)
+    }
+
     private fun pressure(target: TargetNode.Target, low: Float, high: Float) = BrushBehavior(listOf(TargetNode(
         target = target, targetModifierRangeStart = low, targetModifierRangeEnd = high,
         input = SourceNode(SourceNode.Source.NORMALIZED_PRESSURE, 0f, 1f),
@@ -68,12 +91,14 @@ object Brushes {
             PenKind.Pencil to BrushFamily(
                 coats = listOf(
                     BrushCoat(
-                        tip = BrushTip(scaleX = 1.1f, scaleY = .72f, rotationDegrees = -22f, behaviors = listOf(
-                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f, 1.25f), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .35f, .9f))),
+                        tip = BrushTip(scaleX = 1.1f * GROWN, scaleY = .72f * GROWN, rotationDegrees = -22f, behaviors = listOf(
+                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f / GROWN, 1.25f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .35f, .9f),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, WIDER), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
                         paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[0])))),
                     BrushCoat(
-                        tip = BrushTip(scaleX = .53f, scaleY = .42f, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
-                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f, 1.45f), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .3f, 1f))),
+                        tip = BrushTip(scaleX = .53f * GROWN, scaleY = .42f * GROWN, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
+                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f / GROWN, 1.45f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .3f, 1f),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, WIDER * 1.2f), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
                         paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[1])))),
                 ), inputModel = model, developerComment = "Qubite: карандаш"),
         )
@@ -86,8 +111,10 @@ object Brushes {
     @SuppressLint("RestrictedApi")
     fun renderer(): CanvasStrokeRenderer = CanvasStrokeRenderer.create(forcePathRendering = true)
 
-    fun MutableStrokeInputBatch.point(x: Float, y: Float, pressure: Float, millis: Long) =
-        add(InputToolType.STYLUS, x, y, millis, pressure = pressure)
+    /** [lean] — наклон 0…1; меньше нуля — его не записывали. В одной линии он есть либо у всех точек, либо ни у одной. */
+    fun MutableStrokeInputBatch.point(x: Float, y: Float, pressure: Float, millis: Long, lean: Float = -1f) =
+        add(InputToolType.STYLUS, x, y, millis, pressure = pressure, tiltRadians = tilt(lean))
+    fun tilt(lean: Float) = if (lean < 0) StrokeInput.NO_TILT else lean * (PI.toFloat() / 2)
 
     /** Геометрия штриха: ~0,4 мс. Цвет здесь не важен: из неё берут только контур ([InkShapes]). */
     fun mesh(stroke: InkStroke): Stroke {
@@ -96,7 +123,7 @@ object Brushes {
         for (i in 0 until stroke.count) {
             // Два одинаковых подряд замера движок не принимает.
             time = maxOf(time + 1, stroke.time(i).toLong())
-            inputs.point(stroke.x(i), stroke.y(i), stroke.pressure(i), time)
+            inputs.point(stroke.x(i), stroke.y(i), stroke.pressure(i), time, stroke.lean?.let { leanAt(it, stroke.time(i)) } ?: -1f)
         }
         return Stroke(of(stroke.pen, stroke.color, stroke.size, darkPaper = false), inputs)
     }
