@@ -89,6 +89,11 @@ object Copier {
     /** Папка этого телефона на Диске, если копия уже начиналась. */
     fun folder(context: Context): String? = ledger(context)?.get(Ledger.ROOT)
 
+    /** Коротко для страницы «Диск»: `DeviceState['copy']` из apps/web/src/app/android.ts. */
+    fun brief(context: Context): JSONObject = current.value.let { now ->
+        JSONObject().put("going", now.step == Step.Copying || now.step == Step.Returning).put("part", now.part.toDouble()).put("stop", now.stop?.say ?: JSONObject.NULL).put("last", CopySettings(context).last)
+    }
+
     /** Посмотреть, что есть в телефоне, ничего не отправляя. */
     suspend fun look(context: Context) { if (lock.tryLock()) try { withContext(Dispatchers.IO) { ledger(context)?.let { look(context, it) } } } finally { settle(); lock.unlock() } }
 

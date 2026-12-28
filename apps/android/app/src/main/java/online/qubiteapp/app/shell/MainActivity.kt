@@ -73,9 +73,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.SITE
+import online.qubiteapp.app.copy.Copier
+import online.qubiteapp.app.copy.CopyActivity
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
 import online.qubiteapp.app.ink.hand.MyHand
@@ -165,6 +169,7 @@ class MainActivity : ComponentActivity() {
         if (path != null && savedInstanceState == null) web.loadUrl(SITE + path) else if (web.url == null) web.loadUrl(SITE + "/home")
         // Настройки показывают ход обновления.
         lifecycleScope.launch { Updates.state.collect { tellDevice() } }
+        lifecycleScope.launch { Copier.state.map { Triple(it.step, it.stop, (it.part * 100).toInt()) }.distinctUntilChanged().collect { tellDevice() } }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
     }
@@ -389,6 +394,8 @@ class MainActivity : ComponentActivity() {
         /** Настройки → Планшет: что включено здесь. Зовут не с главного потока. */
         @JavascriptInterface fun device(): String = if (!home) "" else deviceState(this@MainActivity)
         @JavascriptInterface fun setNotices(on: Boolean) = ui { turnNotices(on) }
+        /** Копия телефона на Диске: сколько скопировано, что и когда копировать. */
+        @JavascriptInterface fun openCopy() = ui { startActivity(Intent(this@MainActivity, CopyActivity::class.java)) }
         @JavascriptInterface fun openPhoneInbox() = ui { startActivity(Intent(this@MainActivity, PhoneInboxActivity::class.java)) }
         @JavascriptInterface fun pinSection(path: String) = ui { Section.of(path)?.pin(this@MainActivity) }
         @JavascriptInterface fun pinWidget() = ui { NoteWidget.pin(this@MainActivity) }
