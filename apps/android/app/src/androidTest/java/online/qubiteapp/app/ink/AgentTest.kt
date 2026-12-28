@@ -1,8 +1,5 @@
 package online.qubiteapp.app.ink
 
-import android.os.Bundle
-import android.os.SystemClock
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
@@ -28,11 +25,6 @@ import org.junit.runner.RunWith
 /** Нейт в тетради: панель справа, просьбы в одно касание, вся тетрадь словами; и наклейки. Модель поддельная, сервер настоящий. */
 @RunWith(AndroidJUnit4::class)
 class AgentTest : ServerTest() {
-    private fun type(field: String, text: String) {
-        val node = checkNotNull(see(field)) { "нет поля «$field»" }
-        node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
-        tools.waitForIdleSync(); SystemClock.sleep(300)
-    }
     private fun ask(text: String) { type("Спроси Нейта", text); press("Спросить") }
     private fun printed(text: String, y: Float) = TextBox(text, 24f, InkStroke.INK_COLOR, Frame.of(Box(60f, y, 700f, y + 60f)))
     /** Задача на двух листах: напечатанное агент узнаёт словами, написанное — картинкой. */

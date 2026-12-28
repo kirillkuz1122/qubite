@@ -1,9 +1,12 @@
 package online.qubiteapp.app.ink
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.random.Random
+import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Manner
+import online.qubiteapp.app.ink.hand.Morph
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Pages
 import online.qubiteapp.app.ink.hand.Reader
@@ -142,6 +145,31 @@ class ScribeTest {
         val boxes = "ноша".map { c -> val n = letter(c, 1f, Random(0)).size; row.strokes.subList(at, at + n).also { at += n }.map { it.tight }.reduce(Box::union) }
         assertTrue("высоты: ${boxes.map { it.height }}", boxes.maxOf { it.height } - boxes.minOf { it.height } < 1.4f)
         assertTrue("низ: ${boxes.map { it.bottom }}", boxes.maxOf { it.bottom } - boxes.minOf { it.bottom } < 1.2f)
+    }
+
+    /** Буквы — это движение руки, поэтому перо, нажим и плавность выбирают заново. */
+    @Test fun anyPenWritesTheSameHand() {
+        fun write(look: Scribe.Look) = Scribe(hand, look, 5).write("мама = 5").strokes
+        val plain = Scribe.Look(15f); val as0 = write(plain)
+        val own = write(plain.copy(pen = PenKind.Fountain, color = 0xFF2E93D1.toInt(), size = 5f))
+        assertTrue("и буквы, и дорисованные знаки", own.all { it.pen == PenKind.Fountain && it.color == 0xFF2E93D1.toInt() && it.size == 5f })
+        assertEquals("движение то же", as0.map { it.x(it.count / 2) }, own.map { it.x(it.count / 2) })
+
+        // Рука давит по-разному: ноль — линия одной толщины, два — разница вдвое больше.
+        val heavy = Hand(cells.map { (c, s) -> c to s.map { one -> InkStroke(one.pen, one.color, one.size, FloatArray(one.points.size) { if (it % 4 == 2) .3f + .4f * (it / 4) / one.count else one.points[it] }) } }, emptyList())
+        fun spread(press: Float) = Scribe(heavy, plain.copy(press = press), 5).write("мама").strokes.flatMap { s -> (0 until s.count).map(s::pressure) }.let { it.max() - it.min() }
+        assertEquals(0f, spread(0f), 1e-4f); assertEquals(spread(1f) * 2, spread(2f), .05f)
+
+        // Рука дрожит: много мелких точек, каждая чуть в стороне.
+        val shaky = Hand(cells.map { (c, s) -> c to s.map { one -> val even = Morph.even(one); InkStroke(one.pen, one.color, one.size, FloatArray(even.size) { if (it % 4 < 2) even[it] + (if (it / 4 % 2 == 0) .35f else -.35f) else even[it] }) } }, emptyList())
+        fun turns(strokes: List<InkStroke>) = strokes.sumOf { s -> (2 until s.count).sumOf { i ->
+            val ax = s.x(i - 1) - s.x(i - 2); val ay = s.y(i - 1) - s.y(i - 2); val bx = s.x(i) - s.x(i - 1); val by = s.y(i) - s.y(i - 1)
+            (1 - (ax * bx + ay * by) / (hypot(ax, ay) * hypot(bx, by) + 1e-6f)).toDouble()
+        } }
+        val (rough, smooth) = listOf(null, Steady.PRESETS.last().second).map { Scribe(shaky, plain.copy(steady = it), 5).write("мама").strokes }
+        assertTrue("плавнее: ${turns(smooth)} против ${turns(rough)}", turns(smooth) < turns(rough) * .4)
+        assertTrue("буквы на месте", rough.zip(smooth).all { (a, b) -> abs(a.tight.cx - b.tight.cx) < 2f && abs(a.tight.cy - b.tight.cy) < 2f })
+        assertTrue("движение руки осталось при штрихе", smooth.filter { it.count > 4 }.all { it.raw != null })
     }
 
     @Test fun textFlowsOverLinesAndSheets() {

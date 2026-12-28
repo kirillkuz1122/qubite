@@ -1,7 +1,14 @@
 package online.qubiteapp.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
@@ -21,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -68,6 +77,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -266,9 +276,25 @@ fun Chip(text: String, on: Boolean, role: Role = Role.Tab, pick: () -> Unit) {
     val c = LocalColors.current; val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier.heightIn(min = 44.dp).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
-            .clickable(role = role, onClick = pick).then(if (role == Role.Tab) Modifier.semantics { selected = on } else Modifier).padding(horizontal = 12.dp),
+            .clickable(role = role, onClick = pick).then(if (role != Role.Button) Modifier.semantics { selected = on } else Modifier).padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
+}
+
+/** Строка настройки: [now] — что выбрано. Нажали — подробное раскрывается под ней. */
+@Composable
+fun Unfold(label: String, now: String, open: Boolean, onOpen: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalColors.current
+    val turn by animateFloatAsState(if (open) 180f else 0f, Motion.sheet, label = "unfold")
+    val size = spring(Motion.sheet.dampingRatio, Motion.sheet.stiffness, IntSize.VisibilityThreshold)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onOpen(!open) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        QText(label, QText.ui, c.ink, Modifier.weight(1f)); QText(now, QText.small, c.orangeInk, maxLines = 1)
+        DotIcon(DotIcons.Down, c.dim, modifier = Modifier.rotate(turn))
+    }
+    AnimatedVisibility(open, enter = expandVertically(size) + fadeIn(Motion.sheet), exit = shrinkVertically(size) + fadeOut(Motion.sheet)) { Column(Modifier.padding(bottom = 8.dp), content = content) }
 }
 
 /** Ползунок с подписью и значением. */

@@ -10,6 +10,7 @@ import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.engine.Symmetry
 import online.qubiteapp.app.ink.hand.Manner
+import online.qubiteapp.app.ink.hand.Scribe
 
 enum class Tool { Write, Erase, Lasso, Fill, Text, Shape, Tape, Laser, Pick;
     /** Рисует выбранным цветом. */
@@ -21,6 +22,9 @@ enum class Deed(val title: String, val tool: Tool? = null) {
     Nothing("Ничего"), Eraser("Ластик", Tool.Erase), Lasso("Лассо", Tool.Lasso), Marker("Маркер", Tool.Write), Laser("Лазерная указка", Tool.Laser),
     Pick("Пипетка", Tool.Pick), Last("Прошлый инструмент"), Undo("Отменить"), Redo("Вернуть"), Whole("Весь лист"), Bare("Спрятать панели"), Rule("Линейка"),
 }
+
+/** Чем писать: перо, цвет и толщина. */
+data class Nib(val pen: PenKind, val color: Int, val size: Float)
 
 /** Набор цветов. */
 class Palette(val name: String, val colors: List<Int>)
@@ -40,6 +44,8 @@ class InkSettings private constructor(context: Context) {
         }
     }
     private fun number(key: String, start: Float) = Saved(key, prefs.getFloat(key, start)) { k, v -> putFloat(k, v) }
+    private fun whole(key: String, start: Int) = Saved(key, prefs.getInt(key, start)) { k, v -> putInt(k, v) }
+    private fun word(key: String, start: String = "") = Saved(key, prefs.getString(key, null) ?: start) { k, v -> putString(k, v) }
     private fun flag(key: String, start: Boolean) = Saved(key, prefs.getBoolean(key, start)) { k, v -> putBoolean(k, v) }
     private inline fun <reified T : Enum<T>> choice(key: String, start: T) =
         Saved(key, enumValues<T>().firstOrNull { it.name == prefs.getString(key, null) } ?: start) { k, v -> putString(k, v.name) }
@@ -54,7 +60,7 @@ class InkSettings private constructor(context: Context) {
     var tool: Tool
         get() = current
         set(value) { if (value != current) { if (current != Tool.Pick) lastTool = current; current = value } }
-    private var penCode by Saved("pen", prefs.getInt("pen", 0)) { k, v -> putInt(k, v) }
+    private var penCode by whole("pen", 0)
     var pen: PenKind
         get() = PenKind.of(penCode)
         set(value) { penCode = value.code }
@@ -103,10 +109,28 @@ class InkSettings private constructor(context: Context) {
     var snapsToGrid by flag("snapsToGrid", false)
     /** Ширина ленты, единицы листа. */
     var tapeSize by number("tapeSize", 40f)
-    var tapeColor by Saved("tapeColor", prefs.getInt("tapeColor", 0xFFE7B96A.toInt())) { k, v -> putInt(k, v) }
-    /** «Моим почерком»: как писать и какой высоты строчные буквы, единицы листа. */
+    var tapeColor by whole("tapeColor", 0xFFE7B96A.toInt())
+
+    // «Моим почерком»: как писать и чем.
     var scribeManner by choice("scribe-manner", Manner.Alive)
+    /** Высота строчной буквы, единицы листа. */
     var scribeSize by number("scribe-size", 14f)
+    /** Нажим: 0 — линия одной толщины, 1 — как в жизни. */
+    var scribePress by number("scribe-press", 1f)
+    /** Плавность: имя из [Steady.PRESETS]; пусто — движение руки как есть. */
+    var scribeSteady by word("scribe-steady")
+    /** Человек выбрал программе своё перо. */
+    var ownNib by flag("scribe-own", false)
+        private set
+    private var nibPen by whole("scribe-pen", 0)
+    private var nibColor by whole("scribe-color", InkStroke.INK_COLOR)
+    private var nibSize by number("scribe-width", 0f)
+    /** Чем пишет программа: пока не выбрали своё — тем же, что в руке; маркером не пишут. */
+    val nib: Nib get() = if (ownNib) Nib(PenKind.of(nibPen), nibColor, nibSize) else (if (pen == PenKind.Highlighter) PenKind.Pen else pen).let { Nib(it, color(it), size(it)) }
+    /** null — снова тем, что в руке. */
+    fun nib(one: Nib?) { if (one != null) { nibPen = one.pen.code; nibColor = one.color; nibSize = one.size }; ownNib = one != null }
+    val scribe: Scribe.Look get() = nib.let { Scribe.Look(scribeSize, scribeManner, it.color, it.pen, it.size, scribePress, Steady.PRESETS.firstOrNull { (name, _) -> name == scribeSteady }?.second) }
+
     /** Сколько Нейт думает перед ответом. */
     var pace by choice("agent-pace", Pace.Auto)
     /** Недавние наклейки, последняя — первой. */
@@ -127,7 +151,7 @@ class InkSettings private constructor(context: Context) {
     var longPress by choice("long-press", Deed.Pick)
 
     // Цвета.
-    private var paletteName by Saved("palette", prefs.getString("palette", null) ?: PALETTES[0].name) { k, v -> putString(k, v) }
+    private var paletteName by word("palette", PALETTES[0].name)
     /** Собранная человеком палитра. */
     var ownColors by several("own-colors")
     /** Недавно взятые цвета, которых нет в палитре. */
@@ -137,7 +161,7 @@ class InkSettings private constructor(context: Context) {
     var palette: Palette
         get() = palettes.firstOrNull { it.name == paletteName } ?: PALETTES[0]
         set(value) { paletteName = value.name }
-    private var paperKey by Saved("paper", prefs.getString("paper", null) ?: Paper.Grid.key) { k, v -> putString(k, v) }
+    private var paperKey by word("paper", Paper.Grid.key)
     /** Бумага для новых листов. */
     var paper: Paper
         get() = Paper.of(paperKey)

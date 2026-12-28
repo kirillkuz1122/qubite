@@ -5,8 +5,8 @@ import android.view.HapticFeedbackConstants
 import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
-import online.qubiteapp.app.ink.engine.PenStabilizer
 import online.qubiteapp.app.ink.engine.Steady
+import online.qubiteapp.app.ink.engine.steadied
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Pages
@@ -208,13 +208,7 @@ fun InkView.retable(old: Table, cells: List<List<String>>, widths: List<Float>, 
     swap(old, Tables.fit(cells, widths, old.size, old.color, head, old.frame).copy(place = old.place))
 
 /** Сгладить написанное заново: по тому, как шла рука. */
-fun InkView.steady(steady: Steady) = replace { s ->
-    val raw = (s as? InkStroke)?.raw ?: return@replace s
-    if (s.shape || raw.size < 4) return@replace s
-    val pen = PenStabilizer.again(FloatArray(raw.size) { raw[it] * s.zoom }, s.points, steady)
-    s.drawn(FloatArray(pen.count * 4) { if (it % 4 < 2) pen.line[it] / s.zoom else pen.line[it] },
-        FloatArray(pen.count * 2) { (if (it % 2 == 0) pen.handX(it / 2) else pen.handY(it / 2)) / s.zoom })
-}
+fun InkView.steady(steady: Steady) = replace { (it as? InkStroke)?.steadied(steady) ?: it }
 val InkView.steadyable get() = selection?.items?.any { it is InkStroke && it.raw != null && !it.shape } == true
 
 /** Что обведено: картинка вместе с тем, что под ней, и какое место листа на ней. */

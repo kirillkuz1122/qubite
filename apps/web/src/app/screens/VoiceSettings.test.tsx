@@ -56,10 +56,10 @@ function server(url: string, init: RequestInit = {}): Promise<Response> {
   return Promise.reject(new TypeError(`нет сети: ${url}`));
 }
 
-function setup(method: VoiceMethod = 'cloud') {
+function setup(method: VoiceMethod = 'cloud', cloud: string | null = 'ds_free') {
   const qc = new QueryClient();
   qc.setQueryData(ME, { id: 'u1', email: 'a@b.c', display_name: 'Я', is_owner: false });
-  qc.setQueryData(voicePrefsKey('u1'), { method });
+  qc.setQueryData(voicePrefsKey('u1'), { method, cloud });
   render(
     <QueryClientProvider client={qc}>
       <LookProvider>
@@ -97,7 +97,7 @@ describe('«Как распознавать речь»', () => {
     setup();
     expect(screen.getByRole('radiogroup', { name: 'Как распознавать речь' })).toBeInTheDocument();
     expect(
-      screen.getByRole('radio', { name: /Облако \(ElevenLabs\) — по умолчанию/ }),
+      screen.getByRole('radio', { name: /Облако \(GigaChat через ds-free\) — по умолчанию/ }),
     ).toHaveAttribute('aria-checked', 'true');
     for (const name of [/Свой ключ API/, /Локально на компьютере/]) {
       const option = screen.getByRole('radio', { name });
@@ -107,6 +107,13 @@ describe('«Как распознавать речь»', () => {
     expect(screen.getByRole('radio', { name: /Встроенное/ })).toHaveTextContent(
       'На телефоне это распознавание браузера или Android',
     );
+  });
+
+  it('«облако» называет сервис, который распознаёт на самом деле', () => {
+    setup('cloud', 'elevenlabs');
+    expect(
+      screen.getByRole('radio', { name: /Облако \(ElevenLabs\) — по умолчанию/ }),
+    ).toBeInTheDocument();
   });
 
   it('браузер умеет распознавать — «встроенное» сохраняется на сервере', async () => {

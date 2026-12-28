@@ -9,9 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -30,11 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.ln
@@ -43,11 +37,13 @@ import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ui.BigSheet
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Sheet
+import online.qubiteapp.app.ui.Unfold
 
 /** Что делают кнопка пера и жесты пальцев. */
 @Composable
@@ -61,24 +57,13 @@ fun PenPanel(settings: InkSettings, wide: Boolean, check: () -> Unit, close: () 
     QButton("Проверить перо: нажим, наклон, задержка", check, Modifier.fillMaxWidth())
 }
 
-/** Строка настройки: нажал — выбор под ней. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Choose(label: String, now: Deed, pick: (Deed) -> Unit) {
-    val c = LocalColors.current
     var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { open = !open }.padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) { QText(label, QText.ui, c.ink, Modifier.weight(1f)); QText(now.title, QText.small, c.orangeInk) }
-    if (open) FlowRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (deed in Deed.entries) {
-            val on = deed == now; val shape = RoundedCornerShape(10.dp)
-            Box(
-                Modifier.heightIn(min = 40.dp).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
-                    .clickable(role = Role.RadioButton) { pick(deed); open = false }.semantics { selected = on }.padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) { QText(deed.title, QText.small, if (on) c.ink else c.mute) }
+    Unfold(label, now.title, open, { open = it }) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (deed in Deed.entries) Chip(deed.title, deed == now, Role.RadioButton) { pick(deed); open = false }
         }
     }
 }

@@ -1,11 +1,16 @@
 package online.qubiteapp.app.ink.screen
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -22,15 +27,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.io.IOException
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.engine.Brushes
+import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.MyHand
@@ -39,18 +55,23 @@ import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.InkSettings
+import online.qubiteapp.app.ink.model.Nib
+import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.sync.Think
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.writeByHand
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QSlider
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
+import online.qubiteapp.app.ui.Unfold
 
 /**
  * «Моим почерком»: готовый текст или конспект, который составит агент. [start] — текст, с которого начать (ответ агента,
@@ -89,7 +110,7 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
     if (start.isEmpty()) Segmented(listOf(false to "Мой текст", true to "Конспект по теме"), topic, { topic = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
     val shape = RoundedCornerShape(12.dp)
     BasicTextField(
-        text, { text = it.take(20_000) }, Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 260.dp).clip(shape).background(c.bg2).border(1.dp, c.line2, shape).semantics { contentDescription = if (topic) "Тема конспекта" else "Текст" }.verticalScroll(rememberScrollState()).padding(12.dp),
+        text, { text = it.take(20_000) }, Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 240.dp).clip(shape).background(c.bg2).border(1.dp, c.line2, shape).semantics { contentDescription = if (topic) "Тема конспекта" else "Текст" }.verticalScroll(rememberScrollState()).padding(12.dp),
         textStyle = QText.body.copy(color = c.ink), cursorBrush = SolidColor(c.orange),
     )
     if (topic) {
@@ -102,9 +123,14 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
         return@Sheet
     }
     QText("# в начале строки — заголовок, - — пункт списка.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
+    val look = settings.scribe
+    Trial(text, known, look, settings.darkPaper)
     Segmented(Manner.entries.map { it to it.title }, settings.scribeManner, { settings.scribeManner = it }, Modifier.fillMaxWidth())
-    QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.padding(top = 12.dp))
-    val look = Scribe.Look(settings.scribeSize, settings.scribeManner, settings.color(), settings.pen, settings.size())
+    Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(16.dp)) {
+        QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.weight(1f))
+        Thickness(look.pen, look.size, Modifier.weight(1f)) { settings.nib(settings.nib.copy(size = it)) }
+    }
+    Line(settings)
     val missing = remember(text, known) { Scribe(known, look).missing(text) }
     if (missing.isNotEmpty()) QText("В прописях нет: ${missing.take(20).joinToString(" ")}. На их месте останется пропуск.", QText.small, c.redInk, Modifier.padding(bottom = 8.dp))
     problem?.let { QText(it, QText.small, c.redInk) }
@@ -112,6 +138,52 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
         QButton("Написать", { close(); view.writeByHand(Note.parse(text), known, look, (System.nanoTime() % 100_000).toInt()) }, Modifier.weight(1f), ButtonKind.Fill, enabled = text.isNotBlank())
         if (missing.isNotEmpty()) QButton("Дописать прописи", { close(); EditorActivity.open(activity, MyHand.openBook(activity)) })
     }
+}
+
+/** Чем и как вести линию. Буквы хранятся движением руки, поэтому перо, нажим и плавность здесь можно взять любые. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Line(settings: InkSettings) {
+    val c = LocalColors.current; val nib = settings.nib
+    var open by remember { mutableStateOf(false) }
+    val press = when { settings.scribePress < .05f -> "без нажима"; abs(settings.scribePress - 1) < .05f -> "как в жизни"; else -> "${(settings.scribePress * 100).roundToInt()}%" }
+    Unfold("Перо и линия", "${nib.pen.title}, ${settings.scribeSteady.ifEmpty { "как в жизни" }.lowercase()}", open, { open = it }) {
+        val pens = PenKind.entries - PenKind.Highlighter
+        Segmented(pens.map { it to it.title }, nib.pen, { settings.nib(Nib(it, nib.color, settings.size(it))) }, Modifier.fillMaxWidth())
+        FlowRow(Modifier.padding(vertical = 4.dp)) { for (color in (settings.palette.colors.ifEmpty { InkSettings.PALETTE } + nib.color).distinct()) Swatch(color, color == nib.color, settings.darkPaper, 44) { settings.nib(nib.copy(color = color)) } }
+        QText("Плавность", QText.small, c.ink, Modifier.padding(bottom = 8.dp))
+        FlowRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (name in listOf("") + Steady.PRESETS.map { it.first }) Chip(name.ifEmpty { "Как в жизни" }, name == settings.scribeSteady, Role.RadioButton) { settings.scribeSteady = name }
+        }
+        // Около «как в жизни» ползунок прилипает: точно попасть в середину пальцем трудно.
+        QSlider("Нажим", settings.scribePress / 2, { settings.scribePress = (it * 2).let { v -> if (abs(v - 1) < .08f) 1f else v } }, press)
+        if (settings.ownNib) QButton("Взять то перо, что в руке", { settings.nib(null) }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
+    }
+}
+
+/** Начало текста его почерком и выбранным пером: видно, что выйдет, ещё до «Написать». */
+@Composable
+private fun Trial(text: String, hand: Hand, look: Scribe.Look, dark: Boolean) {
+    val c = LocalColors.current; val dp = LocalDensity.current.density; val shape = RoundedCornerShape(10.dp)
+    var room by remember { mutableStateOf(IntSize.Zero) }
+    val line = remember(text) { Note.parse(text).firstOrNull()?.text ?: "Так это будет на листе" }
+    val picture by produceState<ImageBitmap?>(null, line, hand, look, dark, room) { if (room != IntSize.Zero) value = withContext(Dispatchers.Default) { trial(line, hand, look, dark, room, dp) } }
+    Canvas(
+        Modifier.padding(bottom = 12.dp).fillMaxWidth().height(104.dp).clip(shape).background(Color(if (dark) Brushes.DARK_PAPER else Brushes.LIGHT_PAPER)).border(1.dp, c.line, shape)
+            .onSizeChanged { room = it }.semantics { contentDescription = "Пример вашим почерком: $line" },
+    ) { picture?.let { drawImage(it) } }
+}
+
+/** Столько слов [line], сколько поместится в строку. Буквы от движения ползунков не меняются — меняется только линия. */
+private fun trial(line: String, hand: Hand, look: Scribe.Look, dark: Boolean, room: IntSize, dp: Float): ImageBitmap {
+    val k = 1.3f * dp; val wide = room.width / k - 24
+    val scribe = Scribe(hand, look, seed = 7); val words = line.split(' ').filter { it.isNotEmpty() }
+    val fit = (1..minOf(words.size, 20)).lastOrNull { scribe.measure(words.take(it).joinToString(" ")) < wide } ?: 1
+    val bitmap = Bitmap.createBitmap(room.width, room.height, Bitmap.Config.ARGB_8888); val canvas = android.graphics.Canvas(bitmap)
+    canvas.scale(k, k); canvas.translate(12f, room.height / k * .64f)
+    val painter = PagePainter()
+    for (stroke in scribe.write(words.take(fit).joinToString(" ")).strokes) painter.draw(canvas, stroke, k, dark)
+    return bitmap.asImageBitmap()
 }
 
 /** Планшет пишет: буквы появляются по одной, как из-под пера. Коснулись листа — всё сразу на месте. */

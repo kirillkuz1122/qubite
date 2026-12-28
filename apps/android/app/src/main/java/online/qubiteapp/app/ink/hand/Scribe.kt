@@ -5,6 +5,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import online.qubiteapp.app.ink.engine.Steady
+import online.qubiteapp.app.ink.engine.steadied
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Turn
@@ -21,8 +23,15 @@ enum class Manner(val title: String) { Alive("Как в жизни"), Even("По
  * Ничего не знает про экран и листы: возвращает штрихи относительно начала строки, поэтому легко проверяется.
  */
 class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
-    /** [height] — высота строчной буквы в единицах листа. */
-    data class Look(val height: Float = 15f, val manner: Manner = Manner.Alive, val color: Int = InkStroke.INK_COLOR, val pen: PenKind = PenKind.Pen, val size: Float = 2.6f)
+    /**
+     * [height] — высота строчной буквы, [size] — толщина линии, в единицах листа. Буквы — это движение руки, а не картинки, поэтому
+     * нажим и плавность тоже выбирают: [press] 0 — линия одной толщины, 1 — как в жизни, больше — выразительнее; [steady] — как
+     * сгладить движение, null — оставить как есть.
+     */
+    data class Look(
+        val height: Float = 15f, val manner: Manner = Manner.Alive, val color: Int = InkStroke.INK_COLOR, val pen: PenKind = PenKind.Pen, val size: Float = 2.6f,
+        val press: Float = 1f, val steady: Steady? = null,
+    )
     /** Написанная строка: начало базовой линии — в нуле. */
     class Row(val strokes: List<InkStroke>, val width: Float)
 
@@ -148,7 +157,7 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
                 }
                 if (made != null) {
                     val k = h * part * grow * (1 + swell.next()) * made.second; val skew = tilt + stray(.018f)
-                    for (s in made.first.strokes) out += InkStroke(look.pen, look.color, look.size, FloatArray(s.points.size) { p -> val y = s.points[p / 4 * 4 + 1]; when (p % 4) { 0 -> x + (s.points[p] - y * skew) * k; 1 -> up + y * k; else -> s.points[p] } })
+                    for (s in made.first.strokes) out += ink(FloatArray(s.points.size) { p -> val y = s.points[p / 4 * 4 + 1]; when (p % 4) { 0 -> x + (s.points[p] - y * skew) * k; 1 -> up + y * k; else -> s.points[p] } })
                     x += made.first.width * k
                 } else if (drawn(slot.sign)) {
                     val (lines, width) = draw(slot.sign, h * part)
@@ -160,7 +169,14 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
         return Row(out, x)
     }
 
-    private fun line(xy: FloatArray): InkStroke = InkStroke(look.pen, look.color, look.size, FloatArray(xy.size * 2) { val i = it / 4; when (it % 4) { 0 -> xy[i * 2]; 1 -> xy[i * 2 + 1]; 2 -> .5f; else -> i * 12f } })
+    /** Готовый штрих выбранным пером. Само движение остаётся при нём: написанное программой потом тоже можно сгладить. */
+    private fun ink(points: FloatArray): InkStroke {
+        for (i in 2 until points.size step 4) points[i] = (hand.press + (points[i] - hand.press) * look.press).coerceIn(.02f, 1f)
+        val made = InkStroke(look.pen, look.color, look.size, points, raw = FloatArray(points.size / 2) { points[it / 2 * 4 + it % 2] }, zoom = LETTER_DP / look.height)
+        return look.steady?.let(made::steadied) ?: made
+    }
+
+    private fun line(xy: FloatArray): InkStroke = InkStroke(look.pen, look.color, look.size, FloatArray(xy.size * 2) { val i = it / 4; when (it % 4) { 0 -> xy[i * 2]; 1 -> xy[i * 2 + 1]; 2 -> hand.press; else -> i * 12f } })
 
     /** Подчёркнуть от руки: почти прямая линия шириной [width] чуть ниже строки. */
     fun underline(width: Float): InkStroke { val a = random.nextFloat() * 6f; return line(FloatArray(26) { val i = it / 2; if (it % 2 == 0) width * i / 12f else look.height * (.55f + .035f * sin(a + i * .8f)) }) }
@@ -221,6 +237,8 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
         const val LOW = "₀₁₂₃₄₅₆₇₈₉"
         /** Поставить рядом две буквы, которые рядом не писали. */
         const val JOIN = .55f
+        /** Такой высоты строчная буква, когда её пишут рукой: сглаживание считается в dp экрана, а не от размера на листе. */
+        const val LETTER_DP = 26f
     }
 }
 

@@ -100,6 +100,8 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
     /** С чем эту пробу можно смешать: тот же знак тем же движением, похожие — первыми. */
     fun kin(piece: Piece): List<Piece> = synchronized(kin) { kin.getOrPut(piece) { this[piece.sign].filter { Morph.kin(piece, it) }.sortedBy { piece.shape.unlike(it.shape) }.take(8) } }
 
+    /** Обычный нажим его руки. */
+    val press: Float by lazy(LazyThreadSafetyMode.PUBLICATION) { pieces.flatMap { it.even }.map { s -> var sum = 0f; for (i in 2 until s.size step 4) sum += s[i]; sum / (s.size / 4) }.sorted().let { it.getOrElse(it.size / 2) { .5f } } }
     /** Обычный наклон его письма. */
     val slant: Float by lazy(LazyThreadSafetyMode.PUBLICATION) { pieces.map { Morph.slant(it.even) }.let { all -> all.sumOf { (it.first * it.second).toDouble() } / all.sumOf { it.second.toDouble() }.coerceAtLeast(1e-6) }.toFloat() }
     private val fine = HashMap<Char, Piece?>()

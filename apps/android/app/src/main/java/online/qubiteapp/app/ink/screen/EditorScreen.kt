@@ -653,6 +653,13 @@ fun Swatch(color: Int, on: Boolean, dark: Boolean, zone: Int, pick: () -> Unit) 
     }
 }
 
+/** Толщина линии. По кривой: у тонких линий важна каждая десятая. */
+@Composable
+fun Thickness(pen: PenKind, size: Float, modifier: Modifier = Modifier, send: (Float) -> Unit) {
+    val sizes = InkSettings.SIZES.getValue(pen); val low = sizes.first() * .4f; val high = sizes.last() * 2f
+    QSlider("Толщина", sqrt(((size - low) / (high - low)).coerceIn(0f, 1f)), { send(low + it * it * (high - low)) }, String.format(Locale.ROOT, "%.1f мм", size / 4.76f).replace('.', ','), modifier)
+}
+
 /** Настройка выбранного инструмента: второе нажатие на него. */
 @Composable
 private fun Tuning(settings: InkSettings) {
@@ -674,9 +681,7 @@ private fun Tuning(settings: InkSettings) {
             }
             else -> {
                 val sizes = InkSettings.SIZES.getValue(settings.pen)
-                val low = sizes.first() * .4f; val high = sizes.last() * 2f
-                // По кривой: у тонких линий важна каждая десятая.
-                QSlider("Толщина", sqrt(((settings.size() - low) / (high - low)).coerceIn(0f, 1f)), { settings.resize(low + it * it * (high - low)) }, String.format(Locale.ROOT, "%.1f мм", settings.size() / 4.76f).replace('.', ','))
+                Thickness(settings.pen, settings.size(), send = settings::resize)
                 Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Тонко", "Обычно", "Толсто", "Очень").forEachIndexed { i, name -> QButton(name, { settings.resize(sizes[i]) }, Modifier.weight(1f), if (settings.size() == sizes[i]) ButtonKind.Fill else ButtonKind.Quiet) }
                 }

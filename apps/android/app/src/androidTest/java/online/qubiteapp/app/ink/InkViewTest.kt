@@ -24,13 +24,16 @@ import online.qubiteapp.app.ink.engine.RuleKind
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Symmetry
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Stamps
 import online.qubiteapp.app.ink.model.Table
@@ -253,6 +256,30 @@ class InkViewTest : TabletTest() {
             assertTrue("на строке, в высотах строчной", known.all { p -> p.strokes[0].tight.let { it.bottom < .2f && it.height in 1f..1.4f } })
             ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, id)).use { scenario -> Desk(scenario).run { pause(1_500); shot("t9-propisi") } }
         } finally { store.forget(id) }
+    }
+
+    /** Буквы — движение руки, а не картинки: программа ведёт их любым пером, какое выбрали, и пример это сразу показывает. */
+    @Test fun handWritesWithTheChosenPen() {
+        val book = MyHand.openBook(app); val store = InkStore.of(app)
+        try {
+            val page = store[book]!!.pages[0]; val content = store.content(book, page.id)!!
+            // Выдуманный почерк: у каждой буквы своя завитушка в высоту строчной.
+            store.save(book, page.id, content.with(Copybook.cells(0).map { cell ->
+                val n = cell.text[0].code; stroke(List(50) { i -> val a = i / 49f * 6f; (cell.box.cx + 13 * cos(a * (1 + n % 3)) + a) to (cell.base - 17 + 17 * sin(a + n)) })
+            }))
+            assertTrue("знает ${MyHand.known(app)} букв", MyHand.known(app) >= 33)
+            settings.nib(null); settings.scribeSteady = ""; settings.scribePress = 1f; settings.scribeManner = Manner.Alive
+            open(emptyList(), canvas = false) {
+                press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением")
+                assertNotNull(see("Пример вашим почерком: Сила упругости растёт вместе с удлинением")); assertNotNull("пока пером, что в руке", see("Ручка, как в жизни")); shot("t9-pocherk")
+                press("Перо и линия"); press("Перо", top = true); press("Голубой", top = true); press("Плавно"); assertNotNull(see("Перо, плавно")); shot("t9-pocherk-pero")
+                press("Написать"); until("написано") { items.size > 20 }
+                val ink = items.filterIsInstance<InkStroke>()
+                assertTrue(ink.all { it.pen == PenKind.Fountain && it.color == InkSettings.PALETTE[2] && it.size == settings.size(PenKind.Fountain) })
+                assertTrue("движение осталось при штрихах", ink.all { it.raw != null })
+                assertEquals("перо в руке прежнее", PenKind.Pen, settings.pen); shot("t9-pocherk-list")
+            }
+        } finally { settings.nib(null); settings.scribeSteady = ""; store.forget(book) }
     }
 
     // ------------------------------------------------------------ инструменты листа
