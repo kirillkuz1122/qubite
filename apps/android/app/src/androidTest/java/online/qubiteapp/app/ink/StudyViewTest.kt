@@ -7,7 +7,8 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
-import online.qubiteapp.app.ink.hand.Glyph
+import online.qubiteapp.app.ink.hand.Hand
+import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.lesson.LessonService
@@ -82,23 +83,23 @@ class StudyViewTest : TabletTest() {
         assertEquals("одинаковые разделы сливаются", 4, (crib + Crib("", listOf(Crib.Block("Силы", listOf("Трение: F = μ·N", "Лоренца: F = q·v·B")), Crib.Block("Работа", listOf("A = F·s"))))).blocks.size)
     }
 
-    /** Буквы для проверки — контуры обычного шрифта: важно, как они встают на строки. */
-    private fun letters(): Map<String, List<Glyph>> {
+    /** Почерк для проверки — контуры обычного шрифта: важно, как буквы встают на строки. */
+    private fun letters(): Hand {
         val paint = Paint().apply { textSize = 56f }
-        return ("абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ0123456789FUIRmavg").associate { c ->
+        return Hand("абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ0123456789FUIRmavg".map { c ->
             val path = Path().also { paint.getTextPath(c.toString(), 0, 1, 0f, 0f, it) }; val strokes = ArrayList<InkStroke>(); val measure = PathMeasure(path, false)
             do {
                 val n = (measure.length / 4).toInt().coerceAtLeast(2); val at = FloatArray(2)
                 if (measure.length > 1) strokes += InkStroke(PenKind.Pen, 0, 3f, FloatArray(n * 4) { val i = it / 4; when (it % 4) { 0 -> { measure.getPosTan(measure.length * i / (n - 1), at, null); at[0] }; 1 -> at[1]; 2 -> .5f; else -> i * 6f } })
             } while (measure.nextContour())
-            c.toString() to listOf(Glyph(strokes, paint.measureText(c.toString())))
-        }
+            c to strokes
+        }, emptyList())
     }
 
     /** Конспект почерком: строки по клеткам, следующий лист — сам, отмена — одним шагом. */
     @Test fun tabletWritesWithMyHand() = open(listOf(stroke(List(20) { (100f + it * 5) to 200f })), canvas = false) {
-        val text = "# Закон Ома\nСила тока на участке цепи прямо пропорциональна напряжению и обратно пропорциональна сопротивлению.\nI = U/R\n- U — напряжение, В\n- R — сопротивление, Ом\n" + "Чем больше сопротивление, тем меньше ток при том же напряжении. ".repeat(12)
-        on { it.view.writeByHand(Note.parse(text), letters(), Scribe.Look(15f, neat = true, size = 2f), 7) }
+        val text = "# Закон Ома\nСила тока на участке цепи прямо пропорциональна напряжению и обратно пропорциональна сопротивлению.\nI = U/R\n- U — напряжение, В\n- R — сопротивление, Ом\n" + "Чем больше сопротивление, тем меньше ток при том же напряжении. ".repeat(24)
+        on { it.view.writeByHand(Note.parse(text), letters(), Scribe.Look(15f, Manner.Even, size = 2f), 7) }
         until("планшет не дописал") { on { it.view.drawn && it.doc.pages.size > 1 && it.view.onTouched == null } }
         assertTrue("написанное раньше на месте", items.first().bounds.cy in 195f..205f); assertTrue("под ним", items.drop(1).minOf { it.bounds.top } > 200f)
         shot("s5-pocherk")

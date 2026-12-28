@@ -182,16 +182,32 @@ export function takeProblem(take: { ms: number; size: number; mime: string }): s
  */
 export const OWN_KEY_READY = true;
 
+/** Кто распознаёт в «Облаке»: сервис выбирает владелец, сервер называет его в `cloud`. */
+const CLOUD: Record<string, { name: string; hint: string }> = {
+  ds_free: {
+    name: 'GigaChat через ds-free',
+    hint: 'Звук уходит на сервер Qubite, текст присылает GigaChat через ds-free — бесплатно. Работает в любом браузере.',
+  },
+  elevenlabs: {
+    name: 'ElevenLabs',
+    hint: 'Звук уходит на сервер Qubite, текст присылает ElevenLabs. Работает в любом браузере; расход виден в «AI и бюджет».',
+  },
+};
+
 /** Четыре способа простыми словами; `canSpeak` — умеет ли этот браузер распознавать сам. */
 export function voiceOptions(
   canSpeak: boolean,
   ownKeyReady: boolean = OWN_KEY_READY,
+  cloud?: string | null,
 ): ChoiceOption<VoiceMethod>[] {
+  const service = cloud ? CLOUD[cloud] : undefined;
   return [
     {
       value: 'cloud',
-      label: 'Облако (ElevenLabs) — по умолчанию',
-      hint: 'Звук уходит на сервер Qubite, текст присылает ElevenLabs. Работает в любом браузере; расход виден в «AI и бюджет».',
+      label: `Облако${service ? ` (${service.name})` : ''} — по умолчанию`,
+      hint:
+        service?.hint ??
+        'Звук уходит на сервер Qubite, текст присылает сервис, который выбрал владелец. Работает в любом браузере.',
     },
     {
       value: 'device',

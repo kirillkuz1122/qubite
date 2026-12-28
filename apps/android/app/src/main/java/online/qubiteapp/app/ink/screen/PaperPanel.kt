@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,6 +54,7 @@ import online.qubiteapp.app.ui.QSlider
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
+import online.qubiteapp.app.ui.sideways
 
 /** Размеры листов, мм: стоя. */
 private val SIZES = listOf("A4" to (210 to 297), "A5" to (148 to 210), "B5" to (176 to 250), "Квадрат" to (210 to 210), "Экран" to (180 to 288))
@@ -113,7 +112,7 @@ fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settin
 
     if (!pdf && Copybook.sheet(style.template) < 0) {
         QText("Своя основа", QText.small, c.ink, Modifier.padding(top = 12.dp, bottom = 8.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.sideways(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Base("Нет", style.template.isEmpty(), { restyle(style.copy(template = "")) }) {}
             for (file in activity.templates) Base("Основа из файла", style.template == file.name, { activity.useTemplate(page, file) }) { Thumb(file) }
             Base("Добавить из файла", false, { activity.pickTemplate(page) }) { DotIcon(DotIcons.Plus, Color(0xFF5D5650)) }

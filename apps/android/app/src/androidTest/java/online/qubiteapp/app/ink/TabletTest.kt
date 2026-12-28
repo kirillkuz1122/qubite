@@ -2,6 +2,7 @@ package online.qubiteapp.app.ink
 
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -47,19 +48,38 @@ abstract class TabletTest {
     /** Экран глазами читалки. Она запоминает прошлый вид, и без сброса отвечает про то, чего уже нет. */
     private fun screen(): AccessibilityNodeInfo? { if (Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache(); return tools.uiAutomation.rootInActiveWindow }
 
-    /** Что сейчас на экране: по надписи или подписи для чтения вслух. */
-    protected fun node(label: String): AccessibilityNodeInfo? {
+    /**
+     * Что сейчас на экране: по надписи или подписи для чтения вслух. [top] — таких несколько, нужна верхняя: у окна и у панели
+     * инструментов под ним бывают одинаковые кнопки.
+     */
+    protected fun node(label: String, top: Boolean = false): AccessibilityNodeInfo? {
         fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (n == null) return null
-            if (n.isVisibleToUser && (n.text?.toString() == label || n.contentDescription?.toString() == label)) return n
-            for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
-            return null
+            if (!top && n.isVisibleToUser && (n.text?.toString() == label || n.contentDescription?.toString() == label)) return n
+            for (i in if (top) (n.childCount - 1 downTo 0) else (0 until n.childCount)) find(n.getChild(i))?.let { return it }
+            return n.takeIf { top && it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label) }
         }
         return find(screen())
     }
-    protected fun see(label: String, limit: Long = 10_000): AccessibilityNodeInfo? {
+    protected fun see(label: String, limit: Long = 10_000, top: Boolean = false): AccessibilityNodeInfo? {
         val end = SystemClock.uptimeMillis() + limit
-        while (true) { node(label)?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
+        while (true) { node(label, top)?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
+    }
+    /** На экране есть надпись, в которой встречается [part]: длинный ответ, строка состояния. */
+    protected fun heard(part: String, limit: Long = 20_000): AccessibilityNodeInfo? {
+        fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (n == null) return null
+            if (n.isVisibleToUser && n.text?.contains(part) == true) return n
+            for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }
+            return null
+        }
+        val end = SystemClock.uptimeMillis() + limit
+        while (true) { find(screen())?.let { return it }; if (SystemClock.uptimeMillis() > end) return null; SystemClock.sleep(150) }
+    }
+    /** Сколько раз эта подпись сейчас на виду: в окне и под ним бывают одинаковые. */
+    protected fun count(label: String): Int {
+        fun all(n: AccessibilityNodeInfo?): Int = if (n == null) 0 else (if (n.isVisibleToUser && (n.text?.toString() == label || n.contentDescription?.toString() == label)) 1 else 0) + (0 until n.childCount).sumOf { all(n.getChild(it)) }
+        return all(screen())
     }
     /** Ушло с экрана: эмулятор без видеокарты рисует движение и по секунде. */
     protected fun gone(label: String, limit: Long = 10_000): Boolean {
@@ -84,10 +104,30 @@ abstract class TabletTest {
         throw AssertionError("${error.message}; на экране: ${labels()}", error)
     }
     /** Нажать кнопку на экране. */
-    protected fun press(label: String) {
-        var n = see(label) ?: throw AssertionError("нет «$label»")
-        while (!n.isClickable) n = n.parent ?: throw AssertionError("«$label» не нажимается")
-        n.performAction(AccessibilityNodeInfo.ACTION_CLICK); tools.waitForIdleSync(); SystemClock.sleep(600)
+    protected fun press(label: String, top: Boolean = false) {
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (true) {
+            var n = see(label, top = top) ?: throw AssertionError("нет «$label»")
+            while (!n.isClickable) n = n.parent ?: throw AssertionError("«$label» не нажимается")
+            // Кнопка могла ещё не проснуться: кадр на эмуляторе идёт полсекунды.
+            if (n.isEnabled && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) break
+            if (SystemClock.uptimeMillis() > end) throw AssertionError("«$label» выключена"); SystemClock.sleep(150)
+        }
+        tools.waitForIdleSync(); SystemClock.sleep(600)
+    }
+
+    private fun editable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? = if (n.isEditable) n else (0 until n.childCount).firstNotNullOfOrNull { i -> n.getChild(i)?.let(::editable) }
+    /** Вписать текст в поле: по его подписи. [top] — как у [node]. */
+    protected fun type(field: String, text: String, top: Boolean = false) {
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (true) {
+            // Подпись — у рамки поля, а текст — у того, что внутри неё.
+            val node = generateSequence(see(field, top = top) ?: throw AssertionError("нет поля «$field»")) { it.parent }.take(4).firstNotNullOfOrNull { editable(it) } ?: throw AssertionError("в «$field» не пишут")
+            if (node.text?.toString() == text) return
+            if (SystemClock.uptimeMillis() > end) throw AssertionError("в «$field» осталось «${node.text}»")
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+            tools.waitForIdleSync(); SystemClock.sleep(300)
+        }
     }
 
     protected inner class Desk(val scenario: ActivityScenario<EditorActivity>) {
@@ -115,9 +155,17 @@ abstract class TabletTest {
             touch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
             tools.waitForIdleSync()
         }
-        /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. */
-        fun fingers(count: Int, cx: Float, cy: Float, from: Float, to: Float) {
-            clock += 1_000 // ладонь после пера не считается пальцем
+        /** Перо висит над экраном, не касаясь. */
+        fun hover(x: Float, y: Float) {
+            clock += 8
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }); val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y })
+            val e = MotionEvent.obtain(clock, clock, MotionEvent.ACTION_HOVER_MOVE, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+            on { it.view.onHoverEvent(e) }
+            e.recycle()
+        }
+        /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. [after] — сколько прошло после пера: ладонь сразу за ним не считается пальцем. */
+        fun fingers(count: Int, cx: Float, cy: Float, from: Float, to: Float, after: Long = 1_000) {
+            clock += after
             fun at(r: Float) = List(count) { i -> val a = 2 * PI.toFloat() * i / count + .3f; (cx + r * cos(a)) to (cy + r * sin(a)) }
             touch(MotionEvent.ACTION_DOWN, at(from).take(1), MotionEvent.TOOL_TYPE_FINGER)
             for (n in 2..count) touch(MotionEvent.ACTION_POINTER_DOWN, at(from).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1)

@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { answerFromPult } from './command-dispatch';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { agentReply, answerFromPult } from './command-dispatch';
 
-const { post } = vi.hoisted(() => ({ post: vi.fn() }));
-vi.mock('../api', () => ({ api: { POST: post } }));
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('../api', () => ({ api: { GET: get, POST: post } }));
 
-beforeEach(() => post.mockReset());
+beforeEach(() => {
+  get.mockReset();
+  post.mockReset();
+});
 
 const oldPath = '/api/owner/work/questions/{number}/answer';
 
@@ -36,5 +39,34 @@ describe('Ответ из Пульта через Command', () => {
     post.mockResolvedValueOnce(refusal(502, 'github_unavailable'));
     await expect(answerFromPult(7, 'Да', 'request-7')).rejects.toMatchObject({ status: 502 });
     expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Ответ агента на поручение', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const chat = (...messages: object[]) => ({ response: { ok: true }, data: { messages } });
+
+  it('спрашивает, пока агент не ответит именно на это сообщение; обрыв связи не мешает', async () => {
+    get
+      .mockResolvedValueOnce(chat({ id: 'x', reply_to: 'чужое', text: 'не то' }))
+      .mockRejectedValueOnce(new TypeError('нет сети'))
+      .mockResolvedValueOnce(chat({ id: 'y', reply_to: 'моё', text: 'Готово' }));
+    const reply = agentReply({ id: 'моё', seq: 7 }, () => true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(reply).resolves.toBe('Готово');
+    expect(get).toHaveBeenCalledWith('/api/v1/agent/chat', {
+      params: { query: { after: 7, limit: 50 } },
+    });
+  });
+
+  it('не дождался или сменился аккаунт — отвечает null и больше не спрашивает', async () => {
+    get.mockResolvedValue(chat());
+    const late = agentReply({ id: 'моё', seq: 7 }, () => true);
+    await vi.advanceTimersByTimeAsync(181_000);
+    await expect(late).resolves.toBeNull();
+    const calls = get.mock.calls.length;
+    await expect(agentReply({ id: 'моё', seq: 7 }, () => false)).resolves.toBeNull();
+    expect(get).toHaveBeenCalledTimes(calls);
   });
 });

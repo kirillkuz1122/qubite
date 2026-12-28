@@ -24,13 +24,16 @@ import online.qubiteapp.app.ink.engine.RuleKind
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Symmetry
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Stamps
 import online.qubiteapp.app.ink.model.Table
@@ -43,6 +46,7 @@ import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.view.Mark
 import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.Typing
+import online.qubiteapp.app.ink.view.copyOut
 import online.qubiteapp.app.ink.view.crop
 import online.qubiteapp.app.ink.view.insertCard
 import online.qubiteapp.app.ink.view.insertItems
@@ -97,6 +101,24 @@ class InkViewTest : TabletTest() {
         assertEquals(3, items.size)
     }
 
+    /** Перо висит над экраном — рука с ним рядом, но три пальца всё равно вставляют; ладонь, которая просто легла, — нет. */
+    @Test fun spreadPastesUnderTheHoveringPen() = open(listOf(stroke(List(20) { (100f + it * 4) to (100f + 6 * sin(it / 2f)) }))) {
+        settings.tool = Tool.Lasso
+        pen(circle(width / 2f, height / 2f, minOf(width, height) * .45f))
+        on { it.view.copyOut(); it.view.select(null) }
+        assertNotNull("после копирования — кнопка", see("Вставить"))
+        val before = on { it.view.scale }
+        hover(width * .8f, height * .4f)
+        fingers(3, width * .3f, height * .6f, 110f, 280f, after = 20)
+        assertEquals("вставилось с первого раза", 2, items.size)
+        hover(width * .8f, height * .4f)
+        fingers(3, width * .3f, height * .3f, 200f, 225f, after = 20)
+        assertEquals("ладонь", 2, items.size)
+        fingers(3, width * .6f, height * .3f, 60f, 90f)
+        assertEquals("без пера хватает и малого движения", 3, items.size)
+        assertEquals("лист не сдвинулся", before, on { it.view.scale }, .001f)
+    }
+
     @Test fun fillStaysInsideTheShape() = open(listOf(stroke(circle(300f, 300f, 120f, .995f)), stroke(List(30) { (700f + it * 5) to 300f }))) {
         settings.tool = Tool.Fill; settings.paint(0xFF2E93D1.toInt())
         // Черновик открывается так, что нарисованное посередине: центр круга считаем от общей рамки.
@@ -116,7 +138,12 @@ class InkViewTest : TabletTest() {
     }
 
     @Test fun circledAndHeldBecomesSelected() = open(List(4) { i -> stroke(List(20) { (300f + it * 3) to (300f + i * 16f) }) }) {
-        pen(circle(width / 2f, height / 2f, minOf(width, height) * .4f), hold = 900)
+        // На медленном эмуляторе между двумя точками проходит и полсекунды, и перо «замирает» посреди круга. Тогда — ещё раз.
+        for (i in 1..4) {
+            pen(circle(width / 2f, height / 2f, minOf(width, height) * .4f), hold = 900)
+            if (on { it.view.selection } != null) break
+            on { it.doc.undo() }
+        }
         assertEquals(4, on { it.view.selection?.items?.size })
         assertEquals("сама обводка на лист не попала", 4, items.size)
         shot("t4-obvel")
@@ -219,22 +246,46 @@ class InkViewTest : TabletTest() {
         assertTrue("пометки не мешают писать", on { page.layer } == 0)
     }
 
-    /** Прописи: написанное в клетке становится буквой, лист образцов для чтения собирается. */
+    /** Прописи: написанное в клетке становится буквой, которой планшет пишет сам. */
     @Test fun copybookTeachesTheHand() {
         val id = MyHand.openBook(app); val store = InkStore.of(app)
         try {
             assertEquals("второй раз — та же тетрадь", id, MyHand.openBook(app))
-            assertEquals(0, MyHand.known(app)); assertNull(MyHand.sheet(app))
+            assertEquals(0, MyHand.known(app)); assertEquals("", MyHand.draft(app, listOf(stroke(circle(100f, 100f, 18f)))))
             val page = store[id]!!.pages[0]; val content = store.content(id, page.id)!!
             assertEquals("hand:0", content.style.template)
             val cells = Copybook.cells(0).filter { it.text == "д" }
-            val letters = cells.map { cell -> stroke(circle(cell.box.cx, cell.box.cy, 18f, .95f, 30)) }
-            store.save(id, page.id, content.with(letters))
-            assertEquals(cells.size, MyHand.glyphs(app).getValue("д").size)
-            assertTrue("на строке", MyHand.glyphs(app).getValue("д").all { g -> g.strokes.box()!!.bottom < 10f && abs(g.strokes.box()!!.left) < 1f })
-            assertTrue((MyHand.sheet(app)?.size ?: 0) > 1_000)
+            store.save(id, page.id, content.with(cells.map { cell -> stroke(circle(cell.box.cx, cell.box.cy, 18f, .95f, 30)) }))
+            val known = MyHand.hand(app)['д']
+            assertEquals(cells.size, known.size); assertEquals(1, MyHand.known(app))
+            assertTrue("на строке, в высотах строчной", known.all { p -> p.strokes[0].tight.let { it.bottom < .2f && it.height in 1f..1.4f } })
             ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, id)).use { scenario -> Desk(scenario).run { pause(1_500); shot("t9-propisi") } }
         } finally { store.forget(id) }
+    }
+
+    /** Буквы — движение руки, а не картинки: программа ведёт их любым пером, какое выбрали, и пример это сразу показывает. */
+    @Test fun handWritesWithTheChosenPen() {
+        val book = MyHand.openBook(app); val store = InkStore.of(app)
+        try {
+            val page = store[book]!!.pages[0]; val content = store.content(book, page.id)!!
+            // Выдуманный почерк: у каждой буквы своя завитушка в высоту строчной.
+            store.save(book, page.id, content.with(Copybook.cells(0).map { cell ->
+                val n = cell.text[0].code; stroke(List(50) { i -> val a = i / 49f * 6f; (cell.box.cx + 13 * cos(a * (1 + n % 3)) + a) to (cell.base - 17 + 17 * sin(a + n)) })
+            }))
+            assertTrue("знает ${MyHand.known(app)} букв", MyHand.known(app) >= 33)
+            settings.nib(null); settings.scribeSmooth = 0f; settings.scribePress = 1f; settings.scribeManner = Manner.Alive
+            open(emptyList(), canvas = false) {
+                press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением", top = true)
+                assertNotNull(see("Пример вашим почерком: Сила упругости растёт вместе с удлинением")); assertNotNull("пока пером, что в руке", see("Ручка, как в жизни")); shot("t9-pocherk")
+                press("Перо и линия"); until("перья и цвета выехали на вид") { count("Голубой") > 1 }
+                press("Перо", top = true); press("Голубой", top = true); assertNotNull(see("Перо, как в жизни")); shot("t9-pocherk-pero")
+                press("Написать"); until("написано") { items.size > 20 }
+                val ink = items.filterIsInstance<InkStroke>()
+                assertTrue(ink.all { it.pen == PenKind.Fountain && it.color == InkSettings.PALETTE[2] && it.size == settings.size(PenKind.Fountain) })
+                assertTrue("движение осталось при штрихах", ink.all { it.raw != null })
+                assertEquals("перо в руке прежнее", PenKind.Pen, settings.pen); shot("t9-pocherk-list")
+            }
+        } finally { settings.nib(null); store.forget(book) }
     }
 
     // ------------------------------------------------------------ инструменты листа

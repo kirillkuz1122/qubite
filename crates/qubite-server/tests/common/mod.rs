@@ -105,7 +105,15 @@ impl Browser {
         let response = request.send().await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
-        let body = response.json::<Value>().await.unwrap_or(Value::Null);
+        // Поток событий — текстом: он не JSON.
+        let stream = headers
+            .get("content-type")
+            .is_some_and(|value| value == "text/event-stream");
+        let body = if stream {
+            Value::String(response.text().await.unwrap())
+        } else {
+            response.json::<Value>().await.unwrap_or(Value::Null)
+        };
         let reply = Reply {
             status,
             headers,

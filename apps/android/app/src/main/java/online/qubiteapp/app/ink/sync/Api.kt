@@ -5,6 +5,13 @@ import android.webkit.CookieManager
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,8 +49,10 @@ class Api(context: Context) {
         header("User-Agent", "QubiteAndroid/${BuildConfig.VERSION_NAME}")
     }.build()
 
-    private fun <T> call(request: Request, slow: Boolean = false, read: (okhttp3.Response) -> T): T =
-        (if (slow) patient else client).newCall(request).execute().use { response ->
+    private fun <T> call(request: Request, slow: Boolean = false, read: (okhttp3.Response) -> T): T = run((if (slow) patient else client).newCall(request), read)
+
+    private fun <T> run(call: Call, read: (okhttp3.Response) -> T): T =
+        call.execute().use { response ->
             // Сервер продлевает сессию: новые cookie — обратно сайту.
             response.headers("Set-Cookie").forEach { cookies.setCookie(SITE, it) }
             if (!response.isSuccessful) {
@@ -57,6 +66,21 @@ class Api(context: Context) {
     fun get(path: String): JSONObject = call(request("GET", path, null)) { JSONObject(it.body.string()) }
     fun send(method: String, path: String, body: JSONObject, slow: Boolean = false): JSONObject =
         call(request(method, path, body.toString().toRequestBody(JSON)), slow) { JSONObject(it.body.string().ifEmpty { "{}" }) }
+    /** Ответ потоком событий: [heard] получает имя и данные каждого, не на главном потоке. Отменили — запрос обрывается. */
+    suspend fun stream(path: String, body: JSONObject, heard: (String, JSONObject) -> Unit) = coroutineScope {
+        val call = patient.newCall(request("POST", path, body.toString().toRequestBody(JSON)))
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
+        withContext(Dispatchers.IO) {
+            run(call) { response ->
+                val source = response.body.source(); var name = ""
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.startsWith("event:")) name = line.substring(6).trim() else if (line.startsWith("data:")) heard(name, JSONObject(line.substring(5)))
+                }
+            }
+        }
+        guard.cancel()
+    }
     /** Уже удалено — тоже успех. */
     fun delete(path: String) = try { call(request("DELETE", path, null)) { } } catch (error: ApiException) { if (error.status != 404) throw error else Unit }
     fun upload(path: String, file: File, type: String) = call(request("PUT", path, file.asRequestBody(type.toMediaType())), slow = true) { }

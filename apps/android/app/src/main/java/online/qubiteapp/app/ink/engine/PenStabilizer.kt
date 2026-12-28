@@ -6,6 +6,7 @@ import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sqrt
+import online.qubiteapp.app.ink.model.InkStroke
 
 /**
  * Как сглаживать перо; всё, кроме [rope], — от 0 до 1.
@@ -246,4 +247,13 @@ class PenStabilizer {
             finish()
         }
     }
+}
+
+/** Та же линия, сглаженная заново — по тому, как шла рука. Фигуры и штрихи без этой записи остаются как есть. */
+fun InkStroke.steadied(steady: Steady): InkStroke {
+    val hand = raw
+    if (hand == null || shape || hand.size < 4) return this
+    val pen = PenStabilizer.again(FloatArray(hand.size) { hand[it] * zoom }, points, steady)
+    return drawn(FloatArray(pen.count * PenStabilizer.STRIDE) { if (it % PenStabilizer.STRIDE < 2) pen.line[it] / zoom else pen.line[it] },
+        FloatArray(pen.count * 2) { (if (it % 2 == 0) pen.handX(it / 2) else pen.handY(it / 2)) / zoom })
 }

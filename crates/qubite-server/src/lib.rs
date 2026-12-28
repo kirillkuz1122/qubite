@@ -439,6 +439,7 @@ impl AppState {
         ink::put_pdf,
         ink::get_pdf,
         ink::ask,
+        ink::talk::talk,
         ink::board::find,
         ink::board::fresh,
         ink::files::put,
@@ -536,6 +537,7 @@ impl AppState {
         command::DispatchStatus,
         command::DispatchRequest,
         command::DispatchResult,
+        command::AgentTicket,
         command::ReclassifyRequest,
         inbox::CommandTranscript,
         pult::PultBoard,
@@ -618,6 +620,7 @@ impl AppState {
         inbox::InboxItemDetail,
         inbox::CaptureRequest,
         inbox::VoicePrefs,
+        inbox::VoiceChoice,
         voice_key::VoiceKey,
         voice_key::VoiceKeyInput,
         inbox::VoiceMethod,
@@ -789,6 +792,10 @@ impl AppState {
         ink::InkPage,
         ink::InkAsk,
         ink::InkAskTurn,
+        ink::talk::InkTalk,
+        ink::talk::InkWant,
+        ink::talk::InkPace,
+        ink::talk::InkTalked,
         ink::InkAnswer,
         ink::board::InkBoardAsk,
         ink::board::InkBoard,
@@ -1357,6 +1364,10 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .route(
             "/api/v1/ink/ask",
             post(ink::ask).layer(DefaultBodyLimit::max(ink::MAX_ASK_BODY)),
+        )
+        .route(
+            "/api/v1/ink/talk",
+            post(ink::talk::talk).layer(DefaultBodyLimit::max(ink::talk::MAX_BODY)),
         )
         .route(
             "/api/v1/ink/{id}",

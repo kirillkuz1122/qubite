@@ -1,12 +1,21 @@
 package online.qubiteapp.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -21,6 +30,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,6 +39,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -40,15 +53,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -68,6 +85,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -260,15 +278,46 @@ fun <T> Segmented(options: List<Pair<T, String>>, value: T, onPick: (T) -> Unit,
     }
 }
 
-/** Один из фильтров в ряду: папка, вид. */
+/** Ряд, который листают вбок. Тает у края, за которым есть ещё: иначе спрятанную кнопку не найти. [ground] — цвет под рядом. */
 @Composable
-fun Chip(text: String, on: Boolean, pick: () -> Unit) {
+fun Modifier.sideways(ground: Color = LocalColors.current.panel): Modifier {
+    val scroll = rememberScrollState()
+    return drawWithContent {
+        drawContent()
+        val wide = 32.dp.toPx(); val none = ground.copy(alpha = 0f)
+        if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(ground, none), 0f, wide), size = Size(wide, size.height))
+        if (scroll.canScrollForward) drawRect(Brush.horizontalGradient(listOf(none, ground), size.width - wide, size.width), Offset(size.width - wide, 0f), Size(wide, size.height))
+    }.horizontalScroll(scroll)
+}
+
+/** Один из фильтров в ряду: папка, вид. [role] — кнопка, если это не выбор, а действие; [on] тогда — главное из них. */
+@Composable
+fun Chip(text: String, on: Boolean, role: Role = Role.Tab, pick: () -> Unit) {
     val c = LocalColors.current; val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier.heightIn(min = 44.dp).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
-            .clickable(role = Role.Tab, onClick = pick).semantics { selected = on }.padding(horizontal = 12.dp),
+            .clickable(role = role, onClick = pick).then(if (role != Role.Button) Modifier.semantics { selected = on } else Modifier).padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) { QText(text, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
+}
+
+/** Строка настройки: [now] — что выбрано. Нажали — подробное раскрывается под ней, а если не поместилось, окно подвигается к нему само. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Unfold(label: String, now: String, open: Boolean, onOpen: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalColors.current; val scope = rememberCoroutineScope(); val near = remember { BringIntoViewRequester() }
+    val turn by animateFloatAsState(if (open) 180f else 0f, Motion.sheet, label = "unfold")
+    val size = spring(Motion.sheet.dampingRatio, Motion.sheet.stiffness, IntSize.VisibilityThreshold)
+    Column(Modifier.bringIntoViewRequester(near).onSizeChanged { if (open) scope.launch { near.bringIntoView() } }) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onOpen(!open) }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            QText(label, QText.ui, c.ink, Modifier.weight(1f)); QText(now, QText.small, c.orangeInk, maxLines = 1)
+            DotIcon(DotIcons.Down, c.dim, modifier = Modifier.rotate(turn))
+        }
+        AnimatedVisibility(open, enter = expandVertically(size) + fadeIn(Motion.sheet), exit = shrinkVertically(size) + fadeOut(Motion.sheet)) { Column(Modifier.padding(bottom = 8.dp), content = content) }
+    }
 }
 
 /** Ползунок с подписью и значением. */

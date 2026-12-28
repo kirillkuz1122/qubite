@@ -12,6 +12,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -53,6 +54,7 @@ import online.qubiteapp.app.ink.engine.RuleOnScreen
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Snapper
 import online.qubiteapp.app.ink.engine.Symmetry
+import online.qubiteapp.app.ink.engine.Trio
 import online.qubiteapp.app.ink.engine.Twin
 import online.qubiteapp.app.ink.engine.crossesOut
 import online.qubiteapp.app.ink.engine.isScribble
@@ -108,6 +110,12 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onViewport: (page: Int, zoom: Float) -> Unit = { _, _ -> }
     var onAddPage: () -> Unit = {}
     var onNote: (String) -> Unit = {}
+    /** Рука взялась за лист; true — пишет или рисует, а не двигает лист или выделенное. Зовётся до первой точки линии. */
+    var onHand: (Boolean) -> Unit = {}
+    /** Обвели или выбрали пальцем — а не вставили новое: об этом и могут спросить агента. */
+    var onChosen: () -> Unit = {}
+    /** Выделенное скопировано. */
+    var onCopied: () -> Unit = {}
     /** Печатать здесь: новый текст или правка готового. */
     var onText: (Typing) -> Unit = {}
     /** Кнопка пера или жест просят то, что умеет только экран: спрятать панели. */
@@ -185,7 +193,15 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var holdX = 0f
     private var holdY = 0f
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val hold = Runnable { held() }
+    private var holdDue = 0L
+    private val hold = object : Runnable {
+        override fun run() {
+            // Планшет на миг замер, и замеры пера ещё в очереди: сначала они, иначе линия «остановилась» бы на ходу.
+            val late = holdDue > 0 && SystemClock.uptimeMillis() - holdDue > LATE_MS
+            if (late) { holdDue = 0; postDelayed(this, LATE_MS) } else held()
+        }
+    }
+    private fun waitHold() { removeCallbacks(hold); holdDue = SystemClock.uptimeMillis() + HOLD_MS; postDelayed(hold, HOLD_MS) }
 
     // --- линейка, фигуры, симметрия ---
     /** Линейка, угольник или транспортир на листе. */
@@ -248,9 +264,11 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var downX = 0f
     private var downY = 0f
     private var velocity: VelocityTracker? = null
-    /** Размах трёх пальцев в начале щипка; 0 — щипка нет или он уже сработал. */
-    private var pinch = 0f
+    private val trio = Trio(dp(26f))
+    /** Щипок тремя пальцами закончен, остальные ещё лежат: ждём, пока уйдут. */
     private var pinched = false
+    /** Где был лист, когда лёг первый палец: масштаб и сдвиг. */
+    private var home = floatArrayOf(1f, 0f, 0f)
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.5f); color = SKY; pathEffect = DashPathEffect(floatArrayOf(dp(6f), dp(4f)), 0f) }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.5f); color = 0xFF968D82.toInt() }
@@ -547,6 +565,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         drawPeople(canvas)
         rule?.let { ruler.draw(canvas, onScreen(it), scale, dark, width, height) }
         if (act == Act.Write) rail?.let { ruler.label(canvas, it.label(railX, railY, lastX, lastY, RuleOnScreen.MM * scale), lastX, lastY) }
+        drawPinch(canvas)
         if (laser.draw(canvas)) postInvalidateOnAnimation()
         sample?.let { color ->
             blot.color = Brushes.visible(color, dark)
@@ -695,6 +714,14 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         canvas.drawCircle(kx, ky, dp(6f), dot)
     }
 
+    /** Какой лист сейчас на середине экрана. */
+    val openSheet get() = reportedPage.coerceAtLeast(0)
+    private var gazeX = 0f; private var gazeY = 0f; private var gazeTime = 0L
+    /** Где на экране перо или палец: туда смотрит агент. Давно ничего не трогали — null. */
+    fun gaze(): Pair<Float, Float>? = if (gazeTime == 0L || SystemClock.uptimeMillis() - gazeTime > GAZE_MS) null else gazeX to gazeY
+    /** Перо или палец сейчас ведут по листу. */
+    val touched get() = act != Act.None || panning
+    private fun gazeAt(e: MotionEvent) { gazeX = e.x; gazeY = e.y; gazeTime = SystemClock.uptimeMillis() }
     private var reportedPage = -1
     private var reportedZoom = 0f
     private fun report() {
@@ -717,13 +744,14 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex
+        gazeAt(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                     // Замеры пера приходят сразу, а не пачкой к следующему кадру.
                     requestUnbufferedDispatch(e)
                     fingersIgnored = false; tapFingers = 0; tapMoved = false; tapTime = e.eventTime
-                    pinch = 0f; pinched = false
+                    pinched = false; trio.start(careful = false); home = floatArrayOf(scale, tx, ty)
                     downX = e.x; downY = e.y
                     velocity?.recycle(); velocity = VelocityTracker.obtain()
                     ruling = false
@@ -732,7 +760,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                     if (isPen(e, i)) penSeen(e.eventTime)
                     // Рука уже лежала на экране: её движение и случайная линия не считаются.
                     if (byFinger) abort()
-                    stopFingers(); fingersIgnored = true
+                    trio.start(careful = true); stopFingers(); fingersIgnored = true
                     if (act == Act.None) begin(e, i, finger = false)
                 } else fingerDown(e, i)
             }
@@ -742,9 +770,11 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                     if (isPen(e, i)) proximity.touched(e.eventTime)
                     release()
                 }
+                if (trio.on) { if (trio.holds(e.pointerCount - 1)) { aim(e, except = i); trio.move(e.pointerCount - 1, focusX, focusY, span) } else unpinch() }
                 if (e.actionMasked == MotionEvent.ACTION_UP) fingersUp(e) else if (panning) { aim(e, except = i); if (e.pointerCount - 1 < 2) calm() }
             }
-            MotionEvent.ACTION_CANCEL -> { abort(); stopFingers() }
+            // Жест тремя пальцами планшет иногда забирает себе (снимок экрана): что успели, то и сделали. А ладонь под пером он убирает сам.
+            MotionEvent.ACTION_CANCEL -> { if (trio.on && !trio.careful) unpinch(); trio.start(careful = false); abort(); stopFingers() }
         }
         return true
     }
@@ -754,7 +784,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (isPen(event, 0)) {
-            proximity.hovered(event.eventTime)
+            proximity.hovered(event.eventTime); gazeAt(event)
             val down = event.buttonState and PEN_BUTTONS != 0
             if (down && clicked == 0L) clicked = event.eventTime
             else if (!down && clicked != 0L) { val quick = event.eventTime - clicked < CLICK_MS; clicked = 0; if (quick && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) perform(settings.penClick) }
@@ -787,6 +817,19 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
 
     private fun fingerDown(e: MotionEvent, i: Int) {
+        if (e.pointerCount >= 3 && !loupe && !pinched && (act == Act.None || byFinger)) {
+            // Три пальца почти разом — это не ладонь: их слушаем, даже когда рядом висит перо.
+            val together = e.eventTime - tapTime < TOGETHER_MS; val near = proximity.near(e.eventTime)
+            if (trio.on || !fingersIgnored && !near || together && (0 until e.pointerCount).none { e.getTouchMajor(it) > dp(PALM) }) {
+                if (byFinger && act != Act.None) abort()
+                // Первые два пальца могли успеть сдвинуть лист: вернуть.
+                if (!trio.on) { trio.start(careful = near); if (together) { scale = home[0]; tx = home[1]; ty = home[2] } }
+                fingersIgnored = false; panning = true; ruling = false; tapFingers = maxOf(tapFingers, e.pointerCount)
+                removeCallbacks(press); dropSwipe(0f); scroller.forceFinished(true)
+                aim(e); trio.move(e.pointerCount, focusX, focusY, span); calm()
+                return
+            }
+        }
         if (fingersIgnored) return
         if (act != Act.None && !byFinger) return
         if (proximity.near(e.eventTime)) { fingersIgnored = true; return }
@@ -811,7 +854,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         panning = true
         freeAngle = rule?.angle ?: 0f
         aim(e)
-        if (e.pointerCount >= 3) { pinch = span; calm() }
     }
 
     private var fromEdge = false
@@ -840,18 +882,18 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (swipe == Swipe.Maybe) {
             val dx = e.x - downX; val dy = e.y - downY
             if (hypot(dx, dy) < dp(10f)) return // ещё не ясно, куда ведут
-            tapMoved = true; removeCallbacks(press)
+            tapMoved = true; removeCallbacks(press); onHand(false)
             swipe = if (abs(dy) <= abs(dx) * SLOPE && (fromEdge || !rides(dx > 0)) && swipes?.start(dx > 0) == true) Swipe.Yes else Swipe.No
             aim(e) // лист поедет отсюда, без рывка
         }
         if (swipe == Swipe.Yes) { swipes?.move(e.x - downX); return }
         val oldX = focusX; val oldY = focusY; val oldSpan = span; val oldAngle = fingersAngle
         aim(e)
-        if (!tapMoved && (hypot(focusX - oldX, focusY - oldY) > slop / 2 || hypot(e.x - downX, e.y - downY) > slop)) { tapMoved = true; removeCallbacks(press) }
+        if (!tapMoved && (hypot(focusX - oldX, focusY - oldY) > slop / 2 || hypot(e.x - downX, e.y - downY) > slop)) { tapMoved = true; removeCallbacks(press); onHand(false) }
         if (ruling) { slide(focusX - oldX, focusY - oldY, if (e.pointerCount > 1) fingersAngle - oldAngle else 0f); return }
-        // Тремя пальцами лист не двигают: сжали — скопировали выделенное, развели — вставили.
-        if (e.pointerCount >= 3 && !loupe) { pinching(); return }
-        if (pinched) return
+        // Тремя пальцами лист не двигают: свели — скопировали выделенное, развели — вставили. Пока ведут, видно, что будет.
+        if (trio.on) { trio.move(e.pointerCount, focusX, focusY, span); pinching(e.eventTime); return }
+        if (pinched || e.pointerCount >= 3 && !loupe) return
         if (loupe) { tx += focusX - oldX; ty += focusY - oldY; framed = framed?.let { (page) -> Triple(page, ux(page, 0f), uy(page, 0f)) }; onSlide(); postInvalidateOnAnimation(); return }
         if (e.pointerCount > 1 && oldSpan > dp(12f) && span > dp(12f)) {
             val next = (scale * span / oldSpan).coerceIn(minScale, maxScale)
@@ -864,10 +906,41 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         constrain(); postInvalidateOnAnimation()
     }
 
-    private fun pinching() {
-        if (pinched || pinch <= 0f || doc.closed) return
-        if (abs(span - pinch) > slop) tapMoved = true
-        if (span < pinch * .72f) { pinched = true; copyOut() } else if (span > pinch * 1.35f) { pinched = true; paste(focusX, focusY) }
+    /** Что тремя пальцами вставится (разводят) или скопируется (сводят). */
+    private fun held(opening: Boolean): List<InkItem> = if (opening) InkClipboard.items else selection?.items.orEmpty()
+
+    private fun pinching(time: Long) {
+        if (proximity.near(time)) trio.careful = true
+        if (abs(trio.pull) > Trio.SEEN) tapMoved = true
+        // Толчок в пальцы: жест засчитан, можно отпускать.
+        val ready = abs(trio.pull) >= 1 && held(trio.pull > 0).isNotEmpty()
+        if (ready && !ticked) buzz()
+        ticked = ready
+        postInvalidateOnAnimation()
+    }
+    private var ticked = false
+
+    /** Пальцы щипка отрываются: сделать, что вышло. */
+    private fun unpinch() {
+        val pull = trio.pull; val careful = trio.careful
+        trio.start(careful = false); ticked = false; postInvalidateOnAnimation()
+        if (abs(pull) < 1) return
+        pinched = true; tapMoved = true
+        // Рядом перо, а копировать или вставлять нечего — скорее всего, это легла ладонь: молчим.
+        if (doc.closed || careful && held(pull > 0).isEmpty()) return
+        if (pull > 0) paste(trio.x, trio.y) else copyOut()
+    }
+
+    /** Пока тремя пальцами разводят или сводят, под ними видно, что вставится или скопируется. */
+    private fun drawPinch(canvas: Canvas) {
+        val pull = abs(trio.pull).coerceAtMost(1f); val items = held(trio.pull > 0)
+        if (!trio.on || pull < Trio.SEEN || doc.closed) return
+        val box = items.box() ?: return; val k = scale * if (trio.pull > 0) .35f + .65f * pull else 1f - .6f * pull
+        val layer = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (230 * pull).toInt())
+        canvas.translate(trio.x, trio.y); canvas.scale(k, k); canvas.translate(-box.cx, -box.cy)
+        // Большое — рамкой: рисовать тысячи штрихов на каждый кадр незачем.
+        if (items.size <= GHOST) for (one in items) painter.draw(canvas, one, k, dark) else canvas.drawRect(box.left, box.top, box.right, box.bottom, blot.apply { color = 0x5571CFFF })
+        canvas.restoreToCount(layer)
     }
 
     /** Масштаб больше не меняют: нарисовать начисто. */
@@ -892,6 +965,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         swipe = Swipe.No
         calm()
         val quick = e.eventTime - tapTime < TAP_MS && !tapMoved
+        if (quick) onHand(false)
         when {
             pinched || loupe -> {}
             ruling -> if (quick && tapFingers == 1) straighten()
@@ -906,6 +980,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                         // Пальцем по картинке или тексту — выделить: лассо для них не нужно.
                         val hit = content?.items?.lastOrNull { it is Framed && content.free(it) && it.frame.contains(ux(at, e.x), uy(at, e.y)) }
                         select(if (at != null && content != null && hit != null) Selection(at, together(content, listOf(hit))) else null)
+                        if (hit != null) onChosen()
                     }
                 }
                 performClick()
@@ -978,10 +1053,12 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         lastX = x; lastY = y; startTime = e.eventTime
         corners()?.let { c ->
             val (kx, ky) = knob(c)
-            if (hypot(x - c[4], y - c[5]) < dp(22f)) { act = Act.Resize; take(); return }
-            if (hypot(x - kx, y - ky) < dp(22f)) { act = Act.Rotate; take(); return }
-            if (grown(checkNotNull(selectionBox())).contains(x, y)) { act = Act.Move; take(); return }
+            if (hypot(x - c[4], y - c[5]) < dp(22f)) act = Act.Resize
+            else if (hypot(x - kx, y - ky) < dp(22f)) act = Act.Rotate
+            else if (grown(checkNotNull(selectionBox())).contains(x, y)) act = Act.Move
+            if (act != Act.None) { onHand(false); take(); return }
         }
+        onHand(true)
         pinAt(x, y)?.let { act = Act.Ignore; onPin(it.id); return }
         // Во время повтора перо показывает место, а не пишет.
         onTouched?.let { tell -> act = Act.Ignore; pageAt(x, y)?.let { tell(it, ux(it, x), uy(it, y)) }; return }
@@ -1038,7 +1115,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 pen.reset(if (rail != null) settings.steady.copy(rope = false, strength = 0f) else settings.steady)
                 holdX = x; holdY = y
                 write(x, y, if (finger) .5f else e.getPressure(i), e.eventTime)
-                if (rail == null && (settings.holdShapes || settings.loopSelects)) postDelayed(hold, HOLD_MS)
+                if (rail == null && (settings.holdShapes || settings.loopSelects)) waitHold()
             }
         }
         postInvalidateOnAnimation()
@@ -1096,8 +1173,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         pen.add(lastX / density, lastY / density, pressure, (time - startTime).coerceAtLeast(0).toFloat())
         show(page)
         if (on == null && (settings.holdShapes || settings.loopSelects) && hypot(x - holdX, y - holdY) > slop) {
-            holdX = x; holdY = y
-            removeCallbacks(hold); postDelayed(hold, HOLD_MS)
+            holdX = x; holdY = y; waitHold()
         }
     }
 
@@ -1226,7 +1302,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             InkStroke.figure(kind, settings.color(kind), settings.size(kind), stuck(page, FloatArray(s.size) { if (it % 2 == 0) ux(page, s[it]) else uy(page, s[it]) }), place(page), settings.opacity(kind))
         }
         act = Act.Ignore; this.page = null
-        if (around.isNotEmpty()) { selection = Selection(page, around); outline = neat } else if (neat != null) add(page, listOf(neat) + twins.map { neat.mapped(it::x, it::y) })
+        if (around.isNotEmpty()) { selection = Selection(page, around); outline = neat; onChosen() } else if (neat != null) add(page, listOf(neat) + twins.map { neat.mapped(it::x, it::y) })
         buzz()
         postInvalidateOnAnimation()
     }
@@ -1286,7 +1362,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
 
     /** Взяли другой инструмент: фигура, которую уже не ведут, встаёт на лист. */
-    fun settleDraft() { if (act != Act.Draw) keepDraft() }
+    fun settleDraft() { val d = draft ?: return; if (act != Act.Draw && (settings.tool != Tool.Shape || settings.shape != d.kind)) keepDraft() }
 
     /** Фигура готова — на лист. */
     fun keepDraft() {
@@ -1484,7 +1560,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             if (far < dp(10f)) ringAt(page, loop[0], loop[1])?.let { loop.clear(); buzz(); onRing(it); return }
             val free = content.items.filter(content::free)
             val chosen = if (far < dp(10f)) listOfNotNull(free.lastOrNull { InkGeometry.hit(it, path[0], path[1], path[0], path[1], r) }) else InkGeometry.inside(free, path)
-            if (chosen.isNotEmpty()) selection = Selection(page, together(content, chosen))
+            if (chosen.isNotEmpty()) { selection = Selection(page, together(content, chosen)); onChosen() }
         }
         loop.clear()
         postInvalidateOnAnimation()
@@ -1623,7 +1699,15 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val PDF_PIXELS = 2_000
         const val FILL_PIXELS = 2_000f
         const val HOLD_MS = 550L
+        const val LATE_MS = 60L
         const val TAP_MS = 280L
+        /** Три пальца легли за это время — это жест, а не ладонь. */
+        const val TOGETHER_MS = 600L
+        /** Пятно касания больше этого, dp, — ладонь, а не палец. */
+        const val PALM = 130f
+        /** Больше предметов под пальцами не рисуем. */
+        const val GHOST = 400
+        const val GAZE_MS = 5_000L
         /** Палец на месте дольше этого — жест «задержал». */
         const val PRESS_MS = 480L
         /** Кнопку пера нажали и отпустили быстрее этого — щелчок. */

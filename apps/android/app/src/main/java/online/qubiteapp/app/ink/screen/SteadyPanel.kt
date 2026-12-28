@@ -4,20 +4,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -36,9 +30,6 @@ import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ui.ButtonKind
-import online.qubiteapp.app.ui.DotIcons
-import online.qubiteapp.app.ui.FloatingPanel
-import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QSlider
@@ -49,44 +40,36 @@ private fun percent(value: Float) = "${(value * 100).roundToInt()}%"
 
 /** Стабилизация пера: готовые варианты, все ползунки и сразу видно, что стало с последней линией. */
 @Composable
-fun SteadyPanel(settings: InkSettings, last: InkStroke?, again: (() -> Unit)?, close: () -> Unit) {
+fun SteadyPanel(settings: InkSettings, last: InkStroke?, again: (() -> Unit)?) = Pane("Стабилизация", wide = 420) {
     val c = LocalColors.current
     val now = settings.steady
-    FloatingPanel(Modifier.padding(8.dp).widthIn(max = 420.dp)) {
-        Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                QText("Стабилизация", QText.window, c.ink, Modifier.weight(1f))
-                IconButton(DotIcons.Close, "Закрыть", close)
-            }
-            Preview(last, now, settings.darkPaper)
-            Spacer(Modifier.height(12.dp))
-            Segmented(listOf(false to "Ровняет следом", true to "Верёвка"), now.rope, { settings.steady = now.copy(rope = it) }, Modifier.fillMaxWidth())
-            QText(
-                if (now.rope) "Линию тянет за пером на верёвке: для спокойных длинных кривых."
-                else "Линия идёт вплотную за пером и выравнивается сразу следом.",
-                QText.small, c.mute, Modifier.padding(top = 8.dp, bottom = 12.dp),
-            )
-            if (!now.rope) {
-                val on = Steady.PRESETS.firstOrNull { (_, one) -> same(one, now) }?.first
-                Segmented(Steady.PRESETS.map { it.first to it.first }, on ?: "", { name -> settings.steady = Steady.PRESETS.first { it.first == name }.second }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
-            }
-            QSlider(if (now.rope) "Длина верёвки" else "Сила", now.strength, { settings.steady = settings.steady.copy(strength = it) }, percent(now.strength))
-            if (!now.rope) {
-                QSlider("Медленная линия", now.slow, { settings.steady = settings.steady.copy(slow = it) }, percent(now.slow))
-                QSlider("Быстрая линия", now.fast, { settings.steady = settings.steady.copy(fast = it) }, percent(now.fast))
-                QText("На медленной линии видна дрожь руки, на быстрой важнее форма букв. Здесь — сколько силы достаётся каждой.", QText.small, c.mute, Modifier.padding(bottom = 8.dp))
-            }
-            QSlider("Острые углы", now.corners, { settings.steady = settings.steady.copy(corners = it) }, if (now.corners <= .02f) "скруглять" else percent(now.corners))
-            QSlider("Ровный нажим", now.pressure, { settings.steady = settings.steady.copy(pressure = it) }, percent(now.pressure))
-            QSlider("Тонкие концы", now.taper, { settings.steady = settings.steady.copy(taper = it) }, percent(now.taper))
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (again != null) QButton("Сгладить выделенное", again, kind = ButtonKind.Fill)
-                QButton("Как было сначала", { settings.steady = Steady.CALM }, kind = ButtonKind.Quiet)
-            }
-            if (again == null) QText("Уже написанное тоже можно сгладить: обведите его лассо и откройте это окно.", QText.small, c.dim, Modifier.padding(top = 8.dp))
-        }
+    Preview(last, now, settings.darkPaper)
+    Spacer(Modifier.height(12.dp))
+    Segmented(listOf(false to "Ровняет следом", true to "Верёвка"), now.rope, { settings.steady = now.copy(rope = it) }, Modifier.fillMaxWidth())
+    QText(
+        if (now.rope) "Линию тянет за пером на верёвке: для спокойных длинных кривых."
+        else "Линия идёт вплотную за пером и выравнивается сразу следом.",
+        QText.small, c.mute, Modifier.padding(top = 8.dp, bottom = 12.dp),
+    )
+    if (!now.rope) {
+        val on = Steady.PRESETS.firstOrNull { (_, one) -> same(one, now) }?.first
+        Segmented(Steady.PRESETS.map { it.first to it.first }, on ?: "", { name -> settings.steady = Steady.PRESETS.first { it.first == name }.second }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
     }
+    QSlider(if (now.rope) "Длина верёвки" else "Сила", now.strength, { settings.steady = settings.steady.copy(strength = it) }, percent(now.strength))
+    if (!now.rope) {
+        QSlider("Медленная линия", now.slow, { settings.steady = settings.steady.copy(slow = it) }, percent(now.slow))
+        QSlider("Быстрая линия", now.fast, { settings.steady = settings.steady.copy(fast = it) }, percent(now.fast))
+        QText("На медленной линии видна дрожь руки, на быстрой важнее форма букв. Здесь — сколько силы достаётся каждой.", QText.small, c.mute, Modifier.padding(bottom = 8.dp))
+    }
+    QSlider("Острые углы", now.corners, { settings.steady = settings.steady.copy(corners = it) }, if (now.corners <= .02f) "скруглять" else percent(now.corners))
+    QSlider("Ровный нажим", now.pressure, { settings.steady = settings.steady.copy(pressure = it) }, percent(now.pressure))
+    QSlider("Тонкие концы", now.taper, { settings.steady = settings.steady.copy(taper = it) }, percent(now.taper))
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (again != null) QButton("Сгладить выделенное", again, kind = ButtonKind.Fill)
+        QButton("Как было сначала", { settings.steady = Steady.CALM }, kind = ButtonKind.Quiet)
+    }
+    if (again == null) QText("Уже написанное тоже можно сгладить: обведите его лассо и откройте это окно.", QText.small, c.dim, Modifier.padding(top = 8.dp))
 }
 
 private fun same(a: Steady, b: Steady) = a.rope == b.rope && listOf(a.strength - b.strength, a.slow - b.slow, a.fast - b.fast, a.corners - b.corners, a.pressure - b.pressure, a.taper - b.taper).all { abs(it) < .02f }

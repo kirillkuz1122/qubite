@@ -109,7 +109,7 @@ fun GraphPanel(view: InkView, close: () -> Unit) {
     if (item == null) { LaunchedEffect(Unit) { close() }; return }
     val c = LocalColors.current
     fun put(next: Graph) = view.regraph(item, next)
-    Pane("График", close, wide = 360) {
+    Pane("График", wide = 360) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (p in item.params) key(p.name) {
                 fun set(value: Double) = put(item.with(params = item.params.map { if (it.name == p.name) it.copy(value = value) else it }))

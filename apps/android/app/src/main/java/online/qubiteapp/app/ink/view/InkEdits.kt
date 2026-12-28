@@ -5,9 +5,9 @@ import android.view.HapticFeedbackConstants
 import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
-import online.qubiteapp.app.ink.engine.PenStabilizer
 import online.qubiteapp.app.ink.engine.Steady
-import online.qubiteapp.app.ink.hand.Glyph
+import online.qubiteapp.app.ink.engine.steadied
+import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Pages
 import online.qubiteapp.app.ink.hand.Scribe
@@ -85,6 +85,12 @@ fun InkView.insertPicture(file: String, w: Int, h: Int) = insert { page, x, y, w
     listOf(Picture(file, Frame(x, y, w * k, h * k), place = place(page)))
 }
 
+/** Наклейка своего размера, [w] × [h] единиц листа; сильно приблизили — чтобы поместилась на экран. */
+fun InkView.insertSticker(file: String, w: Float, h: Float) = insert { page, x, y, wide, high ->
+    val k = minOf(1f, wide * .8f / w, high * .8f / h)
+    listOf(Picture(file, Frame(x, y, w * k, h * k), place = place(page)))
+}
+
 fun InkView.insertTable(rows: Int, columns: Int) = insert { page, x, y, wide, _ ->
     val width = minOf(wide, maxOf(300f, columns * 150f)); val table = Tables.empty(rows, columns, settings.textSize, InkStroke.INK_COLOR, Frame(x, y, width, 10f))
     listOf(table.copy(frame = Frame(x, y, width, table.frame.height), place = place(page)))
@@ -122,7 +128,7 @@ fun InkView.insertItems(items: List<InkItem>, from: String) {
 /** Вставить скопированное серединой в точку экрана. */
 fun InkView.paste(x: Float = width / 2f, y: Float = (height + topInset) / 2f) {
     val box = InkClipboard.box
-    if (box == null) { onNote("Скопированного пока нет: обведите и сожмите три пальца"); return }
+    if (box == null) { onNote("Скопированного пока нет: обведите и сведите три пальца"); return }
     finish()
     val page = pageAt(x, y)?.takeIf { it.content != null } ?: return
     if (!writable(page)) return
@@ -140,7 +146,7 @@ fun InkView.copyOut() {
     if (s == null) { onNote("Сначала обведите, что скопировать"); return }
     InkClipboard.put(s.items, doc.id)
     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    onNote("Скопировано. Разведите три пальца там, куда вставить, или «+» → «Вставить скопированное»")
+    onCopied()
 }
 
 /** У копии группы — своя группа. */
@@ -202,17 +208,11 @@ fun InkView.retable(old: Table, cells: List<List<String>>, widths: List<Float>, 
     swap(old, Tables.fit(cells, widths, old.size, old.color, head, old.frame).copy(place = old.place))
 
 /** Сгладить написанное заново: по тому, как шла рука. */
-fun InkView.steady(steady: Steady) = replace { s ->
-    val raw = (s as? InkStroke)?.raw ?: return@replace s
-    if (s.shape || raw.size < 4) return@replace s
-    val pen = PenStabilizer.again(FloatArray(raw.size) { raw[it] * s.zoom }, s.points, steady)
-    s.drawn(FloatArray(pen.count * 4) { if (it % 4 < 2) pen.line[it] / s.zoom else pen.line[it] },
-        FloatArray(pen.count * 2) { (if (it % 2 == 0) pen.handX(it / 2) else pen.handY(it / 2)) / s.zoom })
-}
+fun InkView.steady(steady: Steady) = replace { (it as? InkStroke)?.steadied(steady) ?: it }
 val InkView.steadyable get() = selection?.items?.any { it is InkStroke && it.raw != null && !it.shape } == true
 
 /** Что обведено: картинка вместе с тем, что под ней, и какое место листа на ней. */
-class Cut(val page: DocPage, val picture: Bitmap, val area: Box, val ids: Set<UUID>)
+class Cut(val page: DocPage, val picture: Bitmap, val area: Box, val ids: Set<UUID>, val strokes: List<InkStroke> = emptyList())
 
 fun InkView.selectionPicture(): Cut? {
     val s = selection ?: return null
@@ -220,10 +220,31 @@ fun InkView.selectionPicture(): Cut? {
     val area = if (doc.canvas) box else Box(maxOf(0f, box.left), maxOf(0f, box.top), minOf(s.page.info.width, box.right), minOf(s.page.info.height, box.bottom))
     val content = s.page.content ?: return null
     val shown = if (s.page.info.pdfPage != null) content else content.with(s.items)
-    return Cut(s.page, painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area), area, s.ids)
+    return Cut(s.page, painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area), area, s.ids, s.items.filterIsInstance<InkStroke>())
 }
 
 // ------------------------------------------------------------ проверка решения
+
+/**
+ * Открытый лист, когда ничего не обвели: до последней написанной строки, чтобы буквы были крупнее. У черновика — то, что видно
+ * на экране. Прошлые пометки агента не попадают: он принял бы их за написанное. null — смотреть не на что.
+ */
+fun InkView.sheetPicture(): Cut? {
+    finish()
+    val page = doc.pages.getOrNull(if (doc.canvas) 0 else openSheet) ?: return null; val content = page.content ?: return null
+    val notes = content.layers.indices.filter { content.layers[it].name == CHECKED || content.layers[it].name == COMPARED }.toSet()
+    val items = content.items.filter { it.place.layer !in notes }
+    val written = items.box()
+    if (written == null && page.info.pdfPage == null) return null
+    val area = if (doc.canvas) {
+        val seen = Box(ux(page, 0f), uy(page, topInset.toFloat()), ux(page, width.toFloat()), uy(page, height.toFloat()))
+        val near = items.filter { it.bounds.touches(seen) }.box() ?: return null
+        near.grown(24f).let { Box(maxOf(it.left, seen.left), maxOf(it.top, seen.top), minOf(it.right, seen.right), minOf(it.bottom, seen.bottom)) }
+    } else Box(0f, 0f, page.info.width, if (page.info.pdfPage != null) page.info.height else ((written?.bottom ?: 0f) + 48f).coerceIn(page.info.height / 4, page.info.height))
+    return Cut(page, painter.picture(page.info, content.with(items), page.picture, doc.canvas, SHEET, area), area, items.mapTo(HashSet()) { it.id }, items.filterIsInstance<InkStroke>())
+}
+/** Ширина картинки листа для агента. */
+private const val SHEET = 1_400
 
 private const val CHECKED = "Проверка"
 private const val COMPARED = "Сравнение"
@@ -316,7 +337,7 @@ fun InkView.rescheme(old: Scheme, new: Scheme) = swap(old, new)
  * Написать почерком человека: на этом листе — под тем, что уже есть, дальше — на следующих. Одним шагом отмены, а на экране
  * буквы появляются по одной ([InkView.onScribed]).
  */
-fun InkView.writeByHand(notes: List<Note>, glyphs: Map<String, List<Glyph>>, look: Scribe.Look, seed: Int) {
+fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: Int) {
     finish()
     val first = pageAt(width / 2f, (height + topInset) / 2f)?.takeIf { it.content != null } ?: doc.pages.firstOrNull { it.content != null } ?: return
     if (!writable(first)) return
@@ -332,8 +353,8 @@ fun InkView.writeByHand(notes: List<Note>, glyphs: Map<String, List<Glyph>>, loo
         return Pages.Place(left, page.info.width - 36f, Math.ceil((from + look.height * 1.5f) / rule.toDouble()).toFloat() * rule - rule * .12f, low, step)
     }
     val used = first.items.box()?.bottom
-    val heads = Scribe(glyphs, look.copy(height = look.height * 1.25f, color = if (look.color == InkStroke.INK_COLOR) 0xFF1F5FBF.toInt() else look.color), seed + 1)
-    val laid = Pages(Scribe(glyphs, look, seed), heads, look.height).lay(notes) { n ->
+    val heads = Scribe(hand, look.copy(height = look.height * 1.25f, color = if (look.color == InkStroke.INK_COLOR) 0xFF1F5FBF.toInt() else look.color), seed + 1)
+    val laid = Pages(Scribe(hand, look, seed), heads, look.height).lay(notes) { n ->
         if (n == 0) free += first else {
             // Следующий чистый лист, а нет — новый такой же.
             val next = doc.pages.getOrNull(doc.pages.indexOf(free.last()) + 1)?.takeIf { it.content != null && it.items.isEmpty() && it.info.pdfPage == null }

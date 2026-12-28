@@ -35,6 +35,7 @@ import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Gone
+import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkCodec
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStore
@@ -312,11 +313,12 @@ object InkSync {
     }
 
     /** Текст, который читать не надо: он напечатан. */
-    private fun printed(item: InkItem) = when (item) {
+    fun printed(item: InkItem) = when (item) {
         is TextBox -> item.text
-        is Card -> "${item.title} ${item.note}"
-        is Table -> item.cells.joinToString(" ") { it.joinToString(" ") }
-        is Scheme -> item.nodes.joinToString(" ") { it.text }
+        is Card -> "${item.title} ${item.note}".trim()
+        is Table -> item.cells.joinToString("\n") { it.joinToString(" | ") }
+        is Scheme -> item.nodes.joinToString("\n") { it.text }
+        is Graph -> item.curves.joinToString("\n") { it.text }
         else -> ""
     }
 
@@ -326,7 +328,8 @@ object InkSync {
     private fun shrink(picture: Bitmap): Bitmap =
         if (picture.width <= COVER) picture else Bitmap.createScaledBitmap(picture, COVER, (picture.height.toLong() * COVER / picture.width).toInt().coerceAtLeast(1), true)
 
-    private fun webp(picture: Bitmap) = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }.toByteArray()
+    /** Обложка, лист для агента: втрое легче PNG, а рукопись читается так же. */
+    fun webp(picture: Bitmap) = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }.toByteArray()
     fun png(picture: Bitmap): ByteArray = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     fun base64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
 

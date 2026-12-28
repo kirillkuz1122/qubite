@@ -30,7 +30,7 @@ class QColors(
     val bg: Color, val bg2: Color, val panel: Color, val panel2: Color,
     val ink: Color, val mute: Color, val dim: Color,
     val line: Color, val line2: Color, val faint: Color,
-    val orange: Color, val orangeInk: Color, val sky: Color, val green: Color, val red: Color, val redInk: Color,
+    val orange: Color, val orangeInk: Color, val sky: Color, val green: Color, val yellow: Color, val red: Color, val redInk: Color,
     val onAccent: Color, val veil: Color, val orangeHover: Color,
 )
 
@@ -39,7 +39,7 @@ val DarkColors = QColors(
     bg = Color(0xFF100F0D), bg2 = Color(0xFF0A0908), panel = Color(0xFF1B1916), panel2 = Color(0xFF24211D),
     ink = Color(0xFFF3EDE3), mute = Color(0xFFA59C90), dim = Color(0xFF968D82),
     line = Color(0x1FF3EDE3), line2 = Color(0x42F3EDE3), faint = Color(0x29F3EDE3),
-    orange = Color(0xFFFF9852), orangeInk = Color(0xFFFF9852), sky = Color(0xFF71CFFF), green = Color(0xFF90DEA5),
+    orange = Color(0xFFFF9852), orangeInk = Color(0xFFFF9852), sky = Color(0xFF71CFFF), green = Color(0xFF90DEA5), yellow = Color(0xFFFFE163),
     red = Color(0xFFF08B85), redInk = Color(0xFFF08B85), onAccent = Color(0xFF100F0D), veil = Color(0x80000000), orangeHover = Color(0xFFFFAD74),
 )
 
@@ -48,7 +48,7 @@ val LightColors = QColors(
     bg = Color(0xFFF3EEE5), bg2 = Color(0xFFE9E2D6), panel = Color(0xFFFFFCF6), panel2 = Color(0xFFEBE4D8),
     ink = Color(0xFF1F1A17), mute = Color(0xFF5D5650), dim = Color(0xFF665E56),
     line = Color(0x1F1F1A17), line2 = Color(0x421F1A17), faint = Color(0x291F1A17),
-    orange = Color(0xFFF7883E), orangeInk = Color(0xFF9C4A12), sky = Color(0xFF3EA9E8), green = Color(0xFF3FAE69),
+    orange = Color(0xFFF7883E), orangeInk = Color(0xFF9C4A12), sky = Color(0xFF3EA9E8), green = Color(0xFF3FAE69), yellow = Color(0xFFEDB500),
     red = Color(0xFFC33F38), redInk = Color(0xFFB0352F), onAccent = Color(0xFF1F1A17), veil = Color(0x99F3EEE5), orangeHover = Color(0xFFE9772B),
 )
 

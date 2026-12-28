@@ -19,6 +19,33 @@ export function reclassifyCommand(id: string, kind: CommandKind) {
   );
 }
 
+/** Сколько ждать ответа агента: он думает основательно и делает дело по шагам. */
+const AGENT_WAIT_MS = 180_000;
+const AGENT_POLL_MS = 1_500;
+
+/**
+ * Дождаться ответа агента на поручение. Отвечает он в своём разговоре, а человек спрашивал здесь.
+ * `null` — не дождались: ответ будет в разделе «Агент».
+ */
+export async function agentReply(
+  ticket: components['schemas']['AgentTicket'],
+  alive: () => boolean,
+): Promise<string | null> {
+  for (let waited = 0; waited < AGENT_WAIT_MS && alive(); waited += AGENT_POLL_MS) {
+    await new Promise((resolve) => setTimeout(resolve, AGENT_POLL_MS));
+    try {
+      const chat = await must(
+        api.GET('/api/v1/agent/chat', { params: { query: { after: ticket.seq, limit: 50 } } }),
+      );
+      const reply = chat.messages.find((message) => message.reply_to === ticket.id);
+      if (reply) return reply.text;
+    } catch {
+      // Связь мигнула — спросим ещё раз.
+    }
+  }
+  return null;
+}
+
 export async function answerFromPult(number: number, answer: string, id: string) {
   const text = answer.trim();
   try {

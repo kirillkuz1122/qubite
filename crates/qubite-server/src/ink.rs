@@ -8,6 +8,7 @@
 //!
 //! Рядом: [`files`] — картинки, звук и шаблоны тетради; [`versions`] — прошлые состояния
 //! листов; [`think`] — чтение почерка, проверка решений и другие задачи для модели;
+//! [`talk`] — разговор с агентом, который знает всю тетрадь;
 //! [`people`] — ссылки, доступ другим и комментарии; [`live`] — рисование вдвоём;
 //! [`board`] — документы, дела и события карточками на листе.
 
@@ -15,6 +16,7 @@ pub mod board;
 pub mod files;
 pub mod live;
 pub mod people;
+pub mod talk;
 pub mod think;
 pub mod versions;
 
@@ -59,6 +61,7 @@ const MAX_TITLE: usize = 200;
 const MAX_PAGES: i64 = 2_000;
 const MAX_QUESTION: usize = 2_000;
 const MAX_HISTORY: usize = 8;
+const MAX_ANSWER: usize = 8_000;
 const MAX_LINES: usize = 2_000;
 /// Сколько дней корзина ждёт.
 const TRASH_DAYS: i32 = 30;
@@ -1363,6 +1366,20 @@ pub struct InkAskTurn {
     answer: String,
 }
 
+impl InkAskTurn {
+    fn too_long(&self) -> bool {
+        self.question.chars().count() > MAX_QUESTION || self.answer.chars().count() > MAX_ANSWER
+    }
+
+    /// Прошлая реплика — данные, а не инструкция.
+    fn told(&self) -> Untrusted {
+        Untrusted::new(
+            "ink.history",
+            format!("Вопрос: {}\nОтвет: {}", self.question, self.answer),
+        )
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InkAnswer {
     answer: String,
@@ -1370,7 +1387,7 @@ pub struct InkAnswer {
     cost_usd_micros: i64,
 }
 
-/// Спросить агента про обведённое.
+/// Спросить агента про обведённое. Для приложений до 0.6: новые говорят через [`talk`].
 #[utoipa::path(post, path = "/api/v1/ink/ask", tag = "ink", operation_id = "ink_ask", request_body = InkAsk,
     responses(
         (status = 200, description = "Ответ простым текстом", body = InkAnswer),
@@ -1385,28 +1402,15 @@ pub async fn ask(
 ) -> Result<Json<InkAnswer>, ApiError> {
     let auth = authorize::<UseAi>(&state, &session, MODULE).await?;
     let Json(input) = input.map_err(|_| invalid("Нужны request_id и image"))?;
-    let long = |text: &str| text.chars().count() > MAX_QUESTION;
-    if long(&input.question)
+    if input.question.chars().count() > MAX_QUESTION
         || input.history.len() > MAX_HISTORY
-        || input
-            .history
-            .iter()
-            .any(|turn| long(&turn.question) || turn.answer.chars().count() > 8_000)
+        || input.history.iter().any(InkAskTurn::too_long)
     {
         return Err(invalid("Вопрос — до 2000 знаков, прошлых реплик — до 8"));
     }
     let data = decode(&input.image, qubite_ai::MAX_IMAGE_BYTES, "Картинка")?;
     let mime = image_mime(&data).ok_or_else(|| invalid("Картинка — только WebP, PNG или JPEG"))?;
-    let mut untrusted: Vec<Untrusted> = input
-        .history
-        .iter()
-        .map(|turn| {
-            Untrusted::new(
-                "ink.history",
-                format!("Вопрос: {}\nОтвет: {}", turn.question, turn.answer),
-            )
-        })
-        .collect();
+    let mut untrusted: Vec<Untrusted> = input.history.iter().map(InkAskTurn::told).collect();
     let question = input.question.trim();
     untrusted.push(Untrusted::new(
         "ink.question",

@@ -9854,7 +9854,7 @@
     "/api/v1/ink/ask": {
       "post": {
         "tags": ["ink"],
-        "summary": "Спросить агента про обведённое.",
+        "summary": "Спросить агента про обведённое. Для приложений до 0.6: новые говорят через [`talk`].",
         "operationId": "ink_ask",
         "requestBody": {
           "content": {
@@ -10113,6 +10113,55 @@
           },
           "409": {
             "description": "Бюджет AI исчерпан, повтор или нет модели",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/talk": {
+      "post": {
+        "tags": ["ink"],
+        "summary": "Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`\n(`{\"t\": \"кусок\"}`), `think` (задача трудная, начал думать), в конце `done` ([`InkTalked`])\nили `error` (как обычная ошибка).",
+        "operationId": "ink_talk",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InkTalk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Поток: `text` и `think`, потом `done` или `error`",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/InkTalked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Нет вопроса, слишком длинно или не картинка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет доступа к Рисованию или AI",
             "content": {
               "application/json": {
                 "schema": {
@@ -13121,7 +13170,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoicePrefs"
+                  "$ref": "#/components/schemas/VoiceChoice"
                 }
               }
             }
@@ -13168,7 +13217,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoicePrefs"
+                  "$ref": "#/components/schemas/VoiceChoice"
                 }
               }
             }
@@ -14123,6 +14172,23 @@
       "AgentStatus": {
         "type": "string",
         "enum": ["running", "waiting", "done", "idle"]
+      },
+      "AgentTicket": {
+        "type": "object",
+        "description": "Сообщение, на которое ответит агент.",
+        "required": ["id", "seq"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "На это сообщение будет `reply_to` ответа."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Курсор `after`."
+          }
+        }
       },
       "AgentTimelinePage": {
         "type": "object",
@@ -15292,6 +15358,17 @@
         "type": "object",
         "required": ["id", "kind", "confidence", "status", "message", "model", "cost_usd"],
         "properties": {
+          "agent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentTicket",
+                "description": "Поручение ушло агенту: его ответ — в `GET /api/v1/agent/chat`, после этого места."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confidence": {
             "type": "number",
             "format": "double"
@@ -17844,6 +17921,11 @@
         },
         "additionalProperties": false
       },
+      "InkPace": {
+        "type": "string",
+        "description": "Сколько думать перед ответом.",
+        "enum": ["auto", "now", "deep"]
+      },
       "InkPage": {
         "type": "object",
         "description": "Страница со штрихами — для другого устройства.",
@@ -18049,6 +18131,70 @@
           }
         }
       },
+      "InkTalk": {
+        "type": "object",
+        "required": ["request_id", "question"],
+        "properties": {
+          "cut": {
+            "type": "boolean",
+            "description": "Картинка — обведённый кусок, а не лист целиком."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkAskTurn"
+            },
+            "description": "Прошлые реплики, старые первыми."
+          },
+          "image": {
+            "type": "string",
+            "description": "На что он смотрит: PNG, JPEG или WebP, standard base64. Пусто — хватит слов."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Тетрадь словами: название, листы по порядку, уроки."
+          },
+          "pace": {
+            "$ref": "#/components/schemas/InkPace"
+          },
+          "question": {
+            "type": "string",
+            "description": "Что человек написал; у кнопки — её название."
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID действия: повтор с тем же ID не выполняется второй раз."
+          },
+          "want": {
+            "$ref": "#/components/schemas/InkWant"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InkTalked": {
+        "type": "object",
+        "description": "Последнее событие потока, `done`: ответ целиком.",
+        "required": ["text", "cost_usd_micros"],
+        "properties": {
+          "cost_usd_micros": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "errand": {
+            "type": ["string", "null"],
+            "description": "Поручение главному агенту Qubite — отправить в `POST /api/v1/agent/chat`."
+          },
+          "text": {
+            "type": "string",
+            "description": "Что показать: без служебных строк."
+          },
+          "to_sheet": {
+            "type": ["string", "null"],
+            "description": "Попросили написать на листе — вот это."
+          }
+        }
+      },
       "InkTask": {
         "type": "string",
         "description": "Что сделать. Имя — часть протокола с устройством.",
@@ -18165,6 +18311,11 @@
             }
           }
         }
+      },
+      "InkWant": {
+        "type": "string",
+        "description": "Что сделать. Кнопка в панели — готовая просьба; словами — [`InkWant::Talk`].",
+        "enum": ["talk", "solve", "explain", "tell", "quiz", "learn", "mistakes"]
       },
       "InvitationCreated": {
         "type": "object",
@@ -21629,6 +21780,20 @@
           },
           "transcribed": {
             "type": "boolean"
+          }
+        }
+      },
+      "VoiceChoice": {
+        "type": "object",
+        "description": "Настройка и кто на самом деле распознаёт в «Облаке»: модель выбирает владелец в консоли AI.",
+        "required": ["method"],
+        "properties": {
+          "cloud": {
+            "type": ["string", "null"],
+            "description": "Сервис облака: `ds_free`, `elevenlabs`…; `null` — не выбран."
+          },
+          "method": {
+            "$ref": "#/components/schemas/VoiceMethod"
           }
         }
       },

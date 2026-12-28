@@ -62,18 +62,18 @@ import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.SheetRow
 
 /** Что в правой панели. */
-enum class SideTab(val title: String) { Pages("Листы"), Layers("Слои"), Talk("Комментарии"), Lesson("Урок") }
+enum class SideTab(val title: String) { Agent("Нейт"), Pages("Листы"), Layers("Слои"), Talk("Комментарии"), Lesson("Урок") }
 
 /**
- * Две боковые панели экрана рисования: слева — свои рисунки, справа — листы, слои, комментарии и урок этого рисунка.
+ * Две боковые панели экрана рисования: слева — свои рисунки, справа — агент, листы, слои, комментарии и урок этого рисунка.
  * Открываются кнопкой или свайпом с листа и им же закрываются (D-1103: «потянуть и вернуть»).
  */
 @Stable
-class SideMenus(scope: CoroutineScope, width: Float, first: SideTab, /** Скорость пальца, с которой это уже бросок, px/с. */ private val fast: Float) : Swipes {
+class SideMenus(scope: CoroutineScope, width: Float, /** Скорость пальца, с которой это уже бросок, px/с. */ private val fast: Float) : Swipes {
     val left = Glide(scope).apply { size = width }
     val right = Glide(scope).apply { size = width }
-    var tab by mutableStateOf(first)
-    /** Правую панель можно показать: на листе нет другой (вопрос агенту, текст урока). */
+    var tab by mutableStateOf(SideTab.Agent)
+    /** Правую панель можно показать: на листе нет другой (текст урока, лупа). */
     var free = true
     /** Перед тем как показать: убрать окошки, которые она закроет. */
     var onShow: () -> Unit = {}

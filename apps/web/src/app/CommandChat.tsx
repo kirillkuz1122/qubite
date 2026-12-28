@@ -8,6 +8,12 @@ function cost(value: number) {
   return `$${value.toLocaleString('ru', { maximumFractionDigits: 6 })}`;
 }
 
+/** «ds_free:deepseek-v4.1-flash» — человеку хватит имени модели; у бесплатной цены нет. */
+function byline(model: string, micros: number) {
+  const name = model.slice(model.indexOf(':') + 1);
+  return ` · ${name}${micros > 0 ? ` · ${cost(micros / 1_000_000)}` : ''}`;
+}
+
 export function CommandChat({
   turns,
   wide,
@@ -61,10 +67,26 @@ export function CommandChat({
                   <span>
                     <i className="q-dot" /> Диспетчер
                   </span>
-                  {result.model && ` · ${result.model} · ${cost(result.cost_usd / 1_000_000)}`}
+                  {result.model && byline(result.model, result.cost_usd)}
                 </p>
                 <p className="command-bubble command-agent">{result.message}</p>
               </div>
+              {result.agent && (
+                <div aria-live="polite">
+                  <p className="command-byline">
+                    <span>
+                      <i className="q-dot" /> Агент
+                    </span>
+                  </p>
+                  {turn.reply === undefined ? (
+                    <Note>Делает…</Note>
+                  ) : (
+                    <p className="command-bubble command-agent">
+                      {turn.reply ?? 'Ещё не закончил: ответ будет в разделе «Агент».'}
+                    </p>
+                  )}
+                </div>
+              )}
               {result.status === 'needs_confirm' && (
                 <div className="command-actions">
                   <span>

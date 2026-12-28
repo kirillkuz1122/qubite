@@ -111,7 +111,7 @@ const PROTOCOL: &str = r#"Данные приходят отдельными б�
 
 Ответь ОДНИМ JSON-объектом, без текста вокруг:
 {"say": "что ответить владельцу — коротко, по-русски", "tools": [{"tool": "memory.add", "args": {"path": "Память.md", "text": "…"}, "why": "почему", "skill": "навык, если делаешь по нему"}]}
-"tools" можно не писать; "skill" — только когда действуешь по навыку. Нужно что-то прочитать (files.read, task.search…) — вызови и оставь "say" пустым: получишь результаты и ответишь следующим ходом. За один ответ — не больше 8 вызовов.
+"tools" можно не писать; "skill" — только когда действуешь по навыку. Инструменты вызывай только этим полем, а не своей разметкой вызова функций. Нужно что-то прочитать (files.read, task.search…) — вызови и оставь "say" пустым: получишь результаты и ответишь следующим ходом. За один ответ — не больше 8 вызовов.
 
 Инструменты:
 - opportunity.add {"title", "kind": "olympiad|hackathon|contest", "starts_at", "ends_at", "registration_until"?, "place"?, "url"?, "why"?} — добавить мероприятие только со слов владельца (например, Челябинск и область); даты RFC3339. Не выдумывай события и даты.
@@ -204,9 +204,69 @@ struct ToolCall {
     skill: Option<String>,
 }
 
+/// Начало разметки, которой DeepSeek зовёт инструменты по-своему.
+const NATIVE: &str = "<｜DSML｜";
+
+/// DeepSeek иногда вызывает инструменты своей разметкой вместо нашего JSON: просьба та же,
+/// поэтому выполняем её, а не показываем человеку скобки.
+///
+/// ```text
+/// <｜DSML｜ invoke name="skill.view">
+/// <｜DSML｜ parameter name="name" string="true">ДЗ к уроку</｜DSML｜ parameter>
+/// ```
+fn native_calls(text: &str) -> Option<Reply> {
+    let start = text.find(NATIVE)?;
+    let mut tools = Vec::new();
+    for call in text[start..].split("invoke name=\"").skip(1) {
+        let Some((tool, body)) = call.split_once('"') else {
+            continue;
+        };
+        let mut args = serde_json::Map::new();
+        for one in body.split("parameter name=\"").skip(1) {
+            let Some((name, rest)) = one.split_once('"') else {
+                continue;
+            };
+            let Some((kind, rest)) = rest.split_once('>') else {
+                continue;
+            };
+            let raw = rest.split("</｜DSML｜").next().unwrap_or_default();
+            let words = || Value::String(raw.to_owned());
+            let value = if kind.contains("\"false\"") {
+                serde_json::from_str(raw.trim()).unwrap_or_else(|_| words())
+            } else {
+                words()
+            };
+            args.insert(name.to_owned(), value);
+        }
+        let mut word = |name: &str| match args.remove(name) {
+            Some(Value::String(word)) => Some(word),
+            _ => None,
+        };
+        let (why, skill) = (word("why"), word("skill"));
+        let args = match args.remove("args") {
+            Some(inner @ Value::Object(_)) => inner,
+            _ => Value::Object(args),
+        };
+        tools.push(ToolCall {
+            tool: tool.to_owned(),
+            args,
+            why,
+            skill,
+        });
+    }
+    Some(Reply {
+        say: text[..start].trim().to_owned(),
+        tools,
+    })
+}
+
 /// Разобрать ответ модели. Не JSON — значит, просто слова владельцу.
 fn parse_reply(text: &str) -> Reply {
     let trimmed = text.trim();
+    // Сначала разметка: внутри неё бывает и свой JSON — аргументы вызова.
+    if let Some(reply) = native_calls(trimmed) {
+        return reply;
+    }
     let unfenced = trimmed
         .strip_prefix("```json")
         .or_else(|| trimmed.strip_prefix("```"))
@@ -888,6 +948,29 @@ mod tests {
         let reply = parse_reply("Привет! Чем помочь?");
         assert_eq!(reply.say, "Привет! Чем помочь?");
         assert!(reply.tools.is_empty());
+    }
+
+    /// Ответ, который DeepSeek прислал на самом деле (28.12.2026).
+    #[test]
+    fn native_markup_is_a_call_too() {
+        let reply = parse_reply(
+            "Сейчас посмотрю.\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"skill.view\">\n\
+             <｜DSML｜ parameter name=\"name\" string=\"true\">ДЗ к уроку</｜DSML｜ parameter>\n\
+             </｜DSML｜ invoke>\n<｜DSML｜ invoke name=\"task.create\">\n\
+             <｜DSML｜ parameter name=\"title\" string=\"true\">№ 5 > 7</｜DSML｜ parameter>\n\
+             <｜DSML｜ parameter name=\"fields\" string=\"false\">{\"due_date\": \"2027-01-01\"}</｜DSML｜ parameter>\n\
+             <｜DSML｜ parameter name=\"why\" string=\"true\">попросил</｜DSML｜ parameter>\n\
+             </｜DSML｜ invoke>\n</｜DSML｜ calls>",
+        );
+        assert_eq!(reply.say, "Сейчас посмотрю.");
+        assert_eq!(reply.tools.len(), 2);
+        assert_eq!(reply.tools[0].tool, "skill.view");
+        assert_eq!(reply.tools[0].args, json!({ "name": "ДЗ к уроку" }));
+        assert_eq!(
+            reply.tools[1].args,
+            json!({ "title": "№ 5 > 7", "fields": { "due_date": "2027-01-01" } })
+        );
+        assert_eq!(reply.tools[1].why.as_deref(), Some("попросил"));
     }
 
     #[test]
