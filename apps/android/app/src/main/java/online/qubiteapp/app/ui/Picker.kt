@@ -152,7 +152,7 @@ fun BoxScope.MenuLayer(menus: Menus) = Keep(menus.open) { menu ->
 private fun Line(menu: Menu, key: Int, one: Option, close: () -> Unit) {
     val c = LocalColors.current; val lit = menu.picker.under == key
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).picked(menu.picker, key, one.pick).clip(RoundedCornerShape(10.dp)).background(if (lit) c.panel2 else Color.Transparent)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).pointed(one.title).picked(menu.picker, key, one.pick).clip(RoundedCornerShape(10.dp)).background(if (lit) c.panel2 else Color.Transparent)
             .clickable(role = Role.RadioButton) { one.pick(); close() }.semantics { selected = one.on }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -166,7 +166,7 @@ private fun Line(menu: Menu, key: Int, one: Option, close: () -> Unit) {
 private fun Tile(menu: Menu, key: Int, one: Option, close: () -> Unit) {
     val c = LocalColors.current; val lit = menu.picker.under == key
     Column(
-        Modifier.width(76.dp).picked(menu.picker, key, one.pick).clip(RoundedCornerShape(10.dp)).background(if (lit || one.on) c.panel2 else Color.Transparent)
+        Modifier.width(76.dp).pointed(one.title).picked(menu.picker, key, one.pick).clip(RoundedCornerShape(10.dp)).background(if (lit || one.on) c.panel2 else Color.Transparent)
             .clickable(role = Role.RadioButton) { one.pick(); close() }.semantics { contentDescription = one.title; selected = one.on }.padding(4.dp, 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
     ) { Art(one, if (one.on) c.orange else c.ink); QText(one.hint ?: one.title, QText.micro, if (lit) c.ink else c.mute, maxLines = 1) }

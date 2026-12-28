@@ -49,28 +49,39 @@ object Scenes {
     private fun min1(v: Float) = v.coerceIn(0f, 1f)
 
     val pens = Scene {
-        val icons = listOf(DotIcons.Pen, DotIcons.Fountain, DotIcons.Pencil, DotIcons.Highlighter); val names = listOf("Ручка", "Перо", "Карандаш", "Маркер")
-        val rows = List(4) { wave(106f, 50f + it * 25, 150f, if (it == 3) 2f else 6f, 3f) }
-        val pen = Trip(REST, .1f); val taps = ArrayList<Span>(); val drawn = ArrayList<Span>()
-        for (i in 0..3) { pen.go(Stage.spot(icons[i]), .45f); taps += pen.tap(); drawn += pen.draw(rows[i], .95f) }
-        pen.go(Stage.spot(icons[3]), .5f); val again = pen.tap(); pen.go(o(160, 62)); val slide = pen.drag(o(212, 62), .8f); pen.go(REST, .5f); seconds = pen.now + .8f
+        val brush = Stage.spot(DotIcons.Pen); val names = listOf(DotIcons.Pen to "Ручка", DotIcons.Fountain to "Перо", DotIcons.Pencil to "Карандаш", DotIcons.Highlighter to "Маркер")
+        val rows = listOf(wave(70f, 112f, 180f, 8f, 3f), wave(70f, 140f, 180f, 3f, 2f)); val hand = Trip(REST, .2f); hand.go(brush); val first = hand.hold(.45f); val slide = hand.drag(Stage.item(brush, 2), .9f); val wait = hand.hold(.3f)
+        val one = hand.draw(rows[0], 1.1f); hand.go(brush); val again = hand.hold(.45f); val down = hand.drag(Stage.item(brush, 3), .8f); val stay = hand.hold(.3f); val two = hand.draw(rows[1], 1f); hand.go(REST, .5f); seconds = hand.now + .9f
         return@Scene {
-            tools(icons[taps.indexOfLast { t >= it.from }.coerceAtLeast(0)])
-            for (i in 0..3) {
-                val part = drawn[i].even(t); if (part <= 0) continue
-                label(names[i], o(58f, 50f + i * 25), c.mute, 8.5f)
-                when (i) {
-                    0 -> line(rows[i], part, width = 2f)
-                    1 -> for (n in 0 until 40) { val from = n / 40f; if (from < part) line(rows[i], minOf(part, from + .03f), width = 1.4f + 3.4f * abs(sin(from * 3 * PI.toFloat() * 2 + .8f)), from = from) }
-                    2 -> { line(rows[i], part, width = 2.4f, alpha = .35f); scope.drawPath(rows[i].path(part), ink, .75f, Stroke(1.5f, cap = StrokeCap.Butt, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.6f, .9f)))) }
-                    3 -> line(rows[i], part, Color(0xFFEDB500), mix(9f, 17f, slide.soft(t)), .42f)
-                }
-            }
-            val p = seen(again.from + .1f, slide.to + .7f); panel(Rect(142f, 34f, 226f, 72f), p); slider("Толщина", o(152, 46), 64f, mix(.2f, .85f, slide.soft(t)), p)
-            for (one in taps + again) ring(pen.where(one.from), one.from); pen(pen)
-            note("нажали ещё раз — настройки", again.from, slide.to + 1.2f)
+            val pen = if (t < wait.to) DotIcons.Pen else if (t < stay.to) DotIcons.Pencil else DotIcons.Highlighter; tools(DotIcons.Pen, pen)
+            line(rows[0], one.even(t), width = 2.6f, alpha = .4f); scope.drawPath(rows[0].path(one.even(t)), ink, if (one.even(t) > 0) .75f else 0f, Stroke(1.7f, cap = StrokeCap.Butt, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.6f, .9f))))
+            line(rows[1], two.even(t), Color(0xFFEDB500), 13f, .42f)
+            for ((hold, end) in listOf(first to wait, again to stay)) { val a = seen(hold.from + .28f, end.to + .1f); val y = hand.where(t).y; menu(brush, names, ((y - 33) / 17).toInt().let { if (y < 33) -1 else it.coerceAtMost(3) }, a) }
+            pen(hand); note("зажали кисть", first.from, first.to + .1f); note("ведёте, не отпуская", slide.from + .1f, slide.to); note("отпустили — взяли", wait.from + .1f, one.to); note("так же — любую другую", again.from, two.to + .8f)
         }
     }
+
+    val lean = Scene {
+        val word = word("кубик", 86f, 96f, 17f); val pen = Trip(REST, .2f); val a = pen.write(word); val rows = List(5) { i -> Track.soft(List(9) { n -> o(186 + n * 11f, 74f + i * 13 + if (n % 2 == 0) 11f else -7f) }) }
+        val spans = rows.mapIndexed { i, one -> pen.draw(if (i % 2 == 0) one else one.reversed(), .62f) }; pen.go(REST, .5f); seconds = pen.now + 1f
+        return@Scene {
+            val flat = seen(a.to + .15f, spans.last().to + .2f); tools(DotIcons.Pen, DotIcons.Pencil); write(word, a.even(t), width = 1.9f)
+            rows.forEachIndexed { i, one -> line(if (i % 2 == 0) one else one.reversed(), spans[i].even(t), width = 11f, alpha = .22f) }
+            pen(pen, lean = flat); note("прямо — тонкая линия", a.from, a.to); note("наклонили — широкая штриховка", spans.first().from - .3f, spans.last().to + 1f)
+        }
+    }
+
+    val rest = Scene {
+        val at = o(150, 116); val pen = Trip(REST, .3f); pen.go(at); val hold = pen.hold(.7f); val slide = pen.drag(o(176, 76), .8f); val wait = pen.hold(.25f); val curve = wave(96f, 118f, 130f, 14f, 1.5f); val draw = pen.draw(curve, 1.2f); pen.go(REST, .5f); seconds = pen.now + .9f
+        return@Scene {
+            val a = seen(hold.from + .5f, wait.to + .1f); val box = Rect(88f, 48f, 212f, 90f); panel(box, a)
+            listOf(DotIcons.Pen, DotIcons.Fountain, DotIcons.Pencil, DotIcons.Highlighter, DotIcons.Eraser, DotIcons.Lasso).forEachIndexed { i, one -> icon(one, o(102f + i * 19.4f, 59f), i == 0, a, size = 12f) }
+            val near = pen.where(t); for (i in 0..4) { val x = 100f + i * 19; val lit = abs(near.x - x) < 9 && near.y < 86; if (lit) dot(o(x, 78f), 8.6f, c.panel2, a); dot(o(x, 78f), if (lit) 6.6f else 5.4f, InkSettings.PALETTE[i].let { if (it == 0) ink else Color(it) }, a) }
+            icon(DotIcons.Undo, o(198f, 78f), alpha = a, size = 11f); wait(at, Span(hold.from, hold.from + .55f)); line(curve, draw.even(t), Color(InkSettings.PALETTE[4]), 3.2f)
+            pen(pen); note("поставили перо и держите", hold.from, hold.to); note("ведёте к цвету, не отрывая", slide.from, wait.to); note("и сразу пишете", draw.from, draw.to + .8f)
+        }
+    }
+
 
     val steady = Scene {
         fun path(y: Float): (Float) -> Offset = { o(70 + 180 * it, y - sin(it * 2 * PI.toFloat() * 1.6f) * 15) }
@@ -118,20 +129,20 @@ object Scenes {
     // ------------------------------------------------------------ исправлять
 
     val eraser = Scene {
-        val text = word("лишнее", 160f, 78f, 18f); val long = wave(80f, 124f, 160f, 5f, 2f)
-        val pen = Trip(REST, .2f); pen.go(Stage.spot(DotIcons.Eraser)); val tap = pen.tap(); val wipe = pen.draw(Track.soft(listOf(o(text.box.left - 6, 70f), o(130, 74), o(190, 68), o(text.box.right + 8, 74f))), 1.4f)
-        pen.go(Stage.spot(DotIcons.Eraser)); val again = pen.tap(); pen.go(o(196, 48)); val part = pen.tap(); val cut = pen.draw(Track.of(o(148, 124), o(176, 124)), .7f); pen.go(REST, .5f); seconds = pen.now + .8f
+        val text = word("лишнее", 160f, 78f, 18f); val long = wave(80f, 124f, 160f, 5f, 2f); val rubber = Stage.spot(DotIcons.Eraser)
+        val pen = Trip(REST, .2f); pen.go(rubber); val tap = pen.tap(); val wipe = pen.draw(Track.soft(listOf(o(text.box.left - 6, 70f), o(130, 74), o(190, 68), o(text.box.right + 8, 74f))), 1.4f)
+        pen.go(rubber); val again = pen.hold(.45f); val slide = pen.drag(Stage.item(rubber, 1), .7f); val part = pen.hold(.25f); val cut = pen.draw(Track.of(o(148, 124), o(176, 124)), .7f); pen.go(REST, .5f); seconds = pen.now + .8f
         return@Scene {
             tools(DotIcons.Eraser.takeIf { t > tap.from } ?: DotIcons.Pen); val at = pen.where(t)
             for (one in text.tracks) { val time = wipe.from + (wipe.to - wipe.from) * ((one.box.center.x - text.box.left + 6) / (text.box.width + 14)); line(one, width = 2f, alpha = 1 - ((t - time) / .15f).coerceIn(0f, 1f)) }
             // «Только под собой»: в линии остаётся дырка по ширине ластика.
-            val hole = cut.even(t) * 28; line(long, .5f - .062f - .004f, blue, 3f); if (hole <= 0) line(long, width = 3f, color = blue) else { line(long, .5f - 20f / 170, blue, 3f); line(long, 1f, blue, 3f, from = (.5f + (hole - 4) / 170)) }
-            val p = seen(again.from + .1f, part.to + .3f); panel(Rect(82f, 34f, 238f, 62f), p); fill(if (t > part.from) Rect(162f, 38f, 234f, 58f) else Rect(86f, 38f, 158f, 58f), c.panel2, 6f, p); label("Штрих целиком", o(122, 48), size = 7.5f, alpha = p); label("Под собой", o(198, 48), size = 7.5f, alpha = p)
+            val hole = cut.even(t) * 28; if (hole <= 0) line(long, width = 3f, color = blue) else { line(long, .5f - 20f / 170, blue, 3f); line(long, 1f, blue, 3f, from = (.5f + (hole - 4) / 170)) }
+            menu(rubber, listOf(DotIcons.Eraser to "Штрих целиком", DotIcons.Minus to "Только под собой"), if (at.y < 33) -1 else if (at.y < 50) 0 else 1, seen(again.from + .28f, part.to + .1f))
             if (pen.touches(t) && t > tap.to && (t < again.from || t > part.to)) { scope.drawCircle(c.panel.copy(alpha = .7f), 9f, at); scope.drawCircle(c.mute, 9f, at, style = Stroke(1.2f)) }
-            for (one in listOf(tap, again, part)) ring(pen.where(one.from), one.from); pen(pen)
-            note("задели — штрих исчез", wipe.from, wipe.to + .4f); note("или только под ластиком", part.from, cut.to + .9f)
+            ring(rubber, tap.from); pen(pen); note("задели — штрих исчез", wipe.from, wipe.to + .4f); note("зажали — выбрали другой", again.from, part.to); note("стирает только под собой", cut.from, cut.to + .9f)
         }
     }
+
 
     val scribble = Scene {
         val wrong = word("ашибка", 160f, 92f, 19f); val right = word("ошибка", 160f, 92f, 19f); val b = wrong.box
@@ -224,18 +235,20 @@ object Scenes {
     }
 
     val shapes = Scene {
-        val kinds = 4; val pen = Trip(REST, .2f); pen.go(Stage.spot(DotIcons.Shapes)); val tap = pen.tap(); pen.go(o(168, 52)); val pick = pen.tap(); pen.go(o(86, 78)); val pull = pen.drag(o(196, 132), 1f); pen.go(o(196, 105), .5f); val bend = pen.drag(o(236, 105), .7f); pen.go(o(280, 60), .5f); val out = pen.tap(); pen.go(REST, .5f); seconds = pen.now + .7f
+        val button = Stage.spot(DotIcons.Shapes); val cell = { i: Int -> o(button.x - 45 + i * 30, 48f) }; val pen = Trip(REST, .2f); pen.go(button); val hold = pen.hold(.45f); val slide = pen.drag(cell(2), .7f); val pick = pen.hold(.25f)
+        pen.go(o(86, 84)); val pull = pen.drag(o(196, 138), 1f); pen.go(o(196, 111), .5f); val bend = pen.drag(o(236, 111), .7f); pen.go(o(284, 74), .5f); val out = pen.tap(); pen.go(REST, .5f); seconds = pen.now + .7f
         return@Scene {
-            tools(if (t > tap.from) DotIcons.Shapes else DotIcons.Pen)
-            val k = pull.soft(t); val box = Rect(86f, 78f, mix(88f, 196f, k) + 40 * bend.soft(t), mix(80f, 132f, k)); val free = seen(pull.from, out.from + .2f)
+            tools(if (t > pick.to) DotIcons.Shapes else DotIcons.Pen); val at = pen.where(t)
+            val k = pull.soft(t); val box = Rect(86f, 84f, mix(88f, 196f, k) + 40 * bend.soft(t), mix(86f, 138f, k)); val free = seen(pull.from, out.from + .2f)
             if (k > 0) scope.drawRect(ink, box.topLeft, box.size, style = Stroke(2.3f, join = StrokeJoin.Round))
-            for (at in listOf(box.topLeft, box.topRight, box.bottomLeft, box.bottomRight, box.centerRight, box.centerLeft, box.topCenter, box.bottomCenter)) { dot(at, 3.8f, c.panel, free); if (free > 0) scope.drawCircle(c.orange.copy(alpha = free), 3.8f, at, style = Stroke(1.5f)) }
-            val p = seen(tap.from + .1f, pick.to + .15f); panel(Rect(80f, 34f, 240f, 70f), p)
-            for (i in 0 until kinds) { val mid = o(104f + i * 37, 52f); val on = i == 1 && t < pick.from || i == 2 && t >= pick.from; if (p > 0 && i == 2 && t >= pick.from) fill(Rect(mid.x - 16, 37f, mid.x + 16, 67f), c.panel2, 6f, p); shape(i, mid, if (on && i == 2) c.orange else c.ink, p) }
-            for (one in listOf(tap, pick, out)) ring(pen.where(one.from), one.from); pen(pen)
-            note("тяните от угла до угла", pull); note("точки — поправить", bend.from - .3f, bend.to + .2f); note("коснулись в стороне — готово", out.from, out.to + 1.1f)
+            for (one in listOf(box.topLeft, box.topRight, box.bottomLeft, box.bottomRight, box.centerRight, box.centerLeft, box.topCenter, box.bottomCenter)) { dot(one, 3.8f, c.panel, free); if (free > 0) scope.drawCircle(c.orange.copy(alpha = free), 3.8f, one, style = Stroke(1.5f)) }
+            val p = seen(hold.from + .28f, pick.to + .1f); panel(Rect(button.x - 63, 31f, button.x + 63, 65f), p)
+            for (i in 0..3) { val lit = at.y > 34 && abs(at.x - cell(i).x) < 15; if (lit) fill(Rect(cell(i).x - 14, 34f, cell(i).x + 14, 62f), c.panel2, 6f, p); shape(i, cell(i), if (lit) c.orange else c.ink, p) }
+            ring(o(284, 74), out.from); pen(pen)
+            note("зажали, повели, отпустили", hold.from, pick.to); note("тяните от угла до угла", pull); note("точки — поправить", bend.from - .3f, bend.to + .2f); note("коснулись в стороне — готово", out.from, out.to + 1.1f)
         }
     }
+
     private fun Stage.shape(kind: Int, at: Offset, color: Color, alpha: Float) {
         if (alpha <= 0) return
         val line = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round); val tint = color.copy(alpha = alpha)
@@ -248,18 +261,39 @@ object Scenes {
     }
 
     val fill = Scene {
-        val house = lines(listOf(o(112, 138), o(112, 84), o(160, 50), o(208, 84), o(208, 138), o(118, 138))); val shape = Path().apply { moveTo(112f, 138f); lineTo(112f, 84f); lineTo(160f, 50f); lineTo(208f, 84f); lineTo(208f, 138f); close() }
-        val pen = Trip(REST, .3f); pen.go(Stage.spot(DotIcons.Fill)); val tap = pen.tap(); pen.go(o(160, 108)); val pour = pen.tap(); pen.wait(1f); val again = pen.tap(); pen.go(REST, .6f); seconds = pen.now + 1.1f
+        val house = lines(listOf(o(112, 146), o(112, 92), o(160, 58), o(208, 92), o(208, 146), o(118, 146))); val shape = Path().apply { moveTo(112f, 146f); lineTo(112f, 92f); lineTo(160f, 58f); lineTo(208f, 92f); lineTo(208f, 146f); close() }
+        val hand = Trip(o(60, 200), .3f); hand.go(Stage.hue(1)); val take = hand.hold(.2f); val carry = hand.drag(o(160, 112), 1f); val put = hand.hold(.15f); hand.go(Stage.hue(2), .8f); val more = hand.hold(.2f); val back = hand.drag(o(112, 112), 1f); val drop = hand.hold(.15f); hand.go(o(40, 200), .6f); seconds = hand.now + 1.2f
         return@Scene {
-            tools(if (t > tap.from) DotIcons.Fill else DotIcons.Pen)
-            fun spread(one: Span, color: Color) { val k = Trip.smooth(((t - one.from) / .55f).coerceIn(0f, 1f)); if (k > 0) inside(shape) { dot(o(160, 108), 90 * k, color, .9f) } }
-            spread(pour, Color(0xFFFFB066)); spread(again, Color(0xFF7FD8F5)); line(house, width = 2.6f)
-            for (one in listOf(tap, pour, again)) ring(pen.where(one.from), one.from); pen(pen)
-            // Щель в углу контура: заливка через неё не утекает.
-            scope.drawCircle(c.mute.copy(alpha = seen(pour.from + .4f, pour.from + 1.3f)), 8f, o(115f, 138f), style = Stroke(1.2f))
-            note("маленькая щель — не беда", pour.from + .3f, pour.from + 1.4f); note("ещё раз — другой цвет", again.from, again.to + 1.4f)
+            tools(DotIcons.Pen); val sun = Color(InkSettings.PALETTE[1]); val sky = Color(InkSettings.PALETTE[2])
+            val k = Trip.smooth(((t - put.to) / .55f).coerceIn(0f, 1f)); if (k > 0) inside(shape) { dot(o(160, 112), 96 * k, sun, .85f) }
+            line(house, color = if (t > drop.to) sky else ink, width = 2.8f); val at = hand.where(t)
+            if (t in take.to..put.to) dot(at, 15f, sun, .95f); if (t in more.to..drop.to) dot(at, 15f, sky, .95f)
+            finger(hand, seen(.4f, drop.to + .5f)); ring(o(160, 112), put.to, sun); ring(o(112, 112), drop.to, sky)
+            note("тяните цвет к листу", take.from, carry.to); note("отпустили внутри — залилось", put.to, put.to + 1.2f); note("на линии — она перекрасилась", back.from + .3f, drop.to + 1.2f)
         }
     }
+
+    val both = Scene {
+        val rough = shaky({ o(76 + 170 * it, 118 - 52 * it) }, 1.8f); val pen = Trip(REST, .3f); val a = pen.draw(rough, 1.4f); val stay = pen.hold(.5f); val more = pen.drag(o(262, 98), .8f); pen.go(REST, .5f); seconds = pen.now + 1.1f
+        val start = o(76, 118); val press = a.to + .1f
+        return@Scene {
+            val snap = ((t - press - .12f) / .18f).coerceIn(0f, 1f); val end = pen.where(minOf(t, more.to)).let { if (t < a.to) it else it }
+            if (snap <= 0) line(rough, a.even(t), width = 2.6f) else line(Track.of(70) { val u = it; mix(if (t < stay.to) rough.at(u) else start + (end - start) * u, start + (end - start) * u, snap) }, width = 2.6f, color = if (snap >= 1) blue else ink)
+            pen(pen); val f = seen(press - .3f, more.to + .2f); finger(o(56, 62), min1((t - press + .06f) * 9), f); ring(o(56, 62), press)
+            note("ведёте линию", a); note("второй рукой прижали палец", press - .1f, stay.to); note("линия ровная и тянется за пером", more.from, more.to + 1f)
+        }
+    }
+
+    val whole = Scene {
+        val text = word("конспект", 160f, 96f, 16f); val pinch = Span(1f, 1.28f); val four = pinch.to + 2.2f; seconds = four + 2.6f
+        return@Scene {
+            val near = 1 + 1.1f * (1 - Span(pinch.from + .1f, pinch.to + .25f).soft(t)); moved(zoom = near, pivot = o(160, 90)) { write(text, width = 2f) }
+            val hide = seen(four + .12f); tools(DotIcons.Pen, alpha = 1 - hide); val a = seen(pinch.from - .5f, pinch.to + .25f); val d = mix(58f, 14f, pinch.soft(t)); finger(o(160 - d, 118f), min1((t - pinch.from + .15f) * 9), a); finger(o(160 + d, 82f), min1((t - pinch.from + .15f) * 9), a)
+            val b = seen(four - .4f, four + .4f); for (i in 0..3) { val at = o(112 + i * 32, if (i == 0 || i == 3) 132 else 124); finger(at, Span(four - .06f, four + .12f).seen(t, .1f), b); ring(at, four) }
+            note("быстро свели — виден весь лист", pinch.from - .3f, pinch.to + 1.4f); note("четыре пальца — кнопки ушли", four - .3f, four + 2.2f)
+        }
+    }
+
 
     val rule = Scene {
         val move = Span(.9f, 1.7f); val spin = Span(2.5f, 3.5f); val turn = -30f; val mid = o(150, 98); val far = o(120, 78)
@@ -366,17 +400,17 @@ object Scenes {
     }
 
     val insert = Scene {
-        val names = listOf("Фото", "Таблица", "График", "Схема", "Наклейки", "Мои"); val icons = listOf(DotIcons.Photo, DotIcons.Table, DotIcons.Graph, DotIcons.Shapes, DotIcons.Sticker, DotIcons.Star)
-        val pen = Trip(REST, .3f); pen.go(Stage.spot(DotIcons.Plus)); val tap = pen.tap(); pen.go(o(214, 62)); val pick = pen.tap(); pen.go(REST, .6f); val grow = Span(pick.to + .3f, pick.to + 1.7f); seconds = grow.to + 1.5f
-        val curve = Track.of(60) { val x = -1.55f + 3.1f * it; o(160 + x * 42, 128 - x * x * 30) }
+        val plus = Stage.spot(DotIcons.Plus); val rows = listOf(DotIcons.Photo to "Фото", DotIcons.Camera to "Камера", DotIcons.Sticker to "Наклейки", DotIcons.Graph to "График", DotIcons.Table to "Таблица", DotIcons.Star to "Библиотека")
+        val pen = Trip(REST, .3f); pen.go(plus); val hold = pen.hold(.45f); val slide = pen.drag(Stage.item(plus, 3), 1f); val pick = pen.hold(.25f); pen.go(REST, .6f); val grow = Span(pick.to + .3f, pick.to + 1.7f); seconds = grow.to + 1.5f
+        val curve = Track.of(60) { val x = -1.55f + 3.1f * it; o(160 + x * 42, 132 - x * x * 30) }
         return@Scene {
-            tools(if (t > tap.from && t < pick.to) DotIcons.Plus else DotIcons.Pen); val p = seen(tap.from + .1f, pick.to + .2f)
-            panel(Rect(80f, 34f, 240f, 126f), p); names.forEachIndexed { i, name -> val at = o(107f + i % 3 * 53, 56f + i / 3 * 42); if (i == 2 && t > pick.from) fill(Rect(at.x - 25, at.y - 18, at.x + 25, at.y + 21), c.panel2, 6f, p); icon(icons[i], at, alpha = p, size = 18f, tint = if (i == 2 && t > pick.from) c.orange else c.ink); label(name, at + o(0, 15), c.mute, 7f, p) }
-            val a = seen(grow.from); val g = grow.even(t)
-            if (a > 0) { scope.drawLine(c.mute.copy(alpha = a), o(82, 128), o(238, 128), 1.3f); scope.drawLine(c.mute.copy(alpha = a), o(160, 146), o(160, 46), 1.3f); line(curve, g, blue, 2.8f); label("y = x²", o(262, 66), c.ink, 9.5f, a) }
-            for (one in listOf(tap, pick)) ring(pen.where(one.from), one.from); pen(pen); note("«+» кладёт на лист всё остальное", tap.from, pick.to); note("график — по формуле", grow.from, seconds - .2f)
+            tools(if (t > hold.from && t < pick.to) DotIcons.Plus else DotIcons.Pen); val y = pen.where(t).y
+            val a = seen(grow.from); if (a > 0) { scope.drawLine(c.mute.copy(alpha = a), o(82, 132), o(238, 132), 1.3f); scope.drawLine(c.mute.copy(alpha = a), o(160, 148), o(160, 50), 1.3f); line(curve, grow.even(t), blue, 2.8f); label("y = x²", o(262, 70), c.ink, 9.5f, a) }
+            menu(plus, rows, if (y < 33) -1 else ((y - 33) / 17).toInt().coerceAtMost(5), seen(hold.from + .28f, pick.to + .1f)); pen(pen)
+            note("«+» кладёт на лист всё остальное", hold.from, pick.to); note("график — по формуле", grow.from, seconds - .2f)
         }
     }
+
 
     val lesson = Scene {
         val a = word("сила", 100f, 82f, 17f); val b = word("ток", 210f, 82f, 17f); val pen = Trip(REST, .8f); val one = pen.write(a, 1.1f); val two = pen.write(b, 1f); pen.go(o(340, 120), .5f)

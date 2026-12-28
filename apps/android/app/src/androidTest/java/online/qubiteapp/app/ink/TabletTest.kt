@@ -42,7 +42,9 @@ abstract class TabletTest {
         settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.fingerDraws = false; settings.penSeen = true
         settings.darkPaper = false; settings.paint(InkStroke.INK_COLOR)
         settings.symmetry = Symmetry.None; settings.snaps = true; settings.snapsToGrid = false; settings.penButton = Deed.Eraser; settings.longPress = Deed.Pick
-        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo; settings.eraseOnce = false
+        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo; settings.eraseOnce = false; settings.penHold = Deed.Near; settings.fourFingers = Deed.Bare
+        // Эти проверки ищут инструменты по кнопкам: полный ряд. Главный проверяет обучение.
+        settings.fullBar = true
     }
 
     /** Экран глазами читалки. Она запоминает прошлый вид, и без сброса отвечает про то, чего уже нет. */
@@ -160,10 +162,13 @@ abstract class TabletTest {
         fun pause(ms: Long) { clock += ms; tools.waitForIdleSync(); SystemClock.sleep(ms) }
         fun until(what: String, limit: Long = 20_000, ok: () -> Boolean) { val end = SystemClock.uptimeMillis() + limit; while (!ok()) { if (SystemClock.uptimeMillis() > end) throw AssertionError("не дождались: $what"); SystemClock.sleep(30) } }
 
-        fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0) {
+        /** Как наклонено перо: 0 — прямо, π/2 — лежит. */
+        var tilt = 0f
+        /** [second] — чем касается второй: перо и палец вместе. */
+        fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type) {
             clock += 8
-            val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = type } }
-            val coords = Array(at.size) { i -> MotionEvent.PointerCoords().apply { x = at[i].first; y = at[i].second; pressure = .6f; size = 1f } }
+            val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = if (i == 0) type else second } }
+            val coords = Array(at.size) { i -> MotionEvent.PointerCoords().apply { x = at[i].first; y = at[i].second; pressure = .6f; size = 1f; if (props[i].toolType == MotionEvent.TOOL_TYPE_STYLUS) setAxisValue(MotionEvent.AXIS_TILT, tilt) } }
             val e = MotionEvent.obtain(clock, clock, action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), at.size, props, coords, 0, 0, 1f, 1f, 0, 0,
                 if (type == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN, 0)
             on { it.view.dispatchTouchEvent(e) }

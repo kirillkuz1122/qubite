@@ -211,7 +211,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     // --- обучение ---
     val coach = remember { topic?.let { Coach(it, view, doc, settings, InkSettings.of(activity), side) } }
     val hand = if (coach == null) null else tourHand().value
-    if (coach != null && hand != null) LaunchedEffect(coach.topic) { pop = null; window = null; loupe = false; coach.run(hand, { pop }, { loupe }) }
+    if (coach != null && hand != null) LaunchedEffect(coach.topic) { pop = null; window = null; loupe = false; coach.run(hand, { pop }, { loupe }, { menus.open != null }) }
     // --- вместе ---
     val people by activity.live.people.collectAsState()
     val comments by activity.comments.all.collectAsState()
@@ -262,7 +262,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         }
         view.onUnder = { under = it }
         // Перо задержали, и под ним открылась палитра: ведут дальше, не отрывая, — отпустили на нужном.
-        view.onSlide = { x, y, up ->
+        view.onLead = { x, y, up ->
             if (picker.move(Offset(x, y))) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             if (up) picker.drop()
         }

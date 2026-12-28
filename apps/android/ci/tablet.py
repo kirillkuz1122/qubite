@@ -72,6 +72,9 @@ sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActiv
 # 2а. Приглашение и обучение: уроки в движении, все значки
 if tap("Показать"): time.sleep(3); shot("02-obuchenie"); tap("Щипок тремя пальцами"); time.sleep(3); shot("02-obuchenie-shchipok"); tap("Все значки"); time.sleep(1); shot("02-znachki"); tap("Закрыть"); alive("обучение")
 tap("Новый рисунок"); shot("03-novyi"); tap("Тетрадь"); time.sleep(3); shot("04-tetrad"); alive("тетрадь")
+# Главный ряд короткий: списки выпадают из кнопок. Дальше ищем инструменты по кнопкам — включаем все.
+tap("Инструменты"); shot("04-instrumenty"); away(); tap("Ручка"); tap("Ручка"); shot("04-kist"); away()
+tap("Ещё"); reach("Все сразу"); shot("04-vse-knopki"); tap("Закрыть"); time.sleep(.5)
 
 # 3. Письмо стилусом: волна, квадрат с удержанием, маркер
 cx, cy = w // 2, h // 2

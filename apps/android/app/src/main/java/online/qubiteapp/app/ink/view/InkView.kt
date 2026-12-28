@@ -121,7 +121,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Перо ведут под верхним рядом кнопок или под нижним: им пора уступить. */
     var onUnder: (Boolean) -> Unit = {}
     /** Перо задержали, и под ним что-то открылось: куда его ведут дальше; true — отпустили. */
-    var onSlide: (x: Float, y: Float, up: Boolean) -> Unit = { _, _, _ -> }
+    var onLead: (x: Float, y: Float, up: Boolean) -> Unit = { _, _, _ -> }
     /** Рука взялась за лист; true — пишет или рисует, а не двигает лист или выделенное. Зовётся до первой точки линии. */
     var onHand: (Boolean) -> Unit = {}
     /** Обвели или выбрали пальцем — а не вставили новое: об этом и могут спросить агента. */
@@ -1236,7 +1236,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Act.Tape -> stretch(e.getX(i), e.getY(i))
             Act.Laser -> { for (h in 0 until e.historySize) laser.add(e.getHistoricalX(i, h), e.getHistoricalY(i, h), start = false); laser.add(e.getX(i), e.getY(i), start = false) }
             Act.Pick -> probe(e.getX(i), e.getY(i))
-            Act.Slide -> { slideX = e.getX(i); slideY = e.getY(i); onSlide(slideX, slideY, false); return }
+            Act.Slide -> { slideX = e.getX(i); slideY = e.getY(i); onLead(slideX, slideY, false); return }
             Act.None, Act.Ignore -> return
         }
         val under = lastY < topInset || lowInset > 0 && lastY > height - lowInset
@@ -1776,7 +1776,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Act.Draw -> finishDraft()
             Act.Tape -> finishTape()
             Act.Pick -> finishPick()
-            Act.Slide -> onSlide(slideX, slideY, true)
+            Act.Slide -> onLead(slideX, slideY, true)
             Act.Laser, Act.None, Act.Ignore -> {}
         }
         reset()
