@@ -108,7 +108,7 @@ object InkSync {
     suspend fun run(context: Context): Boolean {
         val clean = exchange(context)
         if (clean && current.value == State.Idle) reading.withLock {
-            withContext(Dispatchers.IO) { try { read(context, InkStore.of(context), Api(context)) } catch (error: IOException) { Log.i(TAG, "почерк подождёт: ${error.message}") } }
+            withContext(Dispatchers.IO) { try { val who = InkStore.account(context); read(context, InkStore.of(context, who), Api(context, who)) } catch (error: IOException) { Log.i(TAG, "почерк подождёт: ${error.message}") } }
         }
         return clean
     }
@@ -116,7 +116,8 @@ object InkSync {
     private val reading = Mutex()
     private suspend fun exchange(context: Context): Boolean = lock.withLock {
         withContext(Dispatchers.IO) {
-            val store = InkStore.of(context); val api = Api(context)
+            // Один раз на весь обмен: войдёт другой человек — сервер откажет, а чужие рисунки к нему не уедут.
+            val who = InkStore.account(context); val store = InkStore.of(context, who); val api = Api(context, who)
             if (!api.signedIn) { current.value = State.SignedOut; return@withContext true }
             current.value = State.Busy
             try {
@@ -273,8 +274,11 @@ object InkSync {
         }
         // Тетради, удалённые на другом устройстве.
         val there = (items + bin).mapTo(HashSet()) { it.getString("id") }
-        for (book in store.notebooks.value.values) if (book.created && !book.waiting && book.id !in there) store.forget(book.id)
+        for (book in store.notebooks.value.values) if (book.created && !book.waiting && book.id !in there && gone(api, book.id)) store.forget(book.id)
     }
+
+    /** Тетради правда больше нет? В списке сервера только пятьсот последних, и отсутствие в нём ещё ничего не значит. */
+    private fun gone(api: Api, id: String) = try { api.get("/api/v1/ink/$id"); false } catch (error: ApiException) { if (error.status == 404) true else throw error }
 
     private fun millis(time: String) = try { OffsetDateTime.parse(time).toInstant().toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
 
@@ -359,8 +363,11 @@ object InkSync {
             val pages = List(pdf.count) { PageInfo.blank(it + 1.0, Paper.Blank, height = pdf.height(it, PageInfo.WIDTH)).copy(pdfPage = it) }
             if (pages.isEmpty()) throw IOException("В PDF нет страниц")
             val book = Notebook(java.util.UUID.randomUUID().toString(), title, false, System.currentTimeMillis(), pages, pdf = true)
+            // Сначала PDF целиком на своём месте, потом сама тетрадь: оборвалось — её просто нет.
+            val target = store.pdf(book.id); val folder = checkNotNull(target.parentFile); val part = File(folder, "source.part")
+            try { folder.mkdirs(); source.copyTo(part, overwrite = true); if (!part.renameTo(target)) throw IOException("Не удалось сохранить PDF") }
+            catch (error: IOException) { folder.deleteRecursively(); throw IOException("Не удалось сохранить PDF: не хватает места?", error) }
             store.adopt(book)
-            source.copyTo(store.pdf(book.id), overwrite = true)
             pdf.picture(0, COVER)?.let { store.saveCover(book.id, it) }
             book
         }

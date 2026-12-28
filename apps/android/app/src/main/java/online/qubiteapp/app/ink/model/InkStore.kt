@@ -246,8 +246,9 @@ class InkStore internal constructor(private val root: File) {
         private fun prefs(context: Context) = context.getSharedPreferences("account", Context.MODE_PRIVATE)
         fun account(context: Context): String? = prefs(context).getString("id", null)
 
-        fun of(context: Context): InkStore = synchronized(stores) {
-            val name = account(context) ?: NOBODY
+        /** [account] — чья полка: обмен с сервером называет его сам, чтобы вход другого человека посередине ничего не перепутал. */
+        fun of(context: Context, account: String? = account(context)): InkStore = synchronized(stores) {
+            val name = account ?: NOBODY
             stores.getOrPut(name) { InkStore(File(File(context.filesDir, "ink"), name)) }
         }
 

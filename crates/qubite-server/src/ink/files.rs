@@ -9,6 +9,7 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
+use qubite_objects::objects;
 use qubite_policy::{Read, Write};
 use sqlx::Connection;
 use uuid::Uuid;
