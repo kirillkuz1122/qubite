@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.model.Box as Area
 import online.qubiteapp.app.ink.model.Card
+import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Mate
 import online.qubiteapp.app.ink.model.PageInfo
@@ -61,6 +66,8 @@ import online.qubiteapp.app.ink.sync.WebPage
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.Pictures
+import online.qubiteapp.app.ink.view.Sticker
+import online.qubiteapp.app.ink.view.Stickers
 import online.qubiteapp.app.ink.view.insertCard
 import online.qubiteapp.app.ink.view.insertItems
 import online.qubiteapp.app.ink.view.insertMates
@@ -79,18 +86,19 @@ import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
 
-private enum class Step { Menu, Qubite, Graph, Table, Link, Library }
+private enum class Step { Menu, Stickers, Qubite, Graph, Table, Link, Library }
 
-/** «Вставить»: фото, дела и документы из Qubite, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
+/** «Вставить»: фото, наклейки, дела и документы из Qubite, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
 @Composable
 fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, close: () -> Unit) {
     var step by remember { mutableStateOf(Step.Menu) }
-    val title = when (step) { Step.Menu -> "Вставить"; Step.Qubite -> "Из Qubite"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки" }
+    val title = when (step) { Step.Menu -> "Вставить"; Step.Stickers -> "Наклейки"; Step.Qubite -> "Из Qubite"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки" }
     Pane(title, { if (step == Step.Menu) close() else step = Step.Menu }) {
         when (step) {
             Step.Menu -> {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })
                 SheetRow(DotIcons.Camera, "Снять камерой", "Доска, страница учебника, опыт", { close(); activity.takePhoto() })
+                SheetRow(DotIcons.Sticker, "Наклейки и украшения", "Помощники, пометки, бумажки, ленты, рамки", { step = Step.Stickers })
                 SheetRow(DotIcons.Home, "Из Qubite", "Дело, документ, проект, событие или другой рисунок", { step = Step.Qubite })
                 SheetRow(DotIcons.Ink, "Моим почерком", "Планшет напишет ваш текст или конспект по теме", { close(); scribe() })
                 SheetRow(DotIcons.Graph, "График по формуле", "Числа в ней можно двигать", { step = Step.Graph })
@@ -100,11 +108,31 @@ fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, clo
                 SheetRow(DotIcons.Star, "Из моей библиотеки", "Рисунки, которые вы сохранили", { step = Step.Library })
                 SheetRow(DotIcons.Paste, "Вставить скопированное", "Или разведите три пальца на листе", { close(); view.paste() })
             }
+            Step.Stickers -> StickerGrid(InkSettings.of(activity).stickers) { close(); activity.stick(it) }
             Step.Qubite -> FromQubite(activity.board) { close(); view.insertMates(it) }
             Step.Graph -> NewGraph(view, close)
             Step.Table -> NewTable { rows, columns -> close(); view.insertTable(rows, columns) }
             Step.Link -> NewLink(activity, view, close)
             Step.Library -> Library(view, close)
+        }
+    }
+}
+
+/** Наклейки по разделам, сверху — недавние ([recent]). */
+@Composable
+private fun StickerGrid(recent: List<String>, put: (Sticker) -> Unit) {
+    val context = LocalContext.current
+    val groups by produceState(emptyList<Stickers.Group>()) { value = withContext(Dispatchers.IO) { Stickers.groups(context) } }
+    val all = remember(groups, recent) { val known = groups.flatMap { it.all }.associateBy { it.name }; (if (recent.isEmpty()) emptyList() else listOf(Stickers.Group("Недавние", recent.mapNotNull(known::get)))) + groups }
+    var chosen by remember { mutableStateOf<String?>(null) }
+    val shown = all.firstOrNull { it.title == chosen } ?: all.firstOrNull() ?: return Loader(modifier = Modifier.padding(16.dp))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (group in all) Chip(group.title, group === shown) { chosen = group.title } }
+    LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().padding(top = 8.dp).height(LIST + 40.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(shown.all, key = { it.name }) { one ->
+            val picture by produceState<Bitmap?>(null, one) { value = withContext(Dispatchers.IO) { Stickers.preview(one) } }
+            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { put(one) }.semantics { contentDescription = one.title }.padding(8.dp), contentAlignment = Alignment.Center) {
+                picture?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            }
         }
     }
 }

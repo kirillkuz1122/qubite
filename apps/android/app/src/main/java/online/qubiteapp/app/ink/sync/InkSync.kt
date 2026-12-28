@@ -328,9 +328,8 @@ object InkSync {
     private fun shrink(picture: Bitmap): Bitmap =
         if (picture.width <= COVER) picture else Bitmap.createScaledBitmap(picture, COVER, (picture.height.toLong() * COVER / picture.width).toInt().coerceAtLeast(1), true)
 
-    /** Картинка для агента: в несколько раз легче PNG, а читается так же. */
-    fun shot(picture: Bitmap): ByteArray = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
-    private fun webp(picture: Bitmap) = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }.toByteArray()
+    /** Обложка, лист для агента: втрое легче PNG, а рукопись читается так же. */
+    fun webp(picture: Bitmap) = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, 82, it) }.toByteArray()
     fun png(picture: Bitmap): ByteArray = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     fun base64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
 

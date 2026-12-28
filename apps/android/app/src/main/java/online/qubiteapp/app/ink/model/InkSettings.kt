@@ -43,6 +43,8 @@ class InkSettings private constructor(context: Context) {
         Saved(key, enumValues<T>().firstOrNull { it.name == prefs.getString(key, null) } ?: start) { k, v -> putString(k, v.name) }
     private fun several(key: String) = Saved(key, prefs.getString(key, null).orEmpty().split(',').mapNotNull { it.toIntOrNull() }) { k, v -> putString(k, v.joinToString(",")) }
 
+    private fun names(key: String) = Saved(key, prefs.getString(key, null).orEmpty().split(',').filter { it.isNotEmpty() }) { k, v -> putString(k, v.joinToString(",")) }
+
     private var current by mutableStateOf(Tool.Write)
     /** Чем пользовались до этого: туда возвращает кнопка пера и пипетка. */
     var lastTool = Tool.Lasso
@@ -103,6 +105,8 @@ class InkSettings private constructor(context: Context) {
     /** «Моим почерком»: красивый или быстрый и какой высоты строчные буквы, единицы листа. */
     var scribeNeat by flag("scribe-neat", false)
     var scribeSize by number("scribe-size", 14f)
+    /** Недавние наклейки, последняя — первой. */
+    var stickers by names("stickers")
     /** Во сколько раз крупнее пишут в лупе. */
     var loupeZoom by number("loupeZoom", 3f)
     /** Симметрия — на время: забытая с прошлого раза только мешала бы. */

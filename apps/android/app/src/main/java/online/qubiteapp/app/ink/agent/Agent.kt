@@ -133,7 +133,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
             val picture = cut?.picture ?: if (want.whole && notes.said > ENOUGH) null else view.sheetPicture()?.picture
             val body = withContext(Dispatchers.Default) {
                 JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", question.take(2_000)).put("want", want.key).put("cut", cut != null).put("deep", deep)
-                    .put("notes", notes.text).put("history", history()).put("image", picture?.let { InkSync.base64(InkSync.shot(it)) }.orEmpty())
+                    .put("notes", notes.text).put("history", history()).put("image", picture?.let { InkSync.base64(InkSync.webp(it)) }.orEmpty())
             }
             var last: JSONObject? = null
             api.stream("/api/v1/ink/talk", body) { name, data ->

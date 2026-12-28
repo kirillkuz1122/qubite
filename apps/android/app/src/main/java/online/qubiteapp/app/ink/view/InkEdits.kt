@@ -85,6 +85,12 @@ fun InkView.insertPicture(file: String, w: Int, h: Int) = insert { page, x, y, w
     listOf(Picture(file, Frame(x, y, w * k, h * k), place = place(page)))
 }
 
+/** Наклейка своего размера, [w] × [h] единиц листа; сильно приблизили — чтобы поместилась на экран. */
+fun InkView.insertSticker(file: String, w: Float, h: Float) = insert { page, x, y, wide, high ->
+    val k = minOf(1f, wide * .8f / w, high * .8f / h)
+    listOf(Picture(file, Frame(x, y, w * k, h * k), place = place(page)))
+}
+
 fun InkView.insertTable(rows: Int, columns: Int) = insert { page, x, y, wide, _ ->
     val width = minOf(wide, maxOf(300f, columns * 150f)); val table = Tables.empty(rows, columns, settings.textSize, InkStroke.INK_COLOR, Frame(x, y, width, 10f))
     listOf(table.copy(frame = Frame(x, y, width, table.frame.height), place = place(page)))
@@ -244,7 +250,7 @@ fun InkView.sheetPicture(): Cut? {
     return Cut(page, painter.picture(page.info, content.with(items), page.picture, doc.canvas, SHEET, area), area, items.mapTo(HashSet()) { it.id }, items.filterIsInstance<InkStroke>())
 }
 /** Ширина картинки листа для агента. */
-private const val SHEET = 1_600
+private const val SHEET = 1_400
 
 private const val CHECKED = "Проверка"
 private const val COMPARED = "Сравнение"

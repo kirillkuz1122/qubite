@@ -43,7 +43,9 @@ import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PdfPages
 import online.qubiteapp.app.ink.view.Pictures
+import online.qubiteapp.app.ink.view.Sticker
 import online.qubiteapp.app.ink.view.insertPicture
+import online.qubiteapp.app.ink.view.insertSticker
 import online.qubiteapp.app.shell.NoteWidget
 import online.qubiteapp.app.ui.QubiteTheme
 
@@ -130,6 +132,14 @@ class EditorActivity : ComponentActivity() {
                 val (name, w, h) = withContext(Dispatchers.IO) { Pictures.import(this@EditorActivity, uri, doc.files) }
                 doc.attached(name); view.insertPicture(name, w, h)
             } catch (error: IOException) { say(error.message ?: "Картинка не открывается") }
+        }
+    }
+
+    fun stick(sticker: Sticker) {
+        val settings = InkSettings.of(this); settings.stickers = (listOf(sticker.name) + settings.stickers.filter { it != sticker.name }).take(12)
+        lifecycleScope.launch {
+            try { val file = withContext(Dispatchers.IO) { sticker.save(doc.files) }; doc.attached(file); view.insertSticker(file, sticker.width, sticker.height) }
+            catch (error: IOException) { say("Наклейка не сохранилась: ${error.message}") }
         }
     }
 
