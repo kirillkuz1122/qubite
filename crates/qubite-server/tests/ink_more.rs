@@ -16,6 +16,7 @@ use qubite_ai::{
 use qubite_auth::{Passwords, accounts::NewAccount};
 use qubite_server::{AppState, auth::AuthSettings, ink};
 use qubite_testkit::TestDb;
+use reqwest::Method;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use uuid::Uuid;
@@ -567,6 +568,7 @@ async fn model_reads_checks_and_listens() {
         reply(" купить дрожжи \n"),
         reply("```json\n{\"steps\":[{\"box\":[0,0,1,0.1],\"ok\":false,\"note\":\"минус\"}]}\n```"),
         reply("не получилось"),
+        reply("Передаю.\n@агент Поставь дело «№ 5» на завтра"),
     ]));
     let voice = Arc::new(MockVoice::new().script([MockHeard::Text {
         text: "сегодня тема производная".into(),
@@ -643,6 +645,61 @@ async fn model_reads_checks_and_listens() {
         "{}",
         heard.body
     );
+
+    // Разговор: потоком, со всей тетрадью; служебную строку человек не видит.
+    let talk = |question: &str| {
+        json!({ "request_id": Uuid::now_v7(), "question": question, "want": "quiz", "image": picture.clone(),
+            "cut": true, "notes": "Тетрадь «Физика».\n— Лист 1 —\nzakon-guka", "history": [{ "question": "что тут", "answer": "Пружина." }] })
+    };
+    let said = me
+        .send(
+            address,
+            Method::POST,
+            "/api/v1/ink/talk",
+            Some(talk("поставь дело")),
+            true,
+        )
+        .await;
+    assert_eq!(said.status, 200, "{}", said.body);
+    assert_eq!(said.headers["content-type"], "text/event-stream");
+    let stream = said.body.as_str().unwrap();
+    assert!(
+        stream.contains("event: text\ndata: {\"t\":\"Передаю.\"}"),
+        "{stream}"
+    );
+    let done = stream
+        .split("event: done\ndata: ")
+        .nth(1)
+        .and_then(|rest| rest.lines().next())
+        .unwrap();
+    let done: Value = serde_json::from_str(done).unwrap();
+    assert_eq!(
+        done,
+        json!({ "text": "Передаю.", "errand": "Поставь дело «№ 5» на завтра", "to_sheet": false, "cost_usd_micros": 0 })
+    );
+    let sent = eyes.last_call().unwrap();
+    assert!(sent.quick && sent.images.len() == 1);
+    assert!(sent.messages[0].content.contains("Задай первый вопрос"));
+    assert!(!sent.messages[0].content.contains("zakon-guka"));
+    assert!(sent.messages[1].content.contains("zakon-guka"));
+    // Модель отказала, когда поток уже открыт: ошибка — последним событием.
+    let failed = me
+        .send(
+            address,
+            Method::POST,
+            "/api/v1/ink/talk",
+            Some(talk("ещё раз")),
+            true,
+        )
+        .await;
+    assert_eq!(failed.status, 200);
+    assert!(
+        failed.body.as_str().unwrap().contains("event: error"),
+        "{}",
+        failed.body
+    );
+    let silent = me.post_json(address, "/api/v1/ink/talk", talk("  ")).await;
+    assert_eq!(silent.status, 400);
 }
 
 #[tokio::test]

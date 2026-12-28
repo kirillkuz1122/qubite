@@ -418,6 +418,27 @@ struct Plan<'a> {
     work: Work<'a>,
 }
 
+/// Картинок — до [`MAX_IMAGES`], каждая до [`MAX_IMAGE_BYTES`], только [`IMAGE_MIMES`].
+fn check_images(images: &[provider::Image]) -> Result<()> {
+    if images.len() > MAX_IMAGES {
+        return Err(AiError::Invalid(format!("картинок — до {MAX_IMAGES}")));
+    }
+    for image in images {
+        if !IMAGE_MIMES.contains(&image.mime.as_str()) {
+            return Err(AiError::Invalid(
+                "картинка — только JPEG, PNG или WebP".into(),
+            ));
+        }
+        if image.data.is_empty() || image.data.len() > MAX_IMAGE_BYTES {
+            return Err(AiError::Invalid(format!(
+                "картинка — до {} МБ",
+                MAX_IMAGE_BYTES / (1024 * 1024)
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Стоимость в микродолларах, округлённая вверх.
 pub fn cost(
     tokens_in: u64,
@@ -851,25 +872,24 @@ impl Gateway {
         request: AiRequest,
         images: &[provider::Image],
     ) -> Result<AiResponse> {
-        if images.is_empty() || images.len() > MAX_IMAGES {
-            return Err(AiError::Invalid(format!(
-                "картинок — от одной до {MAX_IMAGES}"
-            )));
+        if images.is_empty() {
+            return Err(AiError::Invalid("нет картинки".into()));
         }
-        for image in images {
-            if !IMAGE_MIMES.contains(&image.mime.as_str()) {
-                return Err(AiError::Invalid(
-                    "картинка — только JPEG, PNG или WebP".into(),
-                ));
-            }
-            if image.data.is_empty() || image.data.len() > MAX_IMAGE_BYTES {
-                return Err(AiError::Invalid(format!(
-                    "картинка — до {} МБ",
-                    MAX_IMAGE_BYTES / (1024 * 1024)
-                )));
-            }
-        }
+        check_images(images)?;
         self.answer(auth, request, None, None, images).await
+    }
+
+    /// [`Self::look`] потоком, как [`Self::complete_stream`]: первые слова видны сразу.
+    /// Картинок может и не быть.
+    pub async fn look_stream(
+        &self,
+        auth: &Authorized<UseAi>,
+        request: AiRequest,
+        images: &[provider::Image],
+        delta: provider::Delta,
+    ) -> Result<AiResponse> {
+        check_images(images)?;
+        self.answer(auth, request, Some(delta), None, images).await
     }
 
     /// То же потоком: текст уходит в `delta` по мере того, как модель пишет

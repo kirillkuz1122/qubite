@@ -114,6 +114,14 @@ impl ApiError {
             "Внутренняя ошибка сервера",
         )
     }
+
+    /// То же телом ответа: когда ответ уже начат потоком и статус не сменить.
+    pub(crate) fn body(self) -> ApiErrorBody {
+        ApiErrorBody {
+            error: self.code.into(),
+            message: self.message,
+        }
+    }
 }
 
 impl IntoResponse for ApiError {
