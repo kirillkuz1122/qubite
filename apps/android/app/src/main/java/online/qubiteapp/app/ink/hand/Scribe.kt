@@ -25,12 +25,12 @@ enum class Manner(val title: String) { Alive("Как в жизни"), Even("По
 class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
     /**
      * [height] — высота строчной буквы, [size] — толщина линии, в единицах листа. Буквы — это движение руки, а не картинки, поэтому
-     * нажим и плавность тоже выбирают: [press] 0 — линия одной толщины, 1 — как в жизни, больше — выразительнее; [steady] — как
-     * сгладить движение, null — оставить как есть.
+     * нажим и плавность тоже выбирают: [press] 0 — линия одной толщины, 1 — как в жизни, больше — выразительнее; [smooth] 0 —
+     * движение как есть, 1 — спокойное, без единой дрожи.
      */
     data class Look(
         val height: Float = 15f, val manner: Manner = Manner.Alive, val color: Int = InkStroke.INK_COLOR, val pen: PenKind = PenKind.Pen, val size: Float = 2.6f,
-        val press: Float = 1f, val steady: Steady? = null,
+        val press: Float = 1f, val smooth: Float = 0f,
     )
     /** Написанная строка: начало базовой линии — в нуле. */
     class Row(val strokes: List<InkStroke>, val width: Float)
@@ -173,8 +173,10 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
     private fun ink(points: FloatArray): InkStroke {
         for (i in 2 until points.size step 4) points[i] = (hand.press + (points[i] - hand.press) * look.press).coerceIn(.02f, 1f)
         val made = InkStroke(look.pen, look.color, look.size, points, raw = FloatArray(points.size / 2) { points[it / 2 * 4 + it % 2] }, zoom = LETTER_DP / look.height)
-        return look.steady?.let(made::steadied) ?: made
+        return if (look.smooth < .02f) made else made.steadied(calm)
     }
+    /** Сильнее нельзя: у букв пропали бы петли. */
+    private val calm = look.smooth.let { Steady(strength = .25f + .65f * it, slow = 1f, fast = .6f + .4f * it, corners = .6f - .35f * it, pressure = .3f + .5f * it) }
 
     private fun line(xy: FloatArray): InkStroke = InkStroke(look.pen, look.color, look.size, FloatArray(xy.size * 2) { val i = it / 4; when (it % 4) { 0 -> xy[i * 2]; 1 -> xy[i * 2 + 1]; 2 -> hand.press; else -> i * 12f } })
 
@@ -237,8 +239,8 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
         const val LOW = "₀₁₂₃₄₅₆₇₈₉"
         /** Поставить рядом две буквы, которые рядом не писали. */
         const val JOIN = .55f
-        /** Такой высоты строчная буква, когда её пишут рукой: сглаживание считается в dp экрана, а не от размера на листе. */
-        const val LETTER_DP = 26f
+        /** Сглаживание считается в dp экрана: такой высоты для него строчная буква, какой бы её ни заказали на листе. */
+        const val LETTER_DP = 50f
     }
 }
 

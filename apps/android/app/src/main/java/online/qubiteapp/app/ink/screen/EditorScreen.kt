@@ -10,7 +10,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -52,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -142,6 +141,7 @@ import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.SystemBars
 import online.qubiteapp.app.ui.Toast
+import online.qubiteapp.app.ui.sideways
 
 /** Окно поверх листа. */
 private sealed interface Window {
@@ -276,24 +276,20 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         // --- верх: назад и название, инструменты, отмена ---
         Shown(!bare, From.Top) {
-            Row(
-                Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.safeDrawingPadding().then(beside).padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top,
-            ) {
-                // На телефоне уступает название, а не кнопки.
-                FloatingPanel(if (wide) Modifier else Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
+            TopRow(Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.safeDrawingPadding().then(beside).padding(8.dp), {
+                FloatingPanel {
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(DotIcons.Back, "К рисункам", { activity.finish() })
                         Row(
                             Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { if (access == Access.Owner) window = Window.Rename else side.left.to(1f) }.height(44.dp).padding(end = 12.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            QText(book?.title.orEmpty(), QText.ui, c.ink, Modifier.weight(1f, fill = false).widthIn(max = if (screenWidth >= 1360.dp && !opened) 200.dp else 120.dp), maxLines = 1)
+                            QText(book?.title.orEmpty(), QText.ui, c.ink, Modifier.weight(1f, fill = false).widthIn(max = 200.dp), maxLines = 1)
                             SyncDot(doc.saving || book?.waiting == true)
                         }
                     }
                 }
-                if (wide && !doc.closed) Tools(settings, pop, { pop = it }, Modifier.weight(1f, fill = false).padding(horizontal = 8.dp), roomy = screenWidth >= 1360.dp && !opened, busy = view.rule != null || loupe)
+            }, { if (wide && !doc.closed) Tools(settings, pop, { pop = it }, roomy = screenWidth >= 1360.dp && !opened, busy = view.rule != null || loupe) }) {
                 FloatingPanel {
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (people > 1) Counted(DotIcons.Team, people, "Сейчас в тетради: $people", c.green) { say("Сейчас в тетради: $people. Рисуете вместе") }
@@ -484,14 +480,14 @@ private fun BoxScope.SelectionBar(
     fun ask(does: (Agent) -> Unit) { view.selectionPicture()?.let { ask(it, does) } }
     Box(Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.width(bar), contentAlignment = Alignment.Center) {
         FloatingPanel { Column(Modifier.padding(4.dp), Arrangement.spacedBy(4.dp)) {
-            if (asks) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            if (asks) Row(Modifier.sideways(), verticalAlignment = Alignment.CenterVertically) {
                 QButton("Реши", { ask { it.ask(Want.Solve.title, Want.Solve) } }, kind = ButtonKind.Fill)
                 QButton("Проверь", { ask { it.check() } }, kind = ButtonKind.Quiet)
                 QButton("Подскажи", { ask { it.hint() } }, kind = ButtonKind.Quiet)
                 QButton("Объясни", { ask { it.ask(Want.Explain.title, Want.Explain) } }, kind = ButtonKind.Quiet)
                 QButton("Спросить…", { ask { } }, kind = ButtonKind.Quiet)
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.sideways(), verticalAlignment = Alignment.CenterVertically) {
                 val mate = (one as? Card)?.mate
                 if (mate != null) {
                     if (!mate.gone) QButton("Открыть", { if (mate.kind == Mate.Kind.Ink) EditorActivity.open(activity, mate.id) else MainActivity.open(activity, mate.path) }, kind = ButtonKind.Fill)
@@ -552,6 +548,22 @@ private fun Counted(icon: FloatArray, count: Int, label: String, color: Color, o
     ) { DotIcon(icon, if (on) c.ink else color); if (count > 0) QText(count.toString(), QText.small, c.ink) }
 }
 
+/**
+ * Верхний ряд: слева [name], справа [rest], между ними [tools]. Тесно — уступает название: его конец никому не нужен, а кнопка
+ * за краем пропала бы. Совсем тесно (открыта панель справа) — инструменты прокручиваются.
+ */
+@Composable
+private fun TopRow(modifier: Modifier, name: @Composable () -> Unit, tools: @Composable () -> Unit, rest: @Composable () -> Unit) = Layout(listOf(name, tools, rest), modifier) { (first, second, third), limits ->
+    val gap = 8.dp.roundToPx(); val wide = limits.maxWidth; val free = limits.copy(minWidth = 0, minHeight = 0)
+    val right = third.single().measure(free); val middle = second.singleOrNull(); val room = (wide - right.width - gap).coerceAtLeast(0)
+    val need = middle?.let { it.maxIntrinsicWidth(limits.maxHeight) + gap } ?: 0
+    val left = first.single().measure(free.copy(maxWidth = (room - need).coerceAtLeast(76.dp.roundToPx()).coerceAtMost(room)))
+    val center = middle?.measure(free.copy(maxWidth = (room - left.width - gap).coerceAtLeast(0)))
+    layout(wide, maxOf(left.height, right.height, center?.height ?: 0)) {
+        left.place(0, 0); right.place(wide - right.width, 0); center?.place(left.width + (wide - left.width - right.width - center.width) / 2, 0)
+    }
+}
+
 /** Точка обмена: оранжевая — ещё не на сервере, зелёная — всё видно на компьютере. */
 @Composable
 private fun SyncDot(waiting: Boolean) {
@@ -569,7 +581,7 @@ private fun Tools(settings: InkSettings, pop: Pop?, open: (Pop?) -> Unit, modifi
     fun toggle(kind: Pop) = open(if (pop == kind) null else kind)
     val line = @Composable { Box(Modifier.padding(horizontal = 8.dp).width(1.dp).height(24.dp).background(c.line)) }
     FloatingPanel(modifier) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.sideways().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             val icons = mapOf(PenKind.Pen to DotIcons.Pen, PenKind.Fountain to DotIcons.Fountain, PenKind.Pencil to DotIcons.Pencil, PenKind.Highlighter to DotIcons.Highlighter)
             for (pen in PenKind.entries) {
                 val on = settings.tool == Tool.Write && settings.pen == pen
@@ -655,7 +667,7 @@ fun Swatch(color: Int, on: Boolean, dark: Boolean, zone: Int, pick: () -> Unit) 
 
 /** Толщина линии. По кривой: у тонких линий важна каждая десятая. */
 @Composable
-fun Thickness(pen: PenKind, size: Float, modifier: Modifier = Modifier, send: (Float) -> Unit) {
+fun ThicknessSlider(pen: PenKind, size: Float, modifier: Modifier = Modifier, send: (Float) -> Unit) {
     val sizes = InkSettings.SIZES.getValue(pen); val low = sizes.first() * .4f; val high = sizes.last() * 2f
     QSlider("Толщина", sqrt(((size - low) / (high - low)).coerceIn(0f, 1f)), { send(low + it * it * (high - low)) }, String.format(Locale.ROOT, "%.1f мм", size / 4.76f).replace('.', ','), modifier)
 }
@@ -681,7 +693,7 @@ private fun Tuning(settings: InkSettings) {
             }
             else -> {
                 val sizes = InkSettings.SIZES.getValue(settings.pen)
-                Thickness(settings.pen, settings.size(), send = settings::resize)
+                ThicknessSlider(settings.pen, settings.size(), send = settings::resize)
                 Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Тонко", "Обычно", "Толсто", "Очень").forEachIndexed { i, name -> QButton(name, { settings.resize(sizes[i]) }, Modifier.weight(1f), if (settings.size() == sizes[i]) ButtonKind.Fill else ButtonKind.Quiet) }
                 }

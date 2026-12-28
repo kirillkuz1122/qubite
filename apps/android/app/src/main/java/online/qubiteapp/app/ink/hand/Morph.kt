@@ -59,15 +59,21 @@ object Morph {
     }
     private const val REACH = 14
 
+    /** Середина написанного: [k] 0 — по ширине, 1 — по высоте. */
+    private fun middle(strokes: List<FloatArray>, k: Int): Float { var sum = 0f; for (s in strokes) for (i in k until s.size step 4) sum += s[i]; return sum / (strokes.size * N) }
+
     /** [a] на своём месте, к ней подмешаны [others], каждая со своим весом. Вес самой [a] — остаток. */
-    fun mix(a: Piece, others: List<Pair<Piece, Float>>): List<FloatArray> = a.even.mapIndexed { n, own ->
-        val out = FloatArray(own.size); val rest = 1 - others.sumOf { it.second.toDouble() }.toFloat()
-        for (i in own.indices) out[i] = own[i] * rest
+    fun mix(a: Piece, others: List<Pair<Piece, Float>>): List<FloatArray> {
+        val rest = 1 - others.sumOf { it.second.toDouble() }.toFloat(); val out = a.even.map { own -> FloatArray(own.size) { own[it] * rest } }
         for ((o, weight) in others) {
-            val at = match(own, o.even[n]); val b = o.even[n]
-            for (i in 0 until N) { val low = at[i].toInt().coerceIn(0, N - 1); val high = min(N - 1, low + 1); val t = at[i] - low; for (k in 0..3) out[i * 4 + k] += (b[low * 4 + k] + (b[high * 4 + k] - b[low * 4 + k]) * t) * weight }
+            // Смешиваем форму, а не место: где та проба стояла на строке, здесь неважно.
+            val dx = middle(a.even, 0) - middle(o.even, 0); val dy = middle(a.even, 1) - middle(o.even, 1)
+            for ((n, own) in a.even.withIndex()) {
+                val b = FloatArray(N * 4) { o.even[n][it] + when (it % 4) { 0 -> dx; 1 -> dy; else -> 0f } }; val at = match(own, b)
+                for (i in 0 until N) { val low = at[i].toInt().coerceIn(0, N - 1); val high = min(N - 1, low + 1); val t = at[i] - low; for (k in 0..3) out[n][i * 4 + k] += (b[low * 4 + k] + (b[high * 4 + k] - b[low * 4 + k]) * t) * weight }
+            }
         }
-        out
+        return out
     }
 
     /**

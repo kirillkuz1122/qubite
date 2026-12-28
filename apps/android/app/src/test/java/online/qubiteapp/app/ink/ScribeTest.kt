@@ -3,7 +3,6 @@ package online.qubiteapp.app.ink
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
-import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.Morph
@@ -166,8 +165,8 @@ class ScribeTest {
             val ax = s.x(i - 1) - s.x(i - 2); val ay = s.y(i - 1) - s.y(i - 2); val bx = s.x(i) - s.x(i - 1); val by = s.y(i) - s.y(i - 1)
             (1 - (ax * bx + ay * by) / (hypot(ax, ay) * hypot(bx, by) + 1e-6f)).toDouble()
         } }
-        val (rough, smooth) = listOf(null, Steady.PRESETS.last().second).map { Scribe(shaky, plain.copy(steady = it), 5).write("мама").strokes }
-        assertTrue("плавнее: ${turns(smooth)} против ${turns(rough)}", turns(smooth) < turns(rough) * .4)
+        val (rough, some, smooth) = listOf(0f, .4f, 1f).map { Scribe(shaky, plain.copy(smooth = it), 5).write("мама").strokes }
+        assertTrue("плавнее: ${turns(rough)}, ${turns(some)}, ${turns(smooth)}", turns(some) < turns(rough) * .6 && turns(smooth) < turns(some))
         assertTrue("буквы на месте", rough.zip(smooth).all { (a, b) -> abs(a.tight.cx - b.tight.cx) < 2f && abs(a.tight.cy - b.tight.cy) < 2f })
         assertTrue("движение руки осталось при штрихе", smooth.filter { it.count > 4 }.all { it.raw != null })
     }

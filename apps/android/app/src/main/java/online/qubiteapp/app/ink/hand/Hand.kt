@@ -81,7 +81,10 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         // Кириллицу и латиницу человек вписывает разного размера: у каждой своя высота строчной.
         fun height(low: String) = cells.filter { it.first in low }.mapNotNull { (_, s) -> box(s)?.height }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
         val own = height(LOW).takeIf { it > 0 } ?: 30f; val latin = height(LOW_LATIN).takeIf { it > 0 } ?: own
-        for ((sign, strokes) in cells) { val x = (if (sign in 'a'..'z' || sign in 'A'..'Z') latin else own).coerceAtLeast(4f); printed += piece(sign, strokes, x, 0f) ?: continue }
+        fun size(sign: Char) = (if (sign in 'a'..'z' || sign in 'A'..'Z') latin else own).coerceAtLeast(4f)
+        // В клетках пишут выше или ниже черты — у каждого свой обычай. В слове такая буква подпрыгнула бы: ставим их на строку.
+        val lifts = cells.filter { stands(it.first) }.groupBy({ it.first.isLowerCase() }) { (sign, s) -> checkNotNull(box(s)).bottom / size(sign) }.mapValues { (_, all) -> all.sorted()[all.size / 2] }
+        for ((sign, strokes) in cells) printed += piece(sign, strokes, size(sign), (lifts[sign.isLowerCase()] ?: 0f) * size(sign)) ?: continue
         val bank = printed.groupBy { it.sign }
         val apart = ArrayList<Float>(); val written = rows.flatMap { (text, strokes) -> live(text, strokes, bank, apart) }
         spaces = apart.filter { it in .4f..3.5f }.sorted().let { it.subList(it.size / 6, it.size - it.size / 6) }.ifEmpty { listOf(1.35f) }
@@ -112,7 +115,7 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         val (own, weight) = Morph.slant(strokes); val by = if (weight < .3f) 0f else (slant - own).coerceIn(-.25f, .25f)
         val top = strokes.minOf { s -> s.indices.step(4).minOf { s[it + 1] } }; val low = strokes.maxOf { s -> s.indices.step(4).maxOf { s[it + 1] } }
         val plain = sign in LOW || sign in LOW_LATIN
-        val k = if (plain && low - top > .3f) 1 / (low - top) else 1f; val base = if (plain || sign.isLetterOrDigit() && sign !in TAILED && low in -1.3f..0.7f) low else 0f
+        val k = if (plain && low - top > .3f) 1 / (low - top) else 1f; val base = if (plain || stands(sign) && low in -1.3f..0.7f) low else 0f
         val out = strokes.map { s -> FloatArray(s.size) { n -> val y = (s[n / 4 * 4 + 1] - base) * k; when (n % 4) { 0 -> s[n] * k - y * by; 1 -> y; else -> s[n] } } }
         return Piece.of(sign, out)
     }
@@ -125,7 +128,10 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
 
     private fun piece(sign: Char, strokes: List<InkStroke>, x: Float, base: Float, live: Boolean = false, before: Char = ' ', after: Char = ' ', cost: Float = .3f): Piece? {
         val area = box(strokes) ?: return null
-        return Piece(sign, strokes.map { it.turned(Turn(1 / x, 0f, -area.left / x, -base / x)) }, Shape.of(strokes, x, base), live, before, after, cost)
+        // Буква без хвоста стоит на строке: в слове чуть гуляет, из клетки — почти точно.
+        val low = (area.bottom - base) / x; val by = if (!stands(sign)) 0f else if (live) low - low.coerceIn(-SWAY, SWAY) else low * .6f
+        val line = base + by * x
+        return Piece(sign, strokes.map { it.turned(Turn(1 / x, 0f, -area.left / x, -line / x)) }, Shape.of(strokes, x, line), live, before, after, cost)
     }
 
     /** Буквы строки, которую человек написал подряд. */
@@ -156,6 +162,9 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         const val LOW_LATIN = "aceimnorsuvwxz"
         /** Уходят хвостом под строку: ровнять по низу нельзя. */
         const val TAILED = "уУрРдДзЗфФцЦщЩgjpqyfQJ"
+        /** Настолько строчные отходят от строки у живой руки. */
+        private const val SWAY = .2f
+        private fun stands(sign: Char) = sign.isLetterOrDigit() && sign !in TAILED
         private const val POOR = .62f
         private const val SAME = .24f
         /** Штрихов в одной букве не больше. */

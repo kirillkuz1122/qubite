@@ -15,7 +15,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +93,7 @@ import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.SystemBars
 import online.qubiteapp.app.ui.WidePitch
+import online.qubiteapp.app.ui.sideways
 
 /** «Рисование»: все тетради и черновики. Работает и без сети. */
 class LibraryActivity : ComponentActivity() {
@@ -204,7 +203,7 @@ class LibraryActivity : ComponentActivity() {
                     QButton("Новый рисунок", { adding = true }, kind = ButtonKind.Fill)
                 }
                 problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 12.dp)) }
-                if (folders.isNotEmpty() || binned > 0) Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (folders.isNotEmpty() || binned > 0) Row(Modifier.padding(top = 12.dp).sideways(c.bg), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Все", !bin && folder.isEmpty()) { bin = false; folder = "" }
                     for (one in folders) Chip(one, !bin && folder == one) { bin = false; folder = one }
                     if (binned > 0) Chip("Корзина: $binned", bin) { bin = true }
@@ -252,7 +251,7 @@ class LibraryActivity : ComponentActivity() {
                     QField(name, { name = it }, "Название", Modifier.fillMaxWidth(), onAction = ::save)
                     Spacer(Modifier.height(8.dp))
                     QField(place, { place = it }, "Папка: без папки", Modifier.fillMaxWidth(), onAction = ::save)
-                    if (folders.isNotEmpty()) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (folders.isNotEmpty()) Row(Modifier.padding(top = 8.dp).sideways(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (one in folders) Chip(one, place == one) { place = if (place == one) "" else one }
                     }
                     Spacer(Modifier.height(12.dp))

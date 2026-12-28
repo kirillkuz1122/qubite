@@ -268,18 +268,18 @@ class InkViewTest : TabletTest() {
                 val n = cell.text[0].code; stroke(List(50) { i -> val a = i / 49f * 6f; (cell.box.cx + 13 * cos(a * (1 + n % 3)) + a) to (cell.base - 17 + 17 * sin(a + n)) })
             }))
             assertTrue("знает ${MyHand.known(app)} букв", MyHand.known(app) >= 33)
-            settings.nib(null); settings.scribeSteady = ""; settings.scribePress = 1f; settings.scribeManner = Manner.Alive
+            settings.nib(null); settings.scribeSmooth = 0f; settings.scribePress = 1f; settings.scribeManner = Manner.Alive
             open(emptyList(), canvas = false) {
                 press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением")
                 assertNotNull(see("Пример вашим почерком: Сила упругости растёт вместе с удлинением")); assertNotNull("пока пером, что в руке", see("Ручка, как в жизни")); shot("t9-pocherk")
-                press("Перо и линия"); press("Перо", top = true); press("Голубой", top = true); press("Плавно"); assertNotNull(see("Перо, плавно")); shot("t9-pocherk-pero")
+                press("Перо и линия"); press("Перо", top = true); press("Голубой", top = true); assertNotNull(see("Перо, как в жизни")); shot("t9-pocherk-pero")
                 press("Написать"); until("написано") { items.size > 20 }
                 val ink = items.filterIsInstance<InkStroke>()
                 assertTrue(ink.all { it.pen == PenKind.Fountain && it.color == InkSettings.PALETTE[2] && it.size == settings.size(PenKind.Fountain) })
                 assertTrue("движение осталось при штрихах", ink.all { it.raw != null })
                 assertEquals("перо в руке прежнее", PenKind.Pen, settings.pen); shot("t9-pocherk-list")
             }
-        } finally { settings.nib(null); settings.scribeSteady = ""; store.forget(book) }
+        } finally { settings.nib(null); store.forget(book) }
     }
 
     // ------------------------------------------------------------ инструменты листа

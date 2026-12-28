@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
@@ -46,7 +45,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.engine.Brushes
-import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.MyHand
@@ -64,7 +62,6 @@ import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.writeByHand
 import online.qubiteapp.app.ui.ButtonKind
-import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QSlider
@@ -128,7 +125,7 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
     Segmented(Manner.entries.map { it to it.title }, settings.scribeManner, { settings.scribeManner = it }, Modifier.fillMaxWidth())
     Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(16.dp)) {
         QSlider("Размер букв", (settings.scribeSize - 8f) / 22f, { settings.scribeSize = 8f + it * 22f }, "%.1f мм".format(settings.scribeSize / 4.76f).replace('.', ','), Modifier.weight(1f))
-        Thickness(look.pen, look.size, Modifier.weight(1f)) { settings.nib(settings.nib.copy(size = it)) }
+        ThicknessSlider(look.pen, look.size, Modifier.weight(1f)) { settings.nib(settings.nib.copy(size = it)) }
     }
     Line(settings)
     val missing = remember(text, known) { Scribe(known, look).missing(text) }
@@ -144,19 +141,19 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Line(settings: InkSettings) {
-    val c = LocalColors.current; val nib = settings.nib
+    val nib = settings.nib
     var open by remember { mutableStateOf(false) }
-    val press = when { settings.scribePress < .05f -> "без нажима"; abs(settings.scribePress - 1) < .05f -> "как в жизни"; else -> "${(settings.scribePress * 100).roundToInt()}%" }
-    Unfold("Перо и линия", "${nib.pen.title}, ${settings.scribeSteady.ifEmpty { "как в жизни" }.lowercase()}", open, { open = it }) {
+    val press = when (settings.scribePress) { 0f -> "без нажима"; 1f -> "как в жизни"; else -> "${(settings.scribePress * 100).roundToInt()}%" }
+    val smooth = if (settings.scribeSmooth == 0f) "как в жизни" else "${(settings.scribeSmooth * 100).roundToInt()}%"
+    Unfold("Перо и линия", nib.pen.title + if (settings.scribeSmooth == 0f && settings.scribePress == 1f) ", как в жизни" else ", свои", open, { open = it }) {
         val pens = PenKind.entries - PenKind.Highlighter
         Segmented(pens.map { it to it.title }, nib.pen, { settings.nib(Nib(it, nib.color, settings.size(it))) }, Modifier.fillMaxWidth())
         FlowRow(Modifier.padding(vertical = 4.dp)) { for (color in (settings.palette.colors.ifEmpty { InkSettings.PALETTE } + nib.color).distinct()) Swatch(color, color == nib.color, settings.darkPaper, 44) { settings.nib(nib.copy(color = color)) } }
-        QText("Плавность", QText.small, c.ink, Modifier.padding(bottom = 8.dp))
-        FlowRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (name in listOf("") + Steady.PRESETS.map { it.first }) Chip(name.ifEmpty { "Как в жизни" }, name == settings.scribeSteady, Role.RadioButton) { settings.scribeSteady = name }
+        // К «как в жизни» ползунки прилипают: точно попасть пальцем трудно.
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            QSlider("Плавность", settings.scribeSmooth, { settings.scribeSmooth = if (it < .04f) 0f else it }, smooth, Modifier.weight(1f))
+            QSlider("Нажим", settings.scribePress / 2, { settings.scribePress = when { it < .04f -> 0f; abs(it - .5f) < .04f -> 1f; else -> it * 2 } }, press, Modifier.weight(1f))
         }
-        // Около «как в жизни» ползунок прилипает: точно попасть в середину пальцем трудно.
-        QSlider("Нажим", settings.scribePress / 2, { settings.scribePress = (it * 2).let { v -> if (abs(v - 1) < .08f) 1f else v } }, press)
         if (settings.ownNib) QButton("Взять то перо, что в руке", { settings.nib(null) }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
     }
 }

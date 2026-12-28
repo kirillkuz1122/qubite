@@ -14,6 +14,7 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -54,10 +56,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -268,6 +272,18 @@ fun <T> Segmented(options: List<Pair<T, String>>, value: T, onPick: (T) -> Unit,
             }
         }
     }
+}
+
+/** Ряд, который листают вбок. Тает у края, за которым есть ещё: иначе спрятанную кнопку не найти. [ground] — цвет под рядом. */
+@Composable
+fun Modifier.sideways(ground: Color = LocalColors.current.panel): Modifier {
+    val scroll = rememberScrollState()
+    return drawWithContent {
+        drawContent()
+        val wide = 32.dp.toPx(); val none = ground.copy(alpha = 0f)
+        if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(ground, none), 0f, wide), size = Size(wide, size.height))
+        if (scroll.canScrollForward) drawRect(Brush.horizontalGradient(listOf(none, ground), size.width - wide, size.width), Offset(size.width - wide, 0f), Size(wide, size.height))
+    }.horizontalScroll(scroll)
 }
 
 /** Один из фильтров в ряду: папка, вид. [role] — кнопка, если это не выбор, а действие; [on] тогда — главное из них. */

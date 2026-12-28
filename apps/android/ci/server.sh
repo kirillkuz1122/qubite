@@ -46,6 +46,13 @@ export QUBITE_AI_DS_FREE_URL=http://127.0.0.1:4999/v1 QUBITE_AI_DS_FREE_KEY=chec
 docker run -d --name qubite-ci-web --network host -v "$home/web:/srv:ro" -v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 > /dev/null
 for _ in $(seq 1 60); do curl -fsS http://localhost:4180/api/ready && break; sleep 1; done
 curl -fsS http://localhost:4180/api/ready | grep -q '"status":"ready"'
+# Модели ds-free сервер заводит сам, а выбрать их для задач — дело владельца.
+docker exec -i qubite-ci-db psql -q -v ON_ERROR_STOP=1 -U qubite -d postgres <<'SQL'
+INSERT INTO ai_model_defaults (task, model_id, changed_by) SELECT 'default', 'ds_free:deepseek-v4.1-flash', id FROM accounts WHERE email = 'kirill@qubite.test'
+  ON CONFLICT (task) DO UPDATE SET model_id = EXCLUDED.model_id;
+INSERT INTO ai_limits (id, scope_kind, account_id, period, metric, limit_value) SELECT gen_random_uuid(), 'user', id, 'day', 'usd', 100000000 FROM accounts;
+INSERT INTO ai_limits (id, scope_kind, period, metric, limit_value) VALUES (gen_random_uuid(), 'platform', 'day', 'usd', 100000000);
+SQL
 
 # «localhost» — чтобы и для сайта это был безопасный адрес.
 adb reverse tcp:4180 tcp:4180

@@ -25,6 +25,7 @@ import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.sync.InkSync
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertTrue
 
 /**
@@ -78,6 +79,8 @@ abstract class ServerTest : TabletTest() {
         done.await(10, TimeUnit.SECONDS)
         InkStore.signedIn(app, person.account)
     }
+    /** Следующие проверки — снова без входа и обмена. */
+    @After fun leave() { val done = CountDownLatch(1); tools.runOnMainSync { CookieManager.getInstance().removeAllCookies { done.countDown() } }; done.await(10, TimeUnit.SECONDS) }
     protected fun sync() = assertTrue("обмен с сервером", runBlocking { InkSync.run(app) })
     protected fun server(): Boolean = SITE.startsWith("http://localhost") && try { OkHttpClient().newCall(Request.Builder().url("$SITE/api/ready").build()).execute().use { it.isSuccessful } } catch (_: Exception) { false }
     protected fun link(owner: Person, book: String, access: String) = owner.ask("POST", "/api/v1/ink/$book/links", JSONObject().put("access", access).put("password", "маятник").put("days", 7)).getString("token")

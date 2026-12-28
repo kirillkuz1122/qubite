@@ -7,10 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -85,6 +86,7 @@ import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
+import online.qubiteapp.app.ui.sideways
 
 private enum class Step { Menu, Stickers, Qubite, Graph, Table, Link, Library }
 
@@ -119,6 +121,7 @@ fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, clo
 }
 
 /** Наклейки по разделам, сверху — недавние ([recent]). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StickerGrid(recent: List<String>, put: (Sticker) -> Unit) {
     val context = LocalContext.current
@@ -126,7 +129,8 @@ private fun StickerGrid(recent: List<String>, put: (Sticker) -> Unit) {
     val all = remember(groups, recent) { val known = groups.flatMap { it.all }.associateBy { it.name }; (if (recent.isEmpty()) emptyList() else listOf(Stickers.Group("Недавние", recent.mapNotNull(known::get)))) + groups }
     var chosen by remember { mutableStateOf<String?>(null) }
     val shown = all.firstOrNull { it.title == chosen } ?: all.firstOrNull() ?: return Loader(modifier = Modifier.padding(16.dp))
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (group in all) Chip(group.title, group === shown) { chosen = group.title } }
+    // Разделы — все на виду: за краем ряда их не ищут.
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for (group in all) Chip(group.title, group === shown) { chosen = group.title } }
     LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().padding(top = 8.dp).height(LIST + 40.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(shown.all, key = { it.name }) { one ->
             val picture by produceState<Bitmap?>(null, one) { value = withContext(Dispatchers.IO) { Stickers.preview(one) } }
@@ -147,7 +151,7 @@ private fun FromQubite(board: Board, put: (List<Card>) -> Unit) {
     val chosen = remember { mutableStateListOf<Card>() }
     LaunchedEffect(words, kind) { if (found != null) delay(TYPING_MS); found = board.find(words, kind) }
     QField(words, { words = it }, "Найти по названию", Modifier.fillMaxWidth(), action = ImeAction.Search)
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp).sideways(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((one, title) in KINDS) Chip(title, kind == one) { kind = one }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(LIST).verticalScroll(rememberScrollState())) {

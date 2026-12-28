@@ -193,7 +193,15 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var holdX = 0f
     private var holdY = 0f
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val hold = Runnable { held() }
+    private var holdDue = 0L
+    private val hold = object : Runnable {
+        override fun run() {
+            // Планшет на миг замер, и замеры пера ещё в очереди: сначала они, иначе линия «остановилась» бы на ходу.
+            val late = holdDue > 0 && SystemClock.uptimeMillis() - holdDue > LATE_MS
+            if (late) { holdDue = 0; postDelayed(this, LATE_MS) } else held()
+        }
+    }
+    private fun waitHold() { removeCallbacks(hold); holdDue = SystemClock.uptimeMillis() + HOLD_MS; postDelayed(hold, HOLD_MS) }
 
     // --- линейка, фигуры, симметрия ---
     /** Линейка, угольник или транспортир на листе. */
@@ -1107,7 +1115,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 pen.reset(if (rail != null) settings.steady.copy(rope = false, strength = 0f) else settings.steady)
                 holdX = x; holdY = y
                 write(x, y, if (finger) .5f else e.getPressure(i), e.eventTime)
-                if (rail == null && (settings.holdShapes || settings.loopSelects)) postDelayed(hold, HOLD_MS)
+                if (rail == null && (settings.holdShapes || settings.loopSelects)) waitHold()
             }
         }
         postInvalidateOnAnimation()
@@ -1165,8 +1173,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         pen.add(lastX / density, lastY / density, pressure, (time - startTime).coerceAtLeast(0).toFloat())
         show(page)
         if (on == null && (settings.holdShapes || settings.loopSelects) && hypot(x - holdX, y - holdY) > slop) {
-            holdX = x; holdY = y
-            removeCallbacks(hold); postDelayed(hold, HOLD_MS)
+            holdX = x; holdY = y; waitHold()
         }
     }
 
@@ -1355,7 +1362,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
 
     /** Взяли другой инструмент: фигура, которую уже не ведут, встаёт на лист. */
-    fun settleDraft() { if (act != Act.Draw) keepDraft() }
+    fun settleDraft() { val d = draft ?: return; if (act != Act.Draw && (settings.tool != Tool.Shape || settings.shape != d.kind)) keepDraft() }
 
     /** Фигура готова — на лист. */
     fun keepDraft() {
@@ -1692,6 +1699,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val PDF_PIXELS = 2_000
         const val FILL_PIXELS = 2_000f
         const val HOLD_MS = 550L
+        const val LATE_MS = 60L
         const val TAP_MS = 280L
         /** Три пальца легли за это время — это жест, а не ладонь. */
         const val TOGETHER_MS = 600L

@@ -100,16 +100,27 @@ abstract class TabletTest {
     }
     /** Нажать кнопку на экране. */
     protected fun press(label: String, top: Boolean = false) {
-        var n = see(label, top = top) ?: throw AssertionError("нет «$label»")
-        while (!n.isClickable) n = n.parent ?: throw AssertionError("«$label» не нажимается")
-        n.performAction(AccessibilityNodeInfo.ACTION_CLICK); tools.waitForIdleSync(); SystemClock.sleep(600)
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (true) {
+            var n = see(label, top = top) ?: throw AssertionError("нет «$label»")
+            while (!n.isClickable) n = n.parent ?: throw AssertionError("«$label» не нажимается")
+            // Кнопка могла ещё не проснуться: кадр на эмуляторе идёт полсекунды.
+            if (n.isEnabled && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) break
+            if (SystemClock.uptimeMillis() > end) throw AssertionError("«$label» выключена"); SystemClock.sleep(150)
+        }
+        tools.waitForIdleSync(); SystemClock.sleep(600)
     }
 
     /** Вписать текст в поле: по его подписи. */
     protected fun type(field: String, text: String) {
-        val node = see(field) ?: throw AssertionError("нет поля «$field»")
-        node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
-        tools.waitForIdleSync(); SystemClock.sleep(300)
+        val end = SystemClock.uptimeMillis() + 10_000
+        while (true) {
+            val node = see(field) ?: throw AssertionError("нет поля «$field»")
+            if (node.text?.toString() == text) return
+            if (SystemClock.uptimeMillis() > end) throw AssertionError("в «$field» осталось «${node.text}»")
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+            tools.waitForIdleSync(); SystemClock.sleep(300)
+        }
     }
 
     protected inner class Desk(val scenario: ActivityScenario<EditorActivity>) {

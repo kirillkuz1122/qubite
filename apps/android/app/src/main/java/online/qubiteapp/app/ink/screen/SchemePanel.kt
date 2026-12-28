@@ -5,14 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +42,7 @@ import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
+import online.qubiteapp.app.ui.sideways
 
 /** Правка схемы: блоки двигают, переименовывают и связывают; стрелки идут за блоками сами. */
 @Composable
@@ -98,7 +97,7 @@ fun SchemePanel(view: InkView, item: Scheme, close: () -> Unit) {
                 drawIntoCanvas { canvas -> canvas.nativeCanvas.apply { save(); translate(ox + (f.cx - f.width / 2) * k, oy + (f.cy - f.height / 2) * k); scale(k, k); Schemes.draw(this, now, k, false, chosen); restore() } }
             }
             val node = now.nodes.firstOrNull { it.id == chosen }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().sideways(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 QButton("Блок", {
                     val id = "${(now.nodes.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1}"; val near = Schemes.blocks(now).firstOrNull { it.id == chosen }
                     val x = near?.x ?: now.frame.cx; val y = (near?.y ?: (now.frame.cy + now.frame.height / 2)) + 90
@@ -113,7 +112,7 @@ fun SchemePanel(view: InkView, item: Scheme, close: () -> Unit) {
                 } else QText("Нажмите на блок, чтобы править; тяните, чтобы подвинуть.", QText.small, c.mute)
             }
             val mine = now.links.filter { it.from == chosen }
-            if (mine.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (mine.isNotEmpty()) Row(Modifier.sideways(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 QText("Подписи стрелок:", QText.small, c.mute)
                 for (link in mine) QField(link.text, { text -> now = Scheme(now.nodes, now.links.map { if (it == link) it.copy(text = text.take(80)) else it }, now.size, now.color, now.frame) }, "к «${now.nodes.firstOrNull { it.id == link.to }?.text?.take(14)}»", Modifier.width(180.dp))
             }

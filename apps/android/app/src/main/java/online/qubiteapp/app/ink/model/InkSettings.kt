@@ -117,8 +117,8 @@ class InkSettings private constructor(context: Context) {
     var scribeSize by number("scribe-size", 14f)
     /** Нажим: 0 — линия одной толщины, 1 — как в жизни. */
     var scribePress by number("scribe-press", 1f)
-    /** Плавность: имя из [Steady.PRESETS]; пусто — движение руки как есть. */
-    var scribeSteady by word("scribe-steady")
+    /** Плавность: 0 — движение руки как есть. */
+    var scribeSmooth by number("scribe-smooth", 0f)
     /** Человек выбрал программе своё перо. */
     var ownNib by flag("scribe-own", false)
         private set
@@ -129,7 +129,7 @@ class InkSettings private constructor(context: Context) {
     val nib: Nib get() = if (ownNib) Nib(PenKind.of(nibPen), nibColor, nibSize) else (if (pen == PenKind.Highlighter) PenKind.Pen else pen).let { Nib(it, color(it), size(it)) }
     /** null — снова тем, что в руке. */
     fun nib(one: Nib?) { if (one != null) { nibPen = one.pen.code; nibColor = one.color; nibSize = one.size }; ownNib = one != null }
-    val scribe: Scribe.Look get() = nib.let { Scribe.Look(scribeSize, scribeManner, it.color, it.pen, it.size, scribePress, Steady.PRESETS.firstOrNull { (name, _) -> name == scribeSteady }?.second) }
+    val scribe: Scribe.Look get() = nib.let { Scribe.Look(scribeSize, scribeManner, it.color, it.pen, it.size, scribePress, scribeSmooth) }
 
     /** Сколько Нейт думает перед ответом. */
     var pace by choice("agent-pace", Pace.Auto)

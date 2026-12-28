@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +72,7 @@ import online.qubiteapp.app.ui.Mood
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
+import online.qubiteapp.app.ui.sideways
 
 /**
  * Нейт справа от листа: пишешь слева, обсуждаешь здесь. [first] — первое решение, с которым сравнят обведённое; [look] — где
@@ -105,7 +105,7 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
             if (!busy) IconButton(DotIcons.Trash, "Начать разговор заново", agent::forget, tint = c.dim)
         }
         Talk(agent, Modifier.weight(1f))
-        if (!busy) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst) }
+        if (!busy) Row(Modifier.sideways(), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst) }
     }
 
     agent.cut?.let { cut ->

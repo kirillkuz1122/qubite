@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,6 +49,7 @@ import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.LocalGrip
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
+import online.qubiteapp.app.ui.sideways
 
 /**
  * Письмо от руки в поле. Сразу — вариант планшета, через пару секунд — точное чтение модели по образцам почерка.
@@ -113,7 +112,7 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
     }
 
     private suspend fun guess(next: List<InkStroke>, before: String): List<String> {
-        val ready = reader ?: withContext(Dispatchers.IO) { Handwriting.open() }.also { reader = it }
+        val ready = reader?.takeIf { it.able } ?: withContext(Dispatchers.IO) { Handwriting.open() }.also { reader = it }
         val lines = ready.lines(next, before)
         if (lines.isEmpty()) return emptyList()
         // Варианты предлагаем для последней строки: она и правится.
@@ -151,7 +150,7 @@ fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, 
     DisposableEffect(writing) { onDispose { writing.close() } }
     LaunchedEffect(cleared) { pad?.clear() }
     val guesses = @Composable { place: Modifier ->
-        Row(place.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(place.sideways().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (writing.reading) QText("читаю…", QText.small, c.orangeInk)
             for (one in writing.variants) Box(
                 Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(c.panel2).clickable(role = Role.Button) { writing.choose(one) }.padding(horizontal = 12.dp),

@@ -4,6 +4,7 @@
  */
 package online.qubiteapp.app.ink.sync
 
+import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
@@ -18,7 +19,9 @@ import com.google.mlkit.vision.digitalink.recognition.WritingArea
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.box
@@ -28,6 +31,8 @@ import online.qubiteapp.app.ink.model.box
  * варианты — черновик, а точно читает модель по образцам ([online.qubiteapp.app.ink.sync.Think]).
  */
 class Handwriting private constructor(private val readers: List<DigitalInkRecognizer>) : AutoCloseable {
+    /** Планшет умеет читать сам; нет — модели ещё не скачались. */
+    val able get() = readers.isNotEmpty()
 
     /** Строка рукописи: её штрихи и варианты чтения, лучший — первым. */
     class Line(val strokes: List<InkStroke>, val variants: List<String>)
@@ -61,13 +66,21 @@ class Handwriting private constructor(private val readers: List<DigitalInkRecogn
     companion object {
         private val LANGUAGES = listOf("ru", "en-US")
 
-        /** Модели (~20 МБ каждая) скачиваются один раз. */
+        /**
+         * Модели (~20 МБ каждая) скачиваются один раз и сами. Ещё не скачались — не ждём: точно всё равно читает сервер, а
+         * варианты планшета появятся в следующий раз.
+         */
         suspend fun open(): Handwriting {
             val manager = RemoteModelManager.getInstance()
             val models = LANGUAGES.mapNotNull { DigitalInkRecognitionModelIdentifier.fromLanguageTag(it) }.map { DigitalInkRecognitionModel.builder(it).build() }
-            for (model in models) if (!manager.isModelDownloaded(model).await()) manager.download(model, DownloadConditions.Builder().build()).await()
-            return Handwriting(models.map { DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(it).build()) })
+            val ready = try {
+                val missing = models.filter { !manager.isModelDownloaded(it).await() }.map { manager.download(it, DownloadConditions.Builder().build()) }
+                if (missing.isNotEmpty()) withTimeoutOrNull(DOWNLOAD_MS) { missing.forEach { it.await() } }
+                models.filter { manager.isModelDownloaded(it).await() }
+            } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.i("QubiteHand", "планшет читать не умеет", error); emptyList() }
+            return Handwriting(ready.map { DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(it).build()) })
         }
+        private const val DOWNLOAD_MS = 4_000L
 
         /** Это могут быть буквы: не фигура и не маркер. */
         fun reads(stroke: InkStroke) = !stroke.shape && stroke.pen != PenKind.Highlighter && stroke.count > 0

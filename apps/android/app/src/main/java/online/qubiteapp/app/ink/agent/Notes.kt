@@ -9,6 +9,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.Lessons
 import online.qubiteapp.app.ink.model.InkItem
@@ -27,6 +28,7 @@ class Notes(val text: String, /** Сколько в тетради слов по
         /** Сервер берёт до ста тысяч знаков; уроку — не больше трети. */
         private const val MOST = 90_000
         private const val LESSONS = 30_000
+        private const val READ_MS = 9_000L
 
         /**
          * [open] — номер открытого листа. [whole] — спрашивают про всю тетрадь: непрочитанные строки сначала дочитать, а не
@@ -38,8 +40,10 @@ class Notes(val text: String, /** Сколько в тетради слов по
             val unread = read.indices.filter { n -> read[n].any { it.second == null } }
             if (whole && unread.isNotEmpty()) {
                 doing("Читаю листы")
-                try { Handwriting.open().use { reader -> for (n in unread) Reading.lines(context, reader, ink[n]) }; read = Reading.known(context, ink) }
+                // Человек ждёт ответа: сколько успели, столько и знаем, остальное назовём непрочитанным.
+                try { withTimeoutOrNull(READ_MS) { Handwriting.open().use { reader -> for (n in unread) Reading.lines(context, reader, ink[n]) } } }
                 catch (error: CancellationException) { throw error } catch (error: Exception) { Log.i("QubiteAgent", "листы не дочитаны", error) }
+                read = Reading.known(context, ink)
             }
             val pages = sheets.mapIndexed { n, items ->
                 val missing = read[n].count { it.second == null }
