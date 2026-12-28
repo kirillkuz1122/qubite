@@ -270,7 +270,7 @@ class InkViewTest : TabletTest() {
             assertTrue("знает ${MyHand.known(app)} букв", MyHand.known(app) >= 33)
             settings.nib(null); settings.scribeSmooth = 0f; settings.scribePress = 1f; settings.scribeManner = Manner.Alive
             open(emptyList(), canvas = false) {
-                press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением")
+                press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением", top = true)
                 assertNotNull(see("Пример вашим почерком: Сила упругости растёт вместе с удлинением")); assertNotNull("пока пером, что в руке", see("Ручка, как в жизни")); shot("t9-pocherk")
                 press("Перо и линия"); press("Перо", top = true); press("Голубой", top = true); assertNotNull(see("Перо, как в жизни")); shot("t9-pocherk-pero")
                 press("Написать"); until("написано") { items.size > 20 }

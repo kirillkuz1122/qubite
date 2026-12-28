@@ -111,11 +111,11 @@ abstract class TabletTest {
         tools.waitForIdleSync(); SystemClock.sleep(600)
     }
 
-    /** Вписать текст в поле: по его подписи. */
-    protected fun type(field: String, text: String) {
+    /** Вписать текст в поле: по его подписи. [top] — как у [node]. */
+    protected fun type(field: String, text: String, top: Boolean = false) {
         val end = SystemClock.uptimeMillis() + 10_000
         while (true) {
-            val node = see(field) ?: throw AssertionError("нет поля «$field»")
+            val node = see(field, top = top) ?: throw AssertionError("нет поля «$field»")
             if (node.text?.toString() == text) return
             if (SystemClock.uptimeMillis() > end) throw AssertionError("в «$field» осталось «${node.text}»")
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
