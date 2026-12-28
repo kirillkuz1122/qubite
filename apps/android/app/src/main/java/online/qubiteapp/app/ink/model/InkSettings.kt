@@ -31,8 +31,8 @@ data class Nib(val pen: PenKind, val color: Int, val size: Float)
 class Palette(val name: String, val colors: List<Int>)
 
 /** Как человек пишет: одно на все тетради, запоминается. */
-class InkSettings private constructor(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("ink", Context.MODE_PRIVATE)
+class InkSettings private constructor(context: Context, file: String = FILE) {
+    private val prefs = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE)
 
     private inner class Saved<T>(private val key: String, start: T, private val put: android.content.SharedPreferences.Editor.(String, T) -> Unit) {
         private var state by mutableStateOf(start)
@@ -144,6 +144,9 @@ class InkSettings private constructor(context: Context) {
     var pace by choice("agent-pace", Pace.Auto)
     /** Недавние наклейки, последняя — первой. */
     var stickers by names("stickers")
+    /** Обучение: что уже попробовали и предлагали ли его. */
+    var learnt by names("tour-learnt")
+    var toured by flag("tour-offered", false)
     /** Во сколько раз крупнее пишут в лупе. */
     var loupeZoom by number("loupeZoom", 3f)
     /** Симметрия — на время: забытая с прошлого раза только мешала бы. */
@@ -229,7 +232,18 @@ class InkSettings private constructor(context: Context) {
             PenKind.Pen to listOf(2.2f, 3.2f, 5f, 8f), PenKind.Fountain to listOf(3f, 4.5f, 7f, 12f),
             PenKind.Pencil to listOf(2.5f, 4f, 7f, 14f), PenKind.Highlighter to listOf(14f, 22f, 32f, 48f),
         )
+        private const val FILE = "ink"
         @Volatile private var one: InkSettings? = null
+        /** Такие же настройки на время: на них пробуют в обучении, а свои не сбиваются. */
+        fun spare(context: Context): InkSettings {
+            val name = "$FILE-spare"; val from = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            with(context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()) {
+                for ((key, value) in from.all) when (value) { is Boolean -> putBoolean(key, value); is Int -> putInt(key, value); is Float -> putFloat(key, value); is String -> putString(key, value) }
+                commit()
+            }
+            // Выключенный жест не попробовать.
+            return InkSettings(context, name).apply { holdShapes = true; loopSelects = true; scribbleErases = true; counts = true }
+        }
         fun of(context: Context): InkSettings = one ?: synchronized(this) { one ?: InkSettings(context).also { one = it } }
     }
 }

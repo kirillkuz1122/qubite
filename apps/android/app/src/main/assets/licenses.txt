@@ -20,7 +20,8 @@ SIL Open Font License 1.1. Из Caveat, Pacifico и Rubik взяты тольк�
 Russian Handwritings Tracked — Dmitry Iatsenko, Konstantin Smirnov
 (https://doi.org/10.17632/3h6h5d7xg2.2). Creative Commons Attribution 4.0
 (https://creativecommons.org/licenses/by/4.0/). Взято и изменено: формы букв и цифр разных людей,
-отобраны и приведены к одному размеру (assets/letters.bin).
+отобраны и приведены к одному размеру (assets/letters.bin), и буквы, которыми написаны картинки
+обучения (assets/sample.qhnd).
 
 ==============================================================================
 

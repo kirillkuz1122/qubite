@@ -307,7 +307,7 @@ fun BoxScope.Toast(said: Said, modifier: Modifier = Modifier, done: () -> Unit) 
 fun SheetRow(icon: FloatArray, title: String, hint: String?, onClick: () -> Unit, tint: androidx.compose.ui.graphics.Color? = null) {
     val c = LocalColors.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).pointed(title).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         DotIcon(icon, tint ?: c.mute)

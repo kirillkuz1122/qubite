@@ -49,6 +49,7 @@ import online.qubiteapp.app.ui.QSlider
 import online.qubiteapp.app.ui.QSwitch
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
+import online.qubiteapp.app.ui.pointed
 
 /**
  * Окошко под панелью инструментов: заголовок и содержимое с прокруткой. Крестика нет: коснулся листа — оно закрылось само, а
@@ -74,7 +75,7 @@ fun Pane(title: String, back: (() -> Unit)? = null, wide: Int = 392, extra: @Com
 private fun Tile(title: String, on: Boolean, modifier: Modifier, pick: () -> Unit, draw: @Composable () -> Unit) {
     val c = LocalColors.current; val shape = RoundedCornerShape(10.dp)
     Column(
-        modifier.clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
+        modifier.pointed(title).clip(shape).background(if (on) c.panel2 else Color.Transparent).border(1.dp, if (on) c.orange else c.line, shape)
             .clickable(role = Role.RadioButton, onClick = pick).semantics { contentDescription = title; selected = on }.padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
     ) { draw(); QText(title, QText.micro, if (on) c.ink else c.mute, maxLines = 1) }

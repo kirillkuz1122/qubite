@@ -245,6 +245,9 @@ class InkStore internal constructor(private val root: File) {
             stores.getOrPut(name) { InkStore(File(File(context.filesDir, "ink"), name)) }
         }
 
+        /** Пустая полка на время, для пробы в обучении: на сервер она не уходит. */
+        fun spare(context: Context) = InkStore(File(context.cacheDir, "tour").apply { deleteRecursively() })
+
         /** Кто вошёл на сайте. true — аккаунт сменился, открытые экраны рисования надо перечитать. */
         fun signedIn(context: Context, account: String): Boolean = synchronized(stores) {
             val id = UUID.fromString(account).toString()

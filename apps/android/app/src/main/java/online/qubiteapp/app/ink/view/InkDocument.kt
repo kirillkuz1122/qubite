@@ -212,6 +212,13 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         onChange(page, places)
     }
 
+    /** Разложить на первом листе новое задание: отменять после него нечего. */
+    fun lay(items: List<InkItem>) {
+        val page = pages.first(); val before = page.content ?: return
+        done.clear(); undone.clear()
+        put(page, before, Content(items))
+    }
+
     fun undo() = step(done, undone) { it.after to it.before }
     fun redo() = step(undone, done) { it.before to it.after }
     private fun step(from: ArrayDeque<Step>, to: ArrayDeque<Step>, pick: (Edit) -> Pair<Content, Content>) {

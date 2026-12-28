@@ -120,7 +120,7 @@ fun Spot(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolea
     val scale by animateFloatAsState(if (pressed) .86f else 1f, Motion.button, label = "press")
     val shape = RoundedCornerShape(10.dp); var held by remember { mutableStateOf(false) }
     Box(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else .45f }
+        modifier.pointed(label).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else .45f }
             .ring(touch, shape).clip(shape)
             .background(if (fill) c.orange else if (chosen) c.panel2 else Color.Transparent)
             // Задержали — человек спрашивает, что это: показать подпись, а не нажимать.
@@ -145,7 +145,7 @@ fun QButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, ki
     val shape = RoundedCornerShape(10.dp); val on = enabled && !busy
     val dot = if (kind == ButtonKind.Fill) c.onAccent else c.orange
     Row(
-        modifier.heightIn(min = 44.dp)
+        modifier.heightIn(min = 44.dp).pointed(text)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else .45f }
             .ring(touch, shape).clip(shape)
             .background(when (kind) { ButtonKind.Fill -> if (hovered) c.orangeHover else c.orange; ButtonKind.Plain -> if (hovered) c.panel2 else Color.Transparent; ButtonKind.Quiet -> if (pressed) c.panel2 else Color.Transparent })

@@ -35,24 +35,36 @@ class Bank(private val file: File) {
     fun forget() { pieces = emptyList(); file.delete() }
 
     private fun save() {
-        val bytes = ByteArrayOutputStream()
-        DataOutputStream(GZIPOutputStream(bytes)).use { out ->
-            out.writeInt(MAGIC); out.writeInt(pieces.size)
-            pieces.forEachIndexed { n, one ->
-                out.writeChar(one.sign.code); out.writeChar(one.before.code); out.writeChar(one.after.code); out.writeFloat(one.cost); out.writeFloat(one.gap)
-                out.writeBoolean(one.next != null && one.next === pieces.getOrNull(n + 1))
-                out.writeByte(one.strokes.size)
-                for (s in one.strokes) { out.writeShort(s.count); for (i in s.points.indices) out.writeShort((s.points[i] * (if (i % 4 < 2) XY else if (i % 4 == 2) FORCE else 1f)).toInt().coerceIn(-32_768, 32_767)) }
-            }
-        }
         file.parentFile?.mkdirs()
         // Сначала рядом, потом на место: оборванная запись не испортит выученное.
-        val near = File(file.path + ".new"); near.writeBytes(bytes.toByteArray())
+        val near = File(file.path + ".new"); near.writeBytes(pack(pieces))
         if (!near.renameTo(file)) { file.delete(); near.renameTo(file) }
     }
 
-    private fun load(): List<Piece> = try {
-        if (!file.exists()) emptyList() else DataInputStream(GZIPInputStream(ByteArrayInputStream(file.readBytes()))).use { data ->
+    private fun load(): List<Piece> = try { if (file.exists()) unpack(file.readBytes()) else emptyList() } catch (_: IOException) { emptyList() }
+
+    companion object {
+        private const val MAGIC = 0x51484E31
+        private const val MOST = 24
+        private const val XY = 4_000f
+        private const val FORCE = 30_000f
+        /** Ближе этого — та же самая буква, скопированная или прочитанная второй раз. */
+        private const val SAME = .004f
+
+        fun pack(pieces: List<Piece>): ByteArray = ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(GZIPOutputStream(bytes)).use { out ->
+                out.writeInt(MAGIC); out.writeInt(pieces.size)
+                pieces.forEachIndexed { n, one ->
+                    out.writeChar(one.sign.code); out.writeChar(one.before.code); out.writeChar(one.after.code); out.writeFloat(one.cost); out.writeFloat(one.gap)
+                    out.writeBoolean(one.next != null && one.next === pieces.getOrNull(n + 1))
+                    out.writeByte(one.strokes.size)
+                    for (s in one.strokes) { out.writeShort(s.count); for (i in s.points.indices) out.writeShort((s.points[i] * (if (i % 4 < 2) XY else if (i % 4 == 2) FORCE else 1f)).toInt().coerceIn(-32_768, 32_767)) }
+                }
+            }
+        }.toByteArray()
+
+        @Throws(IOException::class)
+        fun unpack(bytes: ByteArray): List<Piece> = DataInputStream(GZIPInputStream(ByteArrayInputStream(bytes))).use { data ->
             if (data.readInt() != MAGIC) throw IOException("не тот файл")
             val chained = ArrayList<Boolean>()
             val all = List(data.readInt()) {
@@ -63,14 +75,5 @@ class Bank(private val file: File) {
             for (n in all.indices) if (chained[n]) all[n].next = all.getOrNull(n + 1)
             all
         }
-    } catch (_: IOException) { emptyList() }
-
-    private companion object {
-        const val MAGIC = 0x51484E31
-        const val MOST = 24
-        const val XY = 4_000f
-        const val FORCE = 30_000f
-        /** Ближе этого — та же самая буква, скопированная или прочитанная второй раз. */
-        const val SAME = .004f
     }
 }

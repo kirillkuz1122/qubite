@@ -118,6 +118,14 @@ object MyHand {
     fun forget(context: Context) = bank(context).forget()
     const val ALPHABET = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
 
+    @Volatile private var model: Hand? = null
+    /** Чьей рукой написаны картинки обучения: его, если букв уже хватает, иначе образцом из того же набора, что и [Common]. */
+    fun sample(context: Context): Hand {
+        val own = hand(context)
+        if ((ALPHABET + "0123456789").all { own.find(it) != null }) return own
+        return model ?: Hand(Bank.unpack(context.assets.open("sample.qhnd").use { it.readBytes() })).also { model = it }
+    }
+
     // ------------------------------------------------------------ исправления
 
     private const val FIXES = 12

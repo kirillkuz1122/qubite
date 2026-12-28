@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -113,6 +115,12 @@ import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
+import online.qubiteapp.app.ink.tour.Coach
+import online.qubiteapp.app.ink.tour.CoachCard
+import online.qubiteapp.app.ink.tour.Topic
+import online.qubiteapp.app.ink.tour.Topics
+import online.qubiteapp.app.ink.tour.TourSheet
+import online.qubiteapp.app.ink.tour.tourHand
 import online.qubiteapp.app.ink.view.Counting
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ink.view.InkDocument
@@ -147,6 +155,7 @@ import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.LocalGuide
 import online.qubiteapp.app.ui.Mood
 import online.qubiteapp.app.ui.Motion
 import online.qubiteapp.app.ui.QButton
@@ -161,6 +170,7 @@ import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.Spot
 import online.qubiteapp.app.ui.SystemBars
 import online.qubiteapp.app.ui.Toast
+import online.qubiteapp.app.ui.pointed
 import online.qubiteapp.app.ui.sideways
 
 /** Окно поверх листа. */
@@ -179,13 +189,14 @@ private sealed interface Window {
     class Blocks(val item: Scheme) : Window
     class Hand(val text: String) : Window
     data object MyHand : Window
+    data object Tour : Window
 }
 
 /** Окошко под панелью инструментов. */
 enum class Pop { Tool, Steady, Line, Colors, Shapes, Kit, Insert, Graph }
 
 @Composable
-fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings) {
+fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings, topic: Topic? = null) {
     val c = LocalColors.current; val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val books by store.notebooks.collectAsState()
@@ -209,6 +220,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     val agent = remember { Agent(activity, store, doc, view, settings, activity.lifecycleScope) }
     agent.onGraph = { pop = Pop.Graph }; agent.onNoHand = { window = Window.Hand(it) }
     val look = { view.gaze()?.let { (x, y) -> Offset(x, y) } }
+    // --- обучение ---
+    val coach = remember { topic?.let { Coach(it, view, doc, settings, InkSettings.of(activity), side) } }
+    val hand = if (coach == null) null else tourHand().value
+    if (coach != null && hand != null) LaunchedEffect(coach.topic) { pop = null; window = null; loupe = false; coach.run(hand, { pop }, { loupe }) }
     // --- вместе ---
     val people by activity.live.people.collectAsState()
     val comments by activity.comments.all.collectAsState()
@@ -282,7 +297,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
     // У черновика под полосами — сама бумага, у тетради — стол цвета темы.
     SystemBars(if (doc.canvas) settings.darkPaper else c.dark)
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg2)) {
+    Guided(coach?.point, Modifier.fillMaxSize().background(c.bg2)) {
         val wide = maxWidth >= 900.dp
         val screenWidth = maxWidth; val screenHeight = maxHeight
         AndroidView({ view }, Modifier.fillMaxSize())
@@ -340,7 +355,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         // --- низ: лист и масштаб ---
         val low = if (wide) 0.dp else 64.dp
-        Shown(!bare && !loupe && player == null, From.Bottom, Modifier.align(Alignment.BottomEnd)) {
+        Shown(!bare && !loupe && player == null && coach == null, From.Bottom, Modifier.align(Alignment.BottomEnd)) {
             FloatingPanel(Modifier.then(beside).navigationBarsPadding().padding(8.dp).padding(bottom = low)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!doc.canvas) {
@@ -381,6 +396,11 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                     Pop.Graph -> GraphPanel(view, close)
                 }
             }
+        }
+
+        // Проба ведёт снизу, а где низ занят — под верхним рядом.
+        if (coach != null) Box(Modifier.align(if (wide && !loupe) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().then(beside).safeDrawingPadding().padding(8.dp).padding(top = if (wide && !loupe) 0.dp else 64.dp), contentAlignment = Alignment.Center) {
+            CoachCard(coach, hand, wide, { view.touched }) { activity.finish() }
         }
 
         // --- справа: текст урока или панель с вкладками ---
@@ -427,10 +447,16 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 is Window.Blocks -> SchemePanel(view, open.item, close)
                 is Window.Hand -> ScribePanel(activity, view, settings, open.text, lessons, wide, { window = Window.MyHand }, close)
                 Window.MyHand -> HandPage(activity, settings, wide, close)
+                Window.Tour -> TourSheet(activity, settings, wide, close)
             }
         }
     }
 }
+
+/** Экран, на котором обучение может показать на кнопку с подписью [point]. */
+@Composable
+private fun Guided(point: String?, modifier: Modifier, content: @Composable BoxWithConstraintsScope.() -> Unit) =
+    CompositionLocalProvider(LocalGuide provides point) { BoxWithConstraints(modifier, content = content) }
 
 /** Панель у края экрана: приходит и уходит пружиной, а не пропадает. */
 @Composable
@@ -458,6 +484,7 @@ private fun More(
     share: (String, suspend () -> File) -> Unit, open: (Window) -> Unit, hide: () -> Unit, comment: () -> Unit, close: () -> Unit,
 ) = Sheet("Рисунок", close, wide) {
     val c = LocalColors.current
+    SheetRow(DotIcons.Learn, "Как это работает", "Каждая кнопка и жест в движении, и попробовать самому", { open(Window.Tour) })
     val out = @Composable {
         SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
         SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
@@ -641,7 +668,7 @@ private fun RowScope.Colors(settings: InkSettings, on: Boolean, open: () -> Unit
     val pull = remember { Animatable(0f) }; var way by remember { mutableIntStateOf(1) }; var named by remember { mutableStateOf(false) }
     fun colors(name: String) = settings.palettes.first { it.name == name }.colors.ifEmpty { settings.recentColors.ifEmpty { InkSettings.PALETTE } }.take(5)
     fun back() { scope.launch { pull.animateTo(0f, Motion.flow) }; scope.launch { delay(NAMED_MS); named = false } }
-    Box(Modifier.clipToBounds().pointerInput(settings) {
+    Box(Modifier.pointed(Topics.COLORS).clipToBounds().pointerInput(settings) {
         var gone = 0f
         detectHorizontalDragGestures(onDragStart = { gone = 0f }, onDragEnd = ::back, onDragCancel = ::back) { change, by ->
             change.consume(); gone += by
