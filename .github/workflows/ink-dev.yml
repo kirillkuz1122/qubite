@@ -2,7 +2,7 @@
 name: ink-dev
 on:
   push:
-    branches: ['ink-agent']
+    branches: [ink-agent, ink-learn]
 permissions:
   contents: read
 jobs:

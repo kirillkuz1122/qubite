@@ -55,6 +55,7 @@ import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.engine.Brushes
+import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.sync.Think
 import online.qubiteapp.app.ink.view.Cut
@@ -124,7 +125,8 @@ fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
     fun read() { error = null; scope.launch { try { text = Think.ask(context, "markdown", listOf(cut.picture), draft = cut.strokes).text } catch (problem: IOException) { error = problem.message ?: "Нет связи с Qubite" } } }
     LaunchedEffect(cut) { read() }
     Sheet("Печатным текстом", close, wide) {
-        val ready = text
+        // Человек читает 2·x², а LaTeX нужен только в скопированном Markdown.
+        val ready = text?.let(::readable)
         when {
             error != null -> { QText(error.orEmpty(), QText.small, c.redInk); Spacer(Modifier.height(12.dp)); QButton("Повторить", ::read) }
             ready == null -> { QText("Читаю почерк…", QText.small, c.mute); Thinking() }
@@ -133,7 +135,7 @@ fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
                 QButton("Вставить под рукописью", { view.insertText(cut.page, cut.area, ready); close() }, Modifier.fillMaxWidth(), ButtonKind.Fill)
                 QButton("Заменить рукопись", { view.insertText(cut.page, cut.area, ready, cut.ids); close() }, Modifier.fillMaxWidth())
                 QButton("Скопировать Markdown", {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Рукопись", ready)); close()
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Рукопись", text)); close()
                 }, Modifier.fillMaxWidth())
             }
         }

@@ -22,11 +22,14 @@ sealed class InkItem {
     fun moved(dx: Float, dy: Float) = turned(Turn.move(dx, dy))
 }
 
+/** Кто это написал: сам человек, программа его почерком или тот, кому он открыл тетрадь. */
+enum class By { Hand, Machine, Guest }
+
 /**
- * Общее у всех предметов: слой, группа (выделяются и двигаются вместе), закреплён ли и когда появился
- * ([born], мс с 1970 года — по нему идут повтор и звук урока).
+ * Общее у всех предметов: слой, группа (выделяются и двигаются вместе), закреплён ли, когда появился
+ * ([born], мс с 1970 года — по нему идут повтор и звук урока) и чьей рукой ([by]): почерк учится только на руке хозяина.
  */
-data class Place(val layer: Int = Layer.FIRST, val group: UUID? = null, val locked: Boolean = false, val born: Long = 0)
+data class Place(val layer: Int = Layer.FIRST, val group: UUID? = null, val locked: Boolean = false, val born: Long = 0, val by: By = By.Hand)
 
 /** Поворот, масштаб и сдвиг разом: x' = a·x − b·y + dx, y' = b·x + a·y + dy. */
 data class Turn(val a: Float, val b: Float, val dx: Float, val dy: Float) {

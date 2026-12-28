@@ -7,6 +7,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import online.qubiteapp.app.ink.engine.Steady
 import online.qubiteapp.app.ink.engine.steadied
+import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Turn
@@ -250,7 +251,7 @@ class Note(val kind: Kind, val text: String) {
 
     companion object {
         /** Обычный текст: `#` — заголовок, `-` — пункт, остальное — абзацы. */
-        fun parse(text: String): List<Note> = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { raw ->
+        fun parse(text: String): List<Note> = readable(text).lines().map { it.trim() }.filter { it.isNotEmpty() }.map { raw ->
             val line = raw.replace("**", "").replace("`", "")
             when {
                 line.startsWith("#") -> Note(Kind.Head, line.trimStart('#').trim())

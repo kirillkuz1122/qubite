@@ -10,10 +10,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -98,26 +100,34 @@ fun DotIcon(dots: FloatArray, color: Color, size: Dp = 20.dp, modifier: Modifier
         for (i in dots.indices step 3) drawCircle(color, dots[i + 2] * k, Offset(dots[i] * k, dots[i + 1] * k))
     }
 
-/** Кнопка-значок: зона 44×44, под пальцем сжимается. */
+/** Кнопка-значок: зона 44×44, под пальцем сжимается. Навели перо или задержали палец — под ней подпись ([Tip]). */
 @Composable
 fun IconButton(
     icon: FloatArray, label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, chosen: Boolean = false, fill: Boolean = false, tint: Color? = null,
 ) {
     val c = LocalColors.current
+    Spot(label, onClick, modifier.size(44.dp), enabled, chosen, fill) { DotIcon(icon, tint ?: if (fill) c.onAccent else if (chosen || it) c.ink else c.mute) }
+}
+
+/** То же со своим рисунком внутри: [content] знает, навели ли на кнопку. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Spot(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true, chosen: Boolean = false, fill: Boolean = false, content: @Composable BoxScope.(Boolean) -> Unit) {
+    val c = LocalColors.current
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState(); val hovered by touch.collectIsHoveredAsState()
     val scale by animateFloatAsState(if (pressed) .86f else 1f, Motion.button, label = "press")
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(10.dp); var held by remember { mutableStateOf(false) }
     Box(
-        modifier.size(44.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else .45f }
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else .45f }
             .ring(touch, shape).clip(shape)
             .background(if (fill) c.orange else if (chosen) c.panel2 else Color.Transparent)
-            .clickable(touch, null, enabled, role = Role.Button, onClick = onClick)
+            // Задержали — человек спрашивает, что это: показать подпись, а не нажимать.
+            .combinedClickable(touch, null, enabled, role = Role.Button, onLongClick = { held = true }, onClick = onClick)
             .semantics { contentDescription = label; selected = chosen },
         contentAlignment = Alignment.Center,
-    ) { DotIcon(icon, tint ?: if (fill) c.onAccent else if (chosen || hovered) c.ink else c.mute) }
+    ) { content(hovered); Tip(label, touch, held) { held = false } }
 }
 
 enum class ButtonKind { Fill, Plain, Quiet }

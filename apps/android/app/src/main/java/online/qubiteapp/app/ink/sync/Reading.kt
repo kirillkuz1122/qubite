@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
@@ -22,8 +23,8 @@ import org.json.JSONObject
  * самим штрихам, поэтому после правки заново читается только новая строка.
  */
 object Reading {
-    /** [text] — точное чтение, [draft] — варианты планшета: в поиске пригодятся и они. */
-    class Line(val text: String, val draft: String, val box: Box)
+    /** [text] — чтение, [draft] — варианты планшета: в поиске пригодятся и они. [exact] — прочитала модель, а не сам планшет. */
+    class Line(val text: String, val draft: String, val box: Box, val strokes: List<InkStroke> = emptyList(), val exact: Boolean = false)
 
     private const val PER_PICTURE = 12
     private const val PICTURES = 3
@@ -36,14 +37,15 @@ object Reading {
         val memory = Memory(context)
         val unread = found.filter { (line, _) -> key(line.strokes) !in memory }
         for (part in unread.chunked(PER_PICTURE * PICTURES)) {
+            val own = withContext(MyHand.shade) { part.map { MyHand.draft(context, it.first.strokes) } }
             val answer = try { Think.ask(context, "lines", part.chunked(PER_PICTURE).mapIndexed { i, rows -> strips(rows.map { it.first.strokes }, i * PER_PICTURE) },
-                "Черновики планшета, первый — по прописям этого человека, буквы в нём надёжнее, но слов он не знает:\n" + part.withIndex().joinToString("\n") { (i, row) -> "${i + 1}: ${(listOf(MyHand.draft(context, row.first.strokes)) + row.first.variants.take(2)).filter { it.isNotBlank() }.joinToString(" | ")}" }) }
+                "Черновики планшета, первый — по прописям этого человека, буквы в нём надёжнее, но слов он не знает:\n" + part.withIndex().joinToString("\n") { (i, row) -> "${i + 1}: ${(listOf(own[i]) + row.first.variants.take(2)).filter { it.isNotBlank() }.joinToString(" | ")}" }) }
             // Без сети и без доступа к модели остаётся чтение планшета.
             catch (error: IOException) { Log.i("QubiteSync", "модель не прочитала: ${error.message}"); break }
             for (one in answer.data?.optJSONArray("lines")?.objects().orEmpty()) part.getOrNull(one.optInt("n") - 1)?.let { memory[key(it.first.strokes)] = one.optString("t").trim() }
         }
         memory.save()
-        return found.map { (line, box) -> val draft = line.variants.take(2); Line(memory[key(line.strokes)] ?: draft.firstOrNull().orEmpty(), draft.joinToString("\n"), box) }
+        return found.map { (line, box) -> val draft = line.variants.take(2); val exact = memory[key(line.strokes)]; Line(exact ?: draft.firstOrNull().orEmpty(), draft.joinToString("\n"), box, line.strokes, exact != null) }
     }
 
     /**

@@ -3,13 +3,23 @@ package online.qubiteapp.app.ink.screen
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.RectF
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +27,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,15 +57,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -67,9 +81,11 @@ import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
@@ -116,6 +132,7 @@ import online.qubiteapp.app.shell.MainActivity
 import online.qubiteapp.app.ui.Atom
 import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.BigSheet
+import online.qubiteapp.app.ui.Bubble
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.Companion
 import online.qubiteapp.app.ui.DotIcon
@@ -139,6 +156,7 @@ import online.qubiteapp.app.ui.Said
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
+import online.qubiteapp.app.ui.Spot
 import online.qubiteapp.app.ui.SystemBars
 import online.qubiteapp.app.ui.Toast
 import online.qubiteapp.app.ui.sideways
@@ -158,6 +176,7 @@ private sealed interface Window {
     class Cells(val item: Table) : Window
     class Blocks(val item: Scheme) : Window
     class Hand(val text: String) : Window
+    data object MyHand : Window
 }
 
 /** Окошко под панелью инструментов. */
@@ -401,7 +420,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 is Window.Crop -> CropPanel(view, open.item, close)
                 is Window.Cells -> TablePanel(view, open.item, close)
                 is Window.Blocks -> SchemePanel(view, open.item, close)
-                is Window.Hand -> ScribePanel(activity, view, settings, open.text, lessons, wide, close)
+                is Window.Hand -> ScribePanel(activity, view, settings, open.text, lessons, wide, { window = Window.MyHand }, close)
+                Window.MyHand -> HandPage(activity, settings, wide, close)
             }
         }
     }
@@ -449,6 +469,7 @@ private fun More(
     if (!doc.canvas) SheetRow(DotIcons.Sheets, "Все листы", "Переставить, скопировать, корзина", { open(Window.Pages) })
     SheetRow(DotIcons.Check, "Шпаргалка", "Главное с листа: PDF или лента чекового принтера", { open(Window.Crib) })
     if (doc.pages.any { it.info.pdfPage != null }) SheetRow(DotIcons.Upload, "Рабочая тетрадь из учебника", "Задания со страниц и место для решения", { open(Window.Workbook) })
+    SheetRow(DotIcons.Ink, "Мой почерк", "Какие буквы программа уже знает и чему учится", { open(Window.MyHand) })
     SheetRow(DotIcons.Pen, "Кнопка пера и жесты", "И проверка нажима, наклона, задержки", { open(Window.Pen) })
     SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист", hide)
     QSwitch("Тёмная бумага", "Только на этом устройстве, чернила посветлеют", settings.darkPaper) { settings.darkPaper = it; view.repaper() }
@@ -598,9 +619,7 @@ private fun Tools(settings: InkSettings, pop: Pop?, open: (Pop?) -> Unit, modifi
             IconButton(rare ?: DotIcons.Ruler, "Инструменты", { toggle(Pop.Kit) }, chosen = rare != null || pop == Pop.Kit || busy || settings.symmetry != online.qubiteapp.app.ink.engine.Symmetry.None)
             line()
             if (settings.tool.colored) {
-                val colors = settings.palette.colors.ifEmpty { settings.recentColors.ifEmpty { InkSettings.PALETTE } }.take(5)
-                for (color in colors) Swatch(color, settings.shade == color, settings.darkPaper, 34) { settings.shade = color }
-                PaletteButton(settings.shade.takeIf { it !in colors }, settings.darkPaper, pop == Pop.Colors) { toggle(Pop.Colors) }
+                Colors(settings, pop == Pop.Colors) { toggle(Pop.Colors) }
                 line()
             }
             if (settings.tool == Tool.Write || settings.tool == Tool.Shape) Thickness(settings, pop == Pop.Tool) { toggle(Pop.Tool) }
@@ -609,11 +628,40 @@ private fun Tools(settings: InkSettings, pop: Pop?, open: (Pop?) -> Unit, modifi
     }
 }
 
+/** Ряд цветов. Провели по нему вбок — соседняя палитра: Qubite, Школа, Яркая… Окошко для этого открывать не нужно. */
+@Composable
+private fun RowScope.Colors(settings: InkSettings, on: Boolean, open: () -> Unit) {
+    val view = LocalView.current; val scope = rememberCoroutineScope(); val step = with(LocalDensity.current) { 32.dp.toPx() }
+    val pull = remember { Animatable(0f) }; var way by remember { mutableIntStateOf(1) }; var named by remember { mutableStateOf(false) }
+    fun colors(name: String) = settings.palettes.first { it.name == name }.colors.ifEmpty { settings.recentColors.ifEmpty { InkSettings.PALETTE } }.take(5)
+    fun back() { scope.launch { pull.animateTo(0f, Motion.flow) }; scope.launch { delay(NAMED_MS); named = false } }
+    Box(Modifier.clipToBounds().pointerInput(settings) {
+        var gone = 0f
+        detectHorizontalDragGestures(onDragStart = { gone = 0f }, onDragEnd = ::back, onDragCancel = ::back) { change, by ->
+            change.consume(); gone += by
+            if (abs(gone) > step) {
+                way = if (gone < 0) 1 else -1; gone = 0f; settings.turnPalette(way); named = true
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            scope.launch { pull.snapTo(Motion.rubber(gone, step)) }
+        }
+    }) {
+        AnimatedContent(settings.palette.name, Modifier.graphicsLayer { translationX = pull.value }, transitionSpec = {
+            (slideInHorizontally(GLIDE) { it * way } + fadeIn(Motion.sheet)) togetherWith (slideOutHorizontally(GLIDE) { -it * way } + fadeOut(Motion.sheet))
+        }, label = "palette") { name -> Row { for (color in colors(name)) Swatch(color, settings.shade == color, settings.darkPaper, 34) { settings.shade = color } } }
+        if (named) Bubble("Палитра: ${settings.palette.name}")
+    }
+    PaletteButton(settings.shade.takeIf { it !in colors(settings.palette.name) }, settings.darkPaper, on, open)
+}
+private val GLIDE = spring(Motion.sheet.dampingRatio, Motion.sheet.stiffness, IntOffset.VisibilityThreshold)
+/** Сколько ещё видно имя палитры, когда палец отпустили. */
+private const val NAMED_MS = 900L
+
 /** Все цвета. Взят цвет не из ряда — он виден здесь. */
 @Composable
 private fun PaletteButton(other: Int?, dark: Boolean, on: Boolean, open: () -> Unit) {
     val c = LocalColors.current
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open).semantics { contentDescription = "Все цвета" }, contentAlignment = Alignment.Center) {
+    Spot("Все цвета", open, Modifier.size(44.dp), chosen = on) {
         if (other == null) DotIcon(DotIcons.Palette, if (on) c.ink else c.mute)
         else Box(Modifier.size(24.dp).clip(CircleShape).background(Color(Brushes.visible(other, dark))).border(2.dp, c.orange, CircleShape))
     }
@@ -624,11 +672,7 @@ private fun PaletteButton(other: Int?, dark: Boolean, on: Boolean, open: () -> U
 private fun Thickness(settings: InkSettings, on: Boolean, open: () -> Unit) {
     val c = LocalColors.current
     val sizes = InkSettings.SIZES.getValue(settings.pen)
-    Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open)
-            .semantics { contentDescription = "Толщина и прозрачность" },
-        contentAlignment = Alignment.Center,
-    ) {
+    Spot("Толщина и прозрачность", open, Modifier.size(44.dp), chosen = on) {
         val part = ((settings.size() - sizes.first() * .4f) / (sizes.last() * 1.6f)).coerceIn(0f, 1f)
         // «Чернила» — цветом текста панели: чёрная точка на тёмной панели не видна.
         val color = if (settings.color() == 0) c.ink else Color(settings.color())
@@ -641,11 +685,9 @@ private fun Thickness(settings: InkSettings, on: Boolean, open: () -> Unit) {
 private fun SteadyButton(strength: Float, rope: Boolean, on: Boolean, roomy: Boolean, open: () -> Unit) {
     val c = LocalColors.current
     val shown = if (!roomy) null else if (rope) "верёвка" else "${(strength * 100).roundToInt()}%"
-    Row(
-        Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.panel2 else Color.Transparent).clickable(role = Role.Button, onClick = open)
-            .semantics { contentDescription = "Стабилизация" }.padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) { DotIcon(DotIcons.Steady, if (on) c.ink else c.mute); if (shown != null) QText(shown, QText.small, c.ink, maxLines = 1) }
+    Spot("Стабилизация", open, Modifier.height(44.dp).widthIn(min = 44.dp), chosen = on) {
+        Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { DotIcon(DotIcons.Steady, if (on) c.ink else c.mute); if (shown != null) QText(shown, QText.small, c.ink, maxLines = 1) }
+    }
 }
 
 @Composable

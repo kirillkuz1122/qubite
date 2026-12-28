@@ -75,13 +75,14 @@ import online.qubiteapp.app.ui.Unfold
  * напечатанное). Планшет пишет сам — видно, как появляются буквы.
  */
 @Composable
-fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, start: String, lessons: List<Lesson>, wide: Boolean, close: () -> Unit) = Sheet("Моим почерком", close, wide) {
+fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, start: String, lessons: List<Lesson>, wide: Boolean, letters: () -> Unit, close: () -> Unit) = Sheet("Моим почерком", close, wide) {
     val c = LocalColors.current; val scope = rememberCoroutineScope()
     val hand by produceState<Hand?>(null) { value = withContext(Dispatchers.IO) { MyHand.hand(activity) } }
     val known = hand ?: run { Thinking(); return@Sheet }
     if (known.size < 15) {
-        QText("Сначала покажите, как вы пишете: впишите буквы в прописи. Это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
+        QText("Я ещё не знаю, как вы пишете. Пишите конспекты как обычно — буквы запомню сам. Нужно сейчас — впишите их в прописи: это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
         QButton("Открыть прописи", { close(); EditorActivity.open(activity, MyHand.openBook(activity)) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+        QButton("Что я уже знаю", letters, Modifier.fillMaxWidth().padding(top = 8.dp), ButtonKind.Quiet)
         return@Sheet
     }
     var topic by remember { mutableStateOf(false) }
@@ -133,7 +134,7 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
     problem?.let { QText(it, QText.small, c.redInk) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
         QButton("Написать", { close(); view.writeByHand(Note.parse(text), known, look, (System.nanoTime() % 100_000).toInt()) }, Modifier.weight(1f), ButtonKind.Fill, enabled = text.isNotBlank())
-        if (missing.isNotEmpty()) QButton("Дописать прописи", { close(); EditorActivity.open(activity, MyHand.openBook(activity)) })
+        if (missing.isNotEmpty()) QButton("Дописать прописи", { close(); EditorActivity.open(activity, MyHand.openBook(activity)) }) else QButton("Мой почерк", letters, kind = ButtonKind.Quiet)
     }
 }
 

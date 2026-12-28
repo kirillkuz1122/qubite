@@ -65,6 +65,7 @@ import online.qubiteapp.app.ink.engine.twins
 import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Deed
@@ -1214,7 +1215,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         toolType = InputToolType.STYLUS, pressure = pen.line[i * 4 + 2].coerceIn(0f, 1f))
 
     private fun brush(page: DocPage) = Brushes.of(kind, settings.color(kind), settings.size(kind), paperDark(page), settings.opacity(kind))
-    internal fun place(page: DocPage) = Place(page.layer, born = System.currentTimeMillis())
+    internal fun place(page: DocPage) = Place(page.layer, born = System.currentTimeMillis(), by = if (doc.guest) By.Guest else By.Hand)
 
     private fun dropWet() {
         for (id in listOfNotNull(active) + wetTwins) wet?.cancelStroke(id)
@@ -1258,6 +1259,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     internal fun add(page: DocPage, items: List<InkItem>) {
         doc.edit(page, page.items + items)
         for (item in items) if (item.id !in hidden) fresh += Fresh(page, item, version)
+        when (val one = items.firstOrNull()) { is InkStroke -> settings.used(one.color); is Area -> settings.used(one.color); else -> {} }
     }
 
     /** Карточка дела, в кольцо которой попала точка экрана. */

@@ -58,6 +58,7 @@ import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
+import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ui.Atom
 import online.qubiteapp.app.ui.ButtonKind
@@ -203,7 +204,7 @@ private fun Answer(text: String) {
 
 /** Ответ агента: жирное, заголовки и списки; остальное — как написал. */
 fun spoken(text: String): AnnotatedString = buildAnnotatedString {
-    text.lines().forEachIndexed { n, line ->
+    readable(text).lines().forEachIndexed { n, line ->
         if (n > 0) append('\n')
         val head = line.trimStart().startsWith("# "); val clean = line.trimStart()
         val shown = when { head -> clean.trimStart('#', ' '); clean.startsWith("- ") || clean.startsWith("* ") -> "• " + clean.drop(2); else -> line }

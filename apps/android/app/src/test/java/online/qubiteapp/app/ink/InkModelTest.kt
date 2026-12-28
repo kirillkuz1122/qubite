@@ -14,6 +14,7 @@ import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Foreign
@@ -59,7 +60,7 @@ class InkModelTest {
     @Test fun pageSurvivesSaving() {
         val top = Layer(7, "Пометки", visible = false, opacity = .5f, locked = true)
         val group = UUID.randomUUID()
-        val written = line(-12.5f, 3.03f, 900.1f, 1400f, 12f, -7f, place = Place(7, group, true, 1_798_300_000_123))
+        val written = line(-12.5f, 3.03f, 900.1f, 1400f, 12f, -7f, place = Place(7, group, true, 1_798_300_000_123, By.Machine))
         val items = listOf(
             InkStroke(PenKind.Fountain, 0x66FFE163, 24f, written.points, place = written.place, opacity = .4f, raw = floatArrayOf(-12f, 3f, 901f, 1399f, 13f, -8f), zoom = 1.7f),
             InkStroke(PenKind.Highlighter, 0x66FFE163, 24f, floatArrayOf(1f, 2f, 1f, 0f), shape = true),

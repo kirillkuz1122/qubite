@@ -43,8 +43,22 @@ class Shape private constructor(private val xy: FloatArray, val strokes: Int, va
         return form + .12f * abs(strokes - o.strokes) + .3f * max(0f, size - .2f) + .15f * ratio + .25f * max(0f, abs(low - o.low) - .25f)
     }
 
+    /** Форма в [SIZE] байт: ею хранятся общие буквы ([Common]). */
+    fun pack(): ByteArray = ByteArray(SIZE) { i -> when (i) { 0 -> strokes.toByte(); 1 -> tight(width); 2 -> tight(height); 3 -> tight(low); else -> (xy[i - 4] * 250).toInt().coerceIn(-127, 127).toByte() } }
+
     companion object {
         private const val N = 24
+        const val SIZE = N * 2 + 4
+        private fun tight(v: Float) = (v * 40).toInt().coerceIn(-127, 127).toByte()
+        fun unpack(b: ByteArray, at: Int = 0) = Shape(FloatArray(N * 2) { b[at + 4 + it] / 250f }, b[at].toInt(), b[at + 1] / 40f, b[at + 2] / 40f, b[at + 3] / 40f)
+
+        /** Не больше [most] самых разных: сверять с ними быстрее, чем со всеми, а начертания не теряются. */
+        fun spread(all: List<Shape>, most: Int): List<Shape> {
+            if (all.size <= most) return all
+            val out = arrayListOf(all.first()); val far = FloatArray(all.size) { all[it].unlike(all.first()) }
+            while (out.size < most) { val next = far.indices.maxBy { far[it] }; out += all[next]; for (i in far.indices) far[i] = min(far[i], all[i].unlike(all[next])) }
+            return out
+        }
 
         /** [x] — высота строчной буквы, [base] — где проходит строка. */
         fun of(strokes: List<InkStroke>, x: Float, base: Float): Shape {

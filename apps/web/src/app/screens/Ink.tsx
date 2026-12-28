@@ -20,6 +20,7 @@ import {
   inkBin,
   inkFolders,
   pagePicture,
+  type InkAction,
   useInkAction,
   useInkList,
   useInkNotebook,
@@ -107,6 +108,15 @@ function Drawings() {
               setFolder(value === BIN ? '' : value);
             }}
           />
+          {/* Поиск показывает не всё, а папку правят целиком. */}
+          {place && !query.trim() && (
+            <FolderMenu
+              name={place}
+              items={items}
+              onName={setFolder}
+              onChange={() => void refetch()}
+            />
+          )}
         </div>
       )}
       {list.isError && (
@@ -310,6 +320,23 @@ function useInkEdit(
                     icon: 'folder' as const,
                     onPick: () => setFolder(item.folder),
                   },
+                  ...(item.folder
+                    ? [
+                        {
+                          label: 'Убрать из папки',
+                          icon: 'undo' as const,
+                          onPick: () => {
+                            const from = item.folder;
+                            run({ id, do: 'move', folder: '' }, () =>
+                              toast.show(`«${item.title}» больше не в папке «${from}»`, {
+                                undo: () => run({ id, do: 'move', folder: from }),
+                                undoLabel: 'Вернуть',
+                              }),
+                            );
+                          },
+                        },
+                      ]
+                    : []),
                   {
                     label: 'В корзину',
                     icon: 'trash' as const,
@@ -356,6 +383,87 @@ function useInkEdit(
     </>
   );
   return { items, sheets };
+}
+
+/**
+ * Папка целиком: другое имя, убрать (рисунки останутся) или в корзину вместе с рисунками. Папка —
+ * это имя у рисунков, поэтому правятся они сами; чужие, открытые по ссылке, не трогаем.
+ */
+function FolderMenu({
+  name,
+  items,
+  onName,
+  onChange,
+}: {
+  name: string;
+  items: InkItem[];
+  onName: (name: string) => void;
+  onChange: () => void;
+}) {
+  const [title, setTitle] = useState<string | null>(null);
+  const action = useInkAction();
+  const toast = useToast();
+  const mine = items.filter((item) => item.access === 'owner').map((item) => item.id);
+  const each = (what: (id: string) => InkAction, done: () => void) =>
+    void (async () => {
+      try {
+        for (const id of mine) await action.mutateAsync(what(id));
+        done();
+      } catch {
+        toast.show('Получилось не со всеми рисунками. Попробуйте ещё раз.', { tone: 'bad' });
+      }
+      onChange();
+    })();
+  const move = (to: string) => (id: string) => ({ id, do: 'move' as const, folder: to });
+  return (
+    <>
+      <Menu
+        variant="quiet"
+        label={`Папка «${name}»`}
+        items={[
+          { label: 'Переименовать папку', icon: 'edit', onPick: () => setTitle(name) },
+          {
+            label: 'Убрать папку, рисунки оставить',
+            icon: 'folder',
+            onPick: () =>
+              each(move(''), () => {
+                onName('');
+                toast.show(`Папки «${name}» больше нет, рисунки на месте`, {
+                  undo: () => each(move(name), () => onName(name)),
+                  undoLabel: 'Вернуть',
+                });
+              }),
+          },
+          {
+            label: 'В корзину вместе с рисунками',
+            icon: 'trash',
+            tone: 'bad',
+            onPick: () =>
+              each(
+                (id) => ({ id, do: 'trash' }),
+                () => {
+                  onName('');
+                  toast.show(`Папка «${name}» в корзине: ${mine.length}`, {
+                    undo: () =>
+                      each(
+                        (id) => ({ id, do: 'restore' }),
+                        () => onName(name),
+                      ),
+                    undoLabel: 'Вернуть',
+                  });
+                },
+              ),
+          },
+        ]}
+      />
+      <TitleSheet
+        heading="Название папки"
+        title={title}
+        onTitle={setTitle}
+        onSave={(next) => next !== name && each(move(next), () => onName(next))}
+      />
+    </>
+  );
 }
 
 /** Папка рисунка: выбрать из готовых или назвать новую; `folder === null` — закрыто. */
@@ -428,16 +536,18 @@ function Card({ item, onOpen }: { item: InkItem; onOpen: () => void }) {
 
 /** Окно названия; `title === null` — закрыто. */
 function TitleSheet({
+  heading = 'Название рисунка',
   title,
   onTitle,
   onSave,
 }: {
+  heading?: string;
   title: string | null;
   onTitle: (title: string | null) => void;
   onSave: (title: string) => void;
 }) {
   return (
-    <Sheet open={title !== null} onClose={() => onTitle(null)} title="Название рисунка">
+    <Sheet open={title !== null} onClose={() => onTitle(null)} title={heading}>
       <form
         className="ink-form"
         onSubmit={(event) => {

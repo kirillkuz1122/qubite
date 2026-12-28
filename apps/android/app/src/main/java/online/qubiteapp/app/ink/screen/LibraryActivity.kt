@@ -156,6 +156,8 @@ class LibraryActivity : ComponentActivity() {
         var adding by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Notebook?>(null) }
         var folder by remember { mutableStateOf("") }
+        /** Папка, которую правят целиком. */
+        var place by remember { mutableStateOf<String?>(null) }
         var bin by remember { mutableStateOf(false) }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::importPdf) }
 
@@ -207,6 +209,7 @@ class LibraryActivity : ComponentActivity() {
                     Chip("Все", !bin && folder.isEmpty()) { bin = false; folder = "" }
                     for (one in folders) Chip(one, !bin && folder == one) { bin = false; folder = one }
                     if (binned > 0) Chip("Корзина: $binned", bin) { bin = true }
+                    if (folder.isNotEmpty()) IconButton(DotIcons.More, "Папка «$folder»", { place = folder })
                 }
                 if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -228,6 +231,18 @@ class LibraryActivity : ComponentActivity() {
                 SheetRow(DotIcons.Paper, "Тетрадь", "Листы A4 один за другим", { adding = false; create(false, paper) })
                 SheetRow(DotIcons.Canvas, "Черновик без краёв", "Место не кончается ни в одну сторону", { adding = false; create(true, paper) })
                 SheetRow(DotIcons.Upload, "Файл PDF", "Писать поверх задачника или учебника", { adding = false; pick.launch(arrayOf("application/pdf")) })
+            } }
+            // Папка — это имя у рисунков: правятся они сами, чужие не трогаем.
+            Keep(place) { old -> Sheet("Папка", { place = null }, wide) {
+                var name by remember(old) { mutableStateOf(old) }
+                val inside = alive.filter { it.shown && it.mine && it.folder == old }.map { it.id }
+                fun move(to: String) { inside.forEach { Shelf.move(this@LibraryActivity, it, to) }; folder = to; place = null }
+                QField(name, { name = it }, "Название папки", Modifier.fillMaxWidth(), onAction = { if (name.isNotBlank()) move(name.trim()) })
+                Spacer(Modifier.height(12.dp))
+                QButton("Сохранить", { move(name.trim()) }, kind = ButtonKind.Fill, enabled = name.isNotBlank())
+                Spacer(Modifier.height(8.dp))
+                SheetRow(DotIcons.Folder, "Убрать папку", "Рисунки останутся, просто без папки", { move("") })
+                SheetRow(DotIcons.Trash, "В корзину вместе с рисунками", "Вернуть их можно 30 дней", { inside.forEach { Shelf.delete(this@LibraryActivity, it) }; folder = ""; place = null }, tint = c.redInk)
             } }
             Keep(chosen) { book ->
                 var name by remember(book.id) { mutableStateOf(book.title) }
@@ -257,6 +272,7 @@ class LibraryActivity : ComponentActivity() {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         QButton("Сохранить", ::save, kind = ButtonKind.Fill)
+                        if (book.folder.isNotEmpty()) QButton("Убрать из папки", { place = ""; save() })
                         QButton("В корзину", { Shelf.delete(this@LibraryActivity, book.id); chosen = null })
                     }
                 }

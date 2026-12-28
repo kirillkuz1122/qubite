@@ -22,6 +22,7 @@ import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.math.Solve
+import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
@@ -181,7 +182,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
         }
     }
     /** Напечатать на листе: под тем, о чём спрашивали. */
-    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, text) }
+    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, readable(text)) }
 
     // ------------------------------------------------------------ задачи с местом на листе
 

@@ -15,6 +15,7 @@ import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.math.Span
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Frame
@@ -259,7 +260,7 @@ class Mark(val box: Box, val ok: Boolean, val note: String)
 private fun Content.marked(name: String, items: (Place) -> List<InkItem>): Content {
     val old = layers.firstOrNull { it.name == name }; val layer = Layer.new(name)
     val kept = if (old == null) this.items else this.items.filterNot { layer(it).id == old.id }
-    return with(kept + items(Place(layer.id, born = System.currentTimeMillis())), layers.filter { it !== old } + layer)
+    return with(kept + items(Place(layer.id, born = System.currentTimeMillis(), by = By.Machine)), layers.filter { it !== old } + layer)
 }
 
 /** Места сравнения двух решений — рамками с номерами: зелёная — стало лучше, красная — хуже. */
@@ -366,7 +367,7 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     var clock = System.currentTimeMillis(); val show = ArrayList<InkItem>()
     val changes = laid.mapIndexed { i, strokes ->
         val page = free[i]; val layer = page.layer
-        val ready = strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock)) }
+        val ready = strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock, by = By.Machine)) }
         show += ready; page to checkNotNull(page.content).let { it.with(it.items + ready) }
     }
     if (show.isEmpty()) return

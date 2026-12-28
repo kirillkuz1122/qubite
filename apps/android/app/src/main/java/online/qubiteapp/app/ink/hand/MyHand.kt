@@ -4,12 +4,20 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Process
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.InkCodec
+import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Notebook
@@ -22,8 +30,8 @@ import online.qubiteapp.app.ink.sync.Handwriting
 import online.qubiteapp.app.ink.view.PagePainter
 
 /**
- * Почерк человека: прописи ([Copybook]) и исправления, которые он сделал, когда его прочитали неверно. По ним планшет и читает
- * его руку, и пишет ею сам ([Hand]).
+ * Почерк человека: прописи ([Copybook]), буквы, выученные на его конспектах ([Bank]), и исправления, которые он сделал, когда его
+ * прочитали неверно. По ним планшет и читает его руку, и пишет ею сам ([Hand]).
  */
 object MyHand {
     /** Одна тетрадь прописей на аккаунт: на всех планшетах она одна и та же. */
@@ -43,11 +51,19 @@ object MyHand {
 
     private class Cache(val stamp: String, val hand: Hand) { val reader by lazy { Reader(hand) } }
     @Volatile private var cache: Cache? = null
+    private var bank: Pair<String, Bank>? = null
+    /** Буквы, выученные на конспектах этого аккаунта. */
+    @Synchronized private fun bank(context: Context): Bank {
+        val who = InkStore.account(context) ?: "local"
+        bank?.let { (owner, bank) -> if (owner == who) return bank }
+        return Bank(File(folder(context), "letters.qhnd")).also { bank = who to it }
+    }
 
     /** Прописи режутся на буквы доли секунды, но не на главном потоке. */
     @Synchronized private fun read(context: Context): Cache {
         val book = book(context); val fixes = fixes(context)
-        val stamp = book?.let { b -> b.id + b.pages.joinToString { "${it.id}:${it.edits}" } }.orEmpty() + fixes.joinToString { it.first.name }
+        val bank = bank(context)
+        val stamp = book?.let { b -> b.id + b.pages.joinToString { "${it.id}:${it.edits}" } }.orEmpty() + fixes.joinToString { it.first.name } + bank.stamp
         cache?.let { if (it.stamp == stamp) return it }
         val cells = ArrayList<Pair<Char, List<InkStroke>>>(); val rows = ArrayList<Pair<String, List<InkStroke>>>()
         val store = InkStore.of(context)
@@ -61,7 +77,7 @@ object MyHand {
         }
         // Исправленное прочитано верно — это такая же строка его рукой.
         for ((_, fix) in fixes) if (Handwriting.lines(fix.second).size == 1) rows += fix
-        return Cache(stamp, Hand(cells, rows)).also { cache = it }
+        return Cache(stamp, Hand(cells, rows, bank.pieces)).also { cache = it }
     }
 
     fun hand(context: Context): Hand = read(context).hand
@@ -73,6 +89,31 @@ object MyHand {
         val reader = read(context).reader
         return Handwriting.lines(strokes.filter { !it.shape && it.count > 1 }).mapNotNull(reader::read).joinToString("\n")
     }
+
+    // ------------------------------------------------------------ учёба на конспектах
+
+    /** Учёба и сверка букв никуда не торопятся: перу они мешать не должны. */
+    val shade: CoroutineDispatcher = Executors.newSingleThreadExecutor { work -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); work.run() }, "qubite-hand") }.asCoroutineDispatcher()
+    @Volatile private var common: Map<Char, List<Shape>>? = null
+    private fun common(context: Context) = common ?: context.assets.open("letters.bin").use { Common.read(it.readBytes()) }.also { common = it }
+
+    /** Строка годится для учёбы: её писал сам человек, пером. */
+    fun own(strokes: List<InkStroke>) = strokes.isNotEmpty() && strokes.all { it.place.by == By.Hand && Handwriting.reads(it) }
+
+    /** Прочитанные строки — урок: буквы, в которых нет сомнений ([Study]), становятся его пробами. Сколько узнали нового. */
+    suspend fun study(context: Context, rows: List<Pair<String, List<InkStroke>>>): Int = withContext(shade) {
+        val fit = rows.filter { (text, strokes) -> text.length in 3..160 && own(strokes) }
+        if (fit.isEmpty() || !InkSettings.of(context).learns) return@withContext 0
+        val hand = hand(context); val people = common(context)
+        bank(context).add(fit.flatMap { (text, strokes) -> Study.learn(text, strokes, hand, people) }).also { if (it > 0) Log.i("QubiteHand", "выучено букв: $it") }
+    }
+
+    /** Что уже знает: [letters] — русских строчных из 33, [signs] — разных знаков, [learned] — букв взято из конспектов. */
+    class Knows(val letters: Int, val signs: Int, val learned: Int)
+    fun knows(context: Context): Knows { val hand = hand(context); return Knows(ALPHABET.count { hand[it].isNotEmpty() }, hand.size, bank(context).pieces.size) }
+    /** Забыть выученное на конспектах; прописи остаются. */
+    fun forget(context: Context) = bank(context).forget()
+    const val ALPHABET = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
 
     // ------------------------------------------------------------ исправления
 

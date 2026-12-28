@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Gone
@@ -294,6 +295,8 @@ object InkSync {
                     if (page.waiting) continue
                     // Прописи читать незачем: там известно, что написано.
                     val lines = if (content.style.template.startsWith(Copybook.PREFIX)) emptyList() else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
+                    // Прочитали — заодно научились: теперь известно, где тут какая буква и как он её пишет.
+                    if (store[id]?.mine == true) MyHand.study(context, lines.filter { it.exact }.map { it.text to it.strokes })
                     val typed = content.items.mapNotNull { item -> printed(item).takeIf { it.isNotBlank() }?.let { Reading.Line(it.take(2_000), "", item.bounds) } }
                     val all = lines + typed
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)

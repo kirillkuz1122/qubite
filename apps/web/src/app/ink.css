@@ -24,6 +24,12 @@
 .ink-folders {
   margin: 16px 0 0;
 }
+/* Открытая папка: рядом с именами — что с ней сделать */
+.ink-folders:has(> .q-pop-wrap) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 /* Готовые папки в окне «Папка» */
 .ink-form .ink-folders {
   display: flex;

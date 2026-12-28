@@ -9,12 +9,13 @@ import online.qubiteapp.app.ink.model.tight
  * моделью: она видит картинку и этот черновик.
  */
 class Reader(hand: Hand) {
-    private val samples: List<Piece> = hand.pieces.filter { it.sign in LETTERS || it.sign in SIGNS || it.sign.isDigit() }
+    private val samples: List<Pair<Char, Shape>> = hand.forms.filterKeys { it in LETTERS || it in SIGNS || it.isDigit() }.flatMap { (sign, all) -> all.map { sign to it } }
+    private val enough = hand.pieces.size >= 60
     private class Way(val cost: Float, val text: String, val strokes: Int)
 
     /** null — образцов мало или написанное на них не похоже: такой черновик только собьёт. */
     fun read(strokes: List<InkStroke>): String? {
-        if (samples.size < 60 || strokes.isEmpty() || strokes.size > 220) return null
+        if (!enough || strokes.isEmpty() || strokes.size > 220) return null
         val (x, base) = Hand.scale(strokes); val boxes = strokes.map { it.tight }; val m = strokes.size
         val ways = Array(m + 1) { ArrayList<Way>() }; ways[0] += Way(0f, "", 0)
         for (from in 0 until m) {
@@ -24,7 +25,7 @@ class Reader(hand: Hand) {
                 if (Hand.hollow(boxes, from, count, x)) break
                 val shape = Shape.of(strokes.subList(from, from + count), x, base)
                 val like = HashMap<Char, Float>()
-                for (one in samples) { val cost = shape.cost(one.shape); if (cost < (like[one.sign] ?: LIMIT)) like[one.sign] = cost }
+                for ((sign, form) in samples) { val cost = shape.cost(form); if (cost < (like[sign] ?: LIMIT)) like[sign] = cost }
                 val near = like.entries.sortedBy { it.value }.take(9)
                 val gap = if (from == 0) 0f else ((from until from + count).minOf { boxes[it].left } - (maxOf(0, from - 3) until from).maxOf { boxes[it].right }) / x
                 for (way in ways[from]) for ((sign, cost) in near) {

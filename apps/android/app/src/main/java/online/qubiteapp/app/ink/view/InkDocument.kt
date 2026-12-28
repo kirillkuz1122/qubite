@@ -69,6 +69,8 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
 
     private val book = checkNotNull(store[id]) { "нет тетради $id" }
     val canvas = book.canvas
+    /** Тетрадь чужая: написанное здесь — не рука её хозяина. */
+    val guest = !book.mine
     /** Файл тетради: картинка, шаблон, звук. */
     fun file(name: String) = store.file(id, name)
     /** Куда класть новые файлы; потом — [attached]. */
