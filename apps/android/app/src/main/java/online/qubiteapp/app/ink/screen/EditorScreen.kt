@@ -56,6 +56,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -243,13 +245,17 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     // Справа место одно: текст урока и лупа его уже заняли.
     side.free = !talk && !loupe
     side.onShow = { pop = null; view.finish() }
+    // Клавиатура сама за своим полем не уходит и закрывала бы пол-листа: окошко сменилось или взялись за лист — её нет.
+    val keys = LocalSoftwareKeyboardController.current; val focus = LocalFocusManager.current
+    fun hush() { focus.clearFocus(); keys?.hide() }
+    LaunchedEffect(pop, window, typing, side.right.goal) { if (window == null && typing == null) hush() }
     LaunchedEffect(view) {
         view.onSelection = { selection = it }
         view.onViewport = { p, z -> page = p; zoom = z }
         view.onNote = { say(it) }
         view.onCopied = { said = Said("Скопировано. Разведите три пальца там, куда вставить", label = "Вставить") { view.paste() } }
         // Взялись за лист — окошко инструмента больше не нужно. Ползунки графика ждут: сам график ещё двигают.
-        view.onHand = { writes -> near = null; menus.open = null; if (pop != null && (writes || pop != Pop.Graph)) pop = null }
+        view.onHand = { writes -> near = null; menus.open = null; if (typing == null) hush(); if (pop != null && (writes || pop != Pop.Graph)) pop = null }
         // Обвели при открытом агенте — дальше разговор про обведённое.
         view.onChosen = { if (side.shows(SideTab.Agent)) view.selectionPicture()?.let { agent.cut = it } }
         view.onText = { typing = it }

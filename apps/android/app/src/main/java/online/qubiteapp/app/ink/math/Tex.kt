@@ -54,8 +54,8 @@ private class Tex(private val s: String) {
             return if (sign in APART) " $sign " else sign
         }
         return when (name) {
-            "frac", "dfrac", "tfrac" -> { val up = group(); val low = group(); (if (before.lastOrNull()?.isLetterOrDigit() == true) " " else "") + solid(up) + "/" + solid(low) }
-            "sqrt" -> { val root = if (s.getOrNull(at) == '[') { val end = s.indexOf(']', at).takeIf { it > 0 } ?: s.length - 1; s.substring(at + 1, end).also { at = end + 1 } } else ""; (if (root == "3") "∛" else if (root.isEmpty()) "√" else raised(root) + "√") + solid(group()) }
+            "frac", "dfrac", "tfrac" -> { val up = group(); val low = group(); (if (before.lastOrNull()?.isLetterOrDigit() == true) " " else "") + whole(solid(up) + "/" + solid(low)) }
+            "sqrt" -> { val root = if (s.getOrNull(at) == '[') { val end = s.indexOf(']', at).takeIf { it > 0 } ?: s.length - 1; s.substring(at + 1, end).also { at = end + 1 } } else ""; whole((if (root == "3") "∛" else if (root.isEmpty()) "√" else raised(root) + "√") + solid(group())) }
             "text", "mathrm", "mathbf", "mathit", "operatorname", "textbf", "vec", "overline", "bar", "hat", "boxed", "mathbb", "mathcal", "textit", "underline" -> group(exact = name == "text")
             "left", "right", "big", "Big", "bigl", "bigr", "displaystyle", "limits", "nolimits", "quad", "qquad" -> if (name.endsWith("quad")) "  " else ""
             "begin", "end" -> if (group() == "cases" && name == "begin") "{ " else ""
@@ -64,6 +64,12 @@ private class Tex(private val s: String) {
         }
     }
 
+    /** Дальше стоит степень: она относится ко всей дроби или корню, а не к последнему знаку. */
+    private fun whole(part: String): String {
+        var next = at; while (s.getOrNull(next) == ' ') next++
+        if (s.getOrNull(next) != '^') return part
+        at = next; return "($part)"
+    }
     /** Дробь и корень из одного слова обходятся без скобок. */
     private fun solid(part: String) = if (part.all { it.isLetterOrDigit() || it in ".,°²³⁴⁵⁶⁷⁸⁹⁰¹₀₁₂₃₄₅₆₇₈₉" }) part else "($part)"
     private fun raised(part: String) = if (part == "°" || part == "′") part else if (part.isNotEmpty() && part.all { it in UP }) part.map { UP.getValue(it) }.joinToString("") else if (part.length > 1) "^($part)" else "^$part"

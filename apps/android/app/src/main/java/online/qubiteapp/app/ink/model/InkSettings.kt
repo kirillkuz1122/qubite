@@ -252,8 +252,11 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
                 for ((key, value) in from.all) when (value) { is Boolean -> putBoolean(key, value); is Int -> putInt(key, value); is Float -> putFloat(key, value); is String -> putString(key, value) }
                 commit()
             }
-            // Выключенный жест не попробовать.
-            return InkSettings(context, name).apply { holdShapes = true; loopSelects = true; scribbleErases = true; counts = true }
+            // Выключенный или переназначенный жест не попробовать: уроки рассказывают про обычные.
+            return InkSettings(context, name).apply {
+                holdShapes = true; loopSelects = true; scribbleErases = true; counts = true
+                twoFingers = Deed.Undo; threeFingers = Deed.Redo; longPress = Deed.Pick; penButton = Deed.Eraser; penHold = Deed.Near; fourFingers = Deed.Bare; bothHands = true
+            }
         }
         fun of(context: Context): InkSettings = one ?: synchronized(this) { one ?: InkSettings(context).also { one = it } }
     }

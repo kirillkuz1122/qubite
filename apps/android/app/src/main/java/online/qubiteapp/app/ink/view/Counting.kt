@@ -39,8 +39,8 @@ import online.qubiteapp.app.ink.sync.Think
  * и перезапуск, и перенос примера на другое место.
  */
 class Counting(private val context: Context, private val view: InkView, private val settings: InkSettings, private val scope: CoroutineScope) {
-    /** Что посчитано: когда написан знак «=», из каких штрихов состоял пример и что вышло. */
-    private class Done(val mark: List<Long>, val body: Set<Long>, val text: String)
+    /** Что посчитано: на каком листе, когда написан знак «=», из каких штрихов состоял пример и что вышло. */
+    private class Done(val page: String, val mark: List<Long>, val body: Set<Long>, val text: String)
     private val done = HashMap<UUID, Done>()
     /** Что вышло у примера из таких штрихов: отменили правку — ответ снова этот, считать заново незачем. */
     private val answers = HashMap<Pair<UUID, Set<Long>>, String>()
@@ -66,6 +66,7 @@ class Counting(private val context: Context, private val view: InkView, private 
         if (areas == null) { met -= page.info.id; meet(page, null) } else areas.reduceOrNull(Box::union)?.let { meet(page, it) }
         val times = page.items.mapTo(HashSet()) { it.place.born }; val shown = page.items.mapNotNullTo(HashSet()) { it.place.group }
         for ((key, one) in done.toMap()) {
+            if (one.page != page.info.id) continue
             val whole = one.mark.all { it in times }
             // Ответ убрали, а «=» на месте: человек решил иначе.
             if (key !in shown) { if (whole) refused += key; done -= key } else if (!whole) { done -= key; drop(page, key) }
@@ -89,7 +90,7 @@ class Counting(private val context: Context, private val view: InkView, private 
             val mark = listOf(ink[n - 1], ink[n]); val key = key(mark)
             if (key !in shown) continue
             val body = Sums.before(mark, ink).mapTo(HashSet<Long>()) { it.place.born }; val text = answers[key to body]
-            refused -= key; done[key] = Done(mark.map { it.place.born }, if (text == null && near != null && beside(mark, near)) emptySet() else body, text.orEmpty())
+            refused -= key; done[key] = Done(page.info.id, mark.map { it.place.born }, if (text == null && near != null && beside(mark, near)) emptySet() else body, text.orEmpty())
         }
     }
 
@@ -119,9 +120,13 @@ class Counting(private val context: Context, private val view: InkView, private 
             delay(wait)
             val ink = ink(page); val now = pick(ink, times)
             if (now.size != 2) return@launch
-            val body = Sums.before(now, ink); val area = body.box() ?: return@launch
+            val body = Sums.before(now, ink); val own = body.mapTo(HashSet()) { it.place.born }; val area = body.box() ?: return@launch
             val known = givens(page, area)
             val text = try { read(body + now, known) } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.w("QubiteSums", "пример не прочитан", error); null }
+            // Пока читали, «=» могли стереть, а пример поправить: прежний ответ уже не про него.
+            val fresh = ink(page); val still = pick(fresh, times)
+            if (still.size != 2) return@launch
+            if (Sums.before(still, fresh).mapTo(HashSet()) { it.place.born } != own) { count(page, still, EDIT_MS); return@launch }
             val answer = text?.let { Count.answer(it, known) }
             if (answer == null) { if (done.remove(key) != null) drop(page, key) } else put(page, now, body, answer, key)
         }
@@ -148,7 +153,7 @@ class Counting(private val context: Context, private val view: InkView, private 
     }
 
     private suspend fun put(page: DocPage, mark: List<InkStroke>, body: List<InkStroke>, answer: String, key: UUID) {
-        val was = done[key]; val now = Done(mark.map { it.place.born }, body.mapTo(HashSet()) { it.place.born }, answer)
+        val was = done[key]; val now = Done(page.info.id, mark.map { it.place.born }, body.mapTo(HashSet()) { it.place.born }, answer)
         if (was?.text == answer) { done[key] = now; return }
         val sign = mark.box() ?: return; val line = body.map { it.tight }; val tallest = line.maxOf { it.height }
         val tall = line.filter { it.height > tallest * .4f }.sortedBy { it.left }; val high = tall.map { it.height }.sorted()[tall.size / 2]

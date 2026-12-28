@@ -12,6 +12,7 @@ class TexTest {
             "\$\\frac{1}{2}\$ и \$\\frac{a}{b}\$" to "1/2 и a/b", "\\(v_0 = 5\\) м/с" to "v₀ = 5 м/с", "\$\\sqrt{2}\$, \$\\sqrt{a^2+b^2}\$, \$\\sqrt[3]{8}\$" to "√2, √(a²+b²), ∛8",
             "\$\\sin\\alpha \\le 1\$" to "sin α ≤ 1", "\$e^{-x}\$ и \$x^{10}\$" to "e^(−x) и x¹⁰", "\$F_{упр} = k\\,\\Delta x\$" to "Fупр = k Δx", "\$90^\\circ\$" to "90°",
             "\$\\left(a + b\\right)^2\$" to "(a + b)²", "\$5\\text{ кг}\$" to "5 кг", "масса \\cdot ускорение" to "масса · ускорение", "\$x\\ne0\$" to "x ≠ 0", "\\[ x = 5 \\]" to "x = 5",
+            "\$\\frac{a}{b}^2\$ и \$\\sqrt{x} ^3\$" to "(a/b)² и (√x)³",
         )) assertEquals(tex, plain, readable(tex))
     }
 
