@@ -43,6 +43,7 @@ import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.view.Mark
 import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.Typing
+import online.qubiteapp.app.ink.view.copyOut
 import online.qubiteapp.app.ink.view.crop
 import online.qubiteapp.app.ink.view.insertCard
 import online.qubiteapp.app.ink.view.insertItems
@@ -95,6 +96,24 @@ class InkViewTest : TabletTest() {
         // Двумя пальцами — по-прежнему масштаб, а не копия.
         fingers(2, width * .5f, height * .5f, 150f, 300f)
         assertEquals(3, items.size)
+    }
+
+    /** Перо висит над экраном — рука с ним рядом, но три пальца всё равно вставляют; ладонь, которая просто легла, — нет. */
+    @Test fun spreadPastesUnderTheHoveringPen() = open(listOf(stroke(List(20) { (100f + it * 4) to (100f + 6 * sin(it / 2f)) }))) {
+        settings.tool = Tool.Lasso
+        pen(circle(width / 2f, height / 2f, minOf(width, height) * .45f))
+        on { it.view.copyOut(); it.view.select(null) }
+        assertNotNull("после копирования — кнопка", see("Вставить"))
+        val before = on { it.view.scale }
+        hover(width * .8f, height * .4f)
+        fingers(3, width * .3f, height * .6f, 110f, 280f, after = 20)
+        assertEquals("вставилось с первого раза", 2, items.size)
+        hover(width * .8f, height * .4f)
+        fingers(3, width * .3f, height * .3f, 200f, 225f, after = 20)
+        assertEquals("ладонь", 2, items.size)
+        fingers(3, width * .6f, height * .3f, 60f, 90f)
+        assertEquals("без пера хватает и малого движения", 3, items.size)
+        assertEquals("лист не сдвинулся", before, on { it.view.scale }, .001f)
     }
 
     @Test fun fillStaysInsideTheShape() = open(listOf(stroke(circle(300f, 300f, 120f, .995f)), stroke(List(30) { (700f + it * 5) to 300f }))) {
@@ -219,20 +238,19 @@ class InkViewTest : TabletTest() {
         assertTrue("пометки не мешают писать", on { page.layer } == 0)
     }
 
-    /** Прописи: написанное в клетке становится буквой, лист образцов для чтения собирается. */
+    /** Прописи: написанное в клетке становится буквой, которой планшет пишет сам. */
     @Test fun copybookTeachesTheHand() {
         val id = MyHand.openBook(app); val store = InkStore.of(app)
         try {
             assertEquals("второй раз — та же тетрадь", id, MyHand.openBook(app))
-            assertEquals(0, MyHand.known(app)); assertNull(MyHand.sheet(app))
+            assertEquals(0, MyHand.known(app)); assertEquals("", MyHand.draft(app, listOf(stroke(circle(100f, 100f, 18f)))))
             val page = store[id]!!.pages[0]; val content = store.content(id, page.id)!!
             assertEquals("hand:0", content.style.template)
             val cells = Copybook.cells(0).filter { it.text == "д" }
-            val letters = cells.map { cell -> stroke(circle(cell.box.cx, cell.box.cy, 18f, .95f, 30)) }
-            store.save(id, page.id, content.with(letters))
-            assertEquals(cells.size, MyHand.glyphs(app).getValue("д").size)
-            assertTrue("на строке", MyHand.glyphs(app).getValue("д").all { g -> g.strokes.box()!!.bottom < 10f && abs(g.strokes.box()!!.left) < 1f })
-            assertTrue((MyHand.sheet(app)?.size ?: 0) > 1_000)
+            store.save(id, page.id, content.with(cells.map { cell -> stroke(circle(cell.box.cx, cell.box.cy, 18f, .95f, 30)) }))
+            val known = MyHand.hand(app)['д']
+            assertEquals(cells.size, known.size); assertEquals(1, MyHand.known(app))
+            assertTrue("на строке, в высотах строчной", known.all { p -> p.strokes[0].tight.let { it.bottom < .2f && it.height in 1f..1.4f } })
             ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, id)).use { scenario -> Desk(scenario).run { pause(1_500); shot("t9-propisi") } }
         } finally { store.forget(id) }
     }

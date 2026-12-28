@@ -122,7 +122,7 @@ fun InkView.insertItems(items: List<InkItem>, from: String) {
 /** Вставить скопированное серединой в точку экрана. */
 fun InkView.paste(x: Float = width / 2f, y: Float = (height + topInset) / 2f) {
     val box = InkClipboard.box
-    if (box == null) { onNote("Скопированного пока нет: обведите и сожмите три пальца"); return }
+    if (box == null) { onNote("Скопированного пока нет: обведите и сведите три пальца"); return }
     finish()
     val page = pageAt(x, y)?.takeIf { it.content != null } ?: return
     if (!writable(page)) return
@@ -140,7 +140,7 @@ fun InkView.copyOut() {
     if (s == null) { onNote("Сначала обведите, что скопировать"); return }
     InkClipboard.put(s.items, doc.id)
     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    onNote("Скопировано. Разведите три пальца там, куда вставить, или «+» → «Вставить скопированное»")
+    onCopied()
 }
 
 /** У копии группы — своя группа. */

@@ -115,9 +115,17 @@ abstract class TabletTest {
             touch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
             tools.waitForIdleSync()
         }
-        /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. */
-        fun fingers(count: Int, cx: Float, cy: Float, from: Float, to: Float) {
-            clock += 1_000 // ладонь после пера не считается пальцем
+        /** Перо висит над экраном, не касаясь. */
+        fun hover(x: Float, y: Float) {
+            clock += 8
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }); val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y })
+            val e = MotionEvent.obtain(clock, clock, MotionEvent.ACTION_HOVER_MOVE, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+            on { it.view.onHoverEvent(e) }
+            e.recycle()
+        }
+        /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. [after] — сколько прошло после пера: ладонь сразу за ним не считается пальцем. */
+        fun fingers(count: Int, cx: Float, cy: Float, from: Float, to: Float, after: Long = 1_000) {
+            clock += after
             fun at(r: Float) = List(count) { i -> val a = 2 * PI.toFloat() * i / count + .3f; (cx + r * cos(a)) to (cy + r * sin(a)) }
             touch(MotionEvent.ACTION_DOWN, at(from).take(1), MotionEvent.TOOL_TYPE_FINGER)
             for (n in 2..count) touch(MotionEvent.ACTION_POINTER_DOWN, at(from).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1)

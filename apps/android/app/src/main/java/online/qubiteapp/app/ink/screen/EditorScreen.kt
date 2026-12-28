@@ -102,6 +102,7 @@ import online.qubiteapp.app.ink.view.deleteSelection
 import online.qubiteapp.app.ink.view.group
 import online.qubiteapp.app.ink.view.lock
 import online.qubiteapp.app.ink.view.paintSelection
+import online.qubiteapp.app.ink.view.paste
 import online.qubiteapp.app.ink.view.selectionPicture
 import online.qubiteapp.app.ink.view.steady
 import online.qubiteapp.app.ink.view.steadyable
@@ -209,6 +210,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onSelection = { selection = it }
         view.onViewport = { p, z -> page = p; zoom = z }
         view.onNote = { say(it) }
+        view.onCopied = { said = Said("Скопировано. Разведите три пальца там, куда вставить", label = "Вставить") { view.paste() } }
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
         view.onScribed = { writing = it }

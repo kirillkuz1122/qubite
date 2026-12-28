@@ -7,7 +7,7 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
-import online.qubiteapp.app.ink.hand.Glyph
+import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.lesson.LessonService
@@ -82,17 +82,17 @@ class StudyViewTest : TabletTest() {
         assertEquals("одинаковые разделы сливаются", 4, (crib + Crib("", listOf(Crib.Block("Силы", listOf("Трение: F = μ·N", "Лоренца: F = q·v·B")), Crib.Block("Работа", listOf("A = F·s"))))).blocks.size)
     }
 
-    /** Буквы для проверки — контуры обычного шрифта: важно, как они встают на строки. */
-    private fun letters(): Map<String, List<Glyph>> {
+    /** Почерк для проверки — контуры обычного шрифта: важно, как буквы встают на строки. */
+    private fun letters(): Hand {
         val paint = Paint().apply { textSize = 56f }
-        return ("абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ0123456789FUIRmavg").associate { c ->
+        return Hand("абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ0123456789FUIRmavg".map { c ->
             val path = Path().also { paint.getTextPath(c.toString(), 0, 1, 0f, 0f, it) }; val strokes = ArrayList<InkStroke>(); val measure = PathMeasure(path, false)
             do {
                 val n = (measure.length / 4).toInt().coerceAtLeast(2); val at = FloatArray(2)
                 if (measure.length > 1) strokes += InkStroke(PenKind.Pen, 0, 3f, FloatArray(n * 4) { val i = it / 4; when (it % 4) { 0 -> { measure.getPosTan(measure.length * i / (n - 1), at, null); at[0] }; 1 -> at[1]; 2 -> .5f; else -> i * 6f } })
             } while (measure.nextContour())
-            c.toString() to listOf(Glyph(strokes, paint.measureText(c.toString())))
-        }
+            c to strokes
+        }, emptyList())
     }
 
     /** Конспект почерком: строки по клеткам, следующий лист — сам, отмена — одним шагом. */
