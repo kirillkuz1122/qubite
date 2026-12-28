@@ -17,11 +17,15 @@ import online.qubiteapp.app.ink.hand.Sums
 import online.qubiteapp.app.ink.math.Count
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.By
+import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Frame
+import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.Scheme
+import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
@@ -179,10 +183,18 @@ class Counting(private val context: Context, private val view: InkView, private 
             Scribe(hand, look, key.hashCode()).write(answer).strokes.map { it.turned(Turn.move(x, low)).at(place) }
         }
         val room = items.map { it.bounds }.reduce(Box::union); val own = (body + mark).mapTo(HashSet()) { it.place.born }
-        // За край листа не пишем и на написанное не ложимся: там уже ответил сам человек.
-        if (!view.fits(page, room) || ink(page).any { it.place.born !in own && it.tight.touches(room) }) { done -= key; drop(page, key); return }
+        // За край листа не пишем и на написанное не ложимся: там уже ответил сам человек — рукой или печатными буквами.
+        if (!view.fits(page, room) || page.items.any { it.place.group != key && it.place.born !in own && written(it).any(room::touches) }) { done -= key; drop(page, key); return }
         done[key] = now; answers[key to now.body] = answer
         view.answer(page, key, items, fresh = was == null)
+    }
+
+    /** Где у предмета что-то написано. На фото и под маркером место свободно: поверх них и пишут. */
+    private fun written(item: InkItem): List<Box> = when (item) {
+        is InkStroke -> if (Handwriting.reads(item)) listOf(item.tight) else emptyList()
+        is TextBox -> RichText.lines(item)
+        is Table, is Card, is Graph, is Scheme -> listOf(item.bounds)
+        else -> emptyList()
     }
 
     /** Пока почерк неизвестен — печатными цифрами. */

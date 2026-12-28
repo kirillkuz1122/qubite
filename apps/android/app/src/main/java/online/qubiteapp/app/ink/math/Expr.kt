@@ -114,8 +114,9 @@ internal fun plainMath(text: String): String {
     val out = StringBuilder()
     var up = false
     for (c in text) {
-        val power = "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)
-        if (power >= 0) { if (!up) out.append('^'); out.append(power); up = true; continue }
+        // `10⁻³` → `10^-3`: показатель со знаком разберёт сама степень.
+        val power = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ".indexOf(c)
+        if (power >= 0) { if (!up) out.append('^'); out.append("0123456789+-n"[power]); up = true; continue }
         up = false
         val low = "₀₁₂₃₄₅₆₇₈₉".indexOf(c)
         out.append(when {

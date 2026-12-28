@@ -156,6 +156,14 @@ class ScribeTest {
         boxes("м₀", m).let { (_, down) -> assertTrue("индекс ниже строки", down.bottom > 2f) }
         val digits = "12".sumOf { letter(it, 1f, Random(0)).size }
         assertEquals("x^(12) — две цифры в степени", m + digits, scribe().write("м^(12)").strokes.size)
+        // `$м^{-2}$` модели после [readable] — «м⁻²»: минус дорисован, и он тоже в степени.
+        val minus = scribe().write("м⁻²").strokes.drop(m)
+        assertEquals("минус и двойка", 1 + letter('2', 1f, Random(0)).size, minus.size); assertTrue("в степени: ${minus.map { it.tight }}", minus.all { it.tight.bottom < -4f })
+        assertEquals("показатель пишется, а не пропадает", listOf("n"), scribe().missing("м⁺²⁼⁽¹⁾ м₋₁ мⁿ"))
+        // Внутри степени бывают свои скобки, а после числа без скобок степень кончается.
+        val own = letter('1', 1f, Random(0)).size; val nested = scribe().write("м^((1+1)/1)1").strokes
+        assertTrue("последняя единица — на строке", nested.takeLast(own).box()!!.bottom > -4f && nested.dropLast(own).drop(m).all { it.tight.bottom < 0f })
+        assertTrue("м^2м — вторая «м» на строке", scribe().write("м^2м").strokes.takeLast(m).box()!!.bottom > -4f)
     }
 
     @Test fun unknownLettersAreNamedAndSignsAreDrawn() {
