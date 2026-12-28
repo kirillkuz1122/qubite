@@ -26,7 +26,7 @@ object Scenes {
         val a = (from + sweep * it) * PI.toFloat() / 180; val r = 1 + rough * (sin(a * 2 + 1) * .6f + sin(a * 3) * .5f) - rough * it
         o(box.center.x + cos(a) * box.width / 2 * r, box.center.y + sin(a) * box.height / 2 * r)
     }
-    private fun lines(vararg p: Offset) = Track.of((p.size - 1) * 12) { part -> val at = part * (p.size - 1); val i = (at + 1e-3f).toInt().coerceAtMost(p.size - 2); p[i] + (p[i + 1] - p[i]) * (at - i) }
+    private fun lines(p: List<Offset>) = Track.of((p.size - 1) * 12) { part -> val at = part * (p.size - 1); val i = (at + 1e-3f).toInt().coerceAtMost(p.size - 2); p[i] + (p[i + 1] - p[i]) * (at - i) }
     private val REST = o(292, 150)
 
     // ------------------------------------------------------------ писать
@@ -102,7 +102,7 @@ object Scenes {
     }
 
     val undo = Scene {
-        val text = word("формула", 160f, 88f, 18f); val under = Track.soft(o(text.box.left, 104f), o(150f, 101f), o(text.box.right, 105f))
+        val text = word("формула", 160f, 88f, 18f); val under = Track.soft(listOf(o(text.box.left, 104f), o(150f, 101f), o(text.box.right, 105f)))
         val pen = Trip(REST, .1f); val draw = pen.draw(under, .7f); pen.go(o(330, 150), .6f)
         val two = Span(pen.now + .3f, pen.now + .6f); val three = Span(two.to + 1.6f, two.to + 1.9f); seconds = three.to + 1.8f
         return@Scene {
@@ -119,7 +119,7 @@ object Scenes {
 
     val eraser = Scene {
         val text = word("лишнее", 160f, 78f, 18f); val long = wave(80f, 124f, 160f, 5f, 2f)
-        val pen = Trip(REST, .2f); pen.go(Stage.spot(DotIcons.Eraser)); val tap = pen.tap(); val wipe = pen.draw(Track.soft(o(text.box.left - 6, 70f), o(130, 74), o(190, 68), o(text.box.right + 8, 74f)), 1.4f)
+        val pen = Trip(REST, .2f); pen.go(Stage.spot(DotIcons.Eraser)); val tap = pen.tap(); val wipe = pen.draw(Track.soft(listOf(o(text.box.left - 6, 70f), o(130, 74), o(190, 68), o(text.box.right + 8, 74f))), 1.4f)
         pen.go(Stage.spot(DotIcons.Eraser)); val again = pen.tap(); pen.go(o(196, 48)); val part = pen.tap(); val cut = pen.draw(Track.of(o(148, 124), o(176, 124)), .7f); pen.go(REST, .5f); seconds = pen.now + .8f
         return@Scene {
             tools(DotIcons.Eraser.takeIf { t > tap.from } ?: DotIcons.Pen); val at = pen.where(t)
@@ -135,7 +135,7 @@ object Scenes {
 
     val scribble = Scene {
         val wrong = word("ашибка", 160f, 92f, 19f); val right = word("ошибка", 160f, 92f, 19f); val b = wrong.box
-        val zig = Track.soft(*Array(9) { o(b.left + 2 + b.width * it / 8f, if (it % 2 == 0) b.bottom - 2 else b.top + 4) })
+        val zig = Track.soft(List(9) { o(b.left + 2 + b.width * it / 8f, if (it % 2 == 0) b.bottom - 2 else b.top + 4) })
         val pen = Trip(REST, .5f); val cross = pen.draw(zig, 1.1f); pen.go(o(120, 120), .6f); val anew = pen.write(right, 1.7f); pen.go(REST, .6f); seconds = pen.now + .8f
         return@Scene {
             val gone = ((t - cross.to - .12f) / .3f).coerceIn(0f, 1f)
@@ -248,7 +248,7 @@ object Scenes {
     }
 
     val fill = Scene {
-        val house = lines(o(112, 138), o(112, 84), o(160, 50), o(208, 84), o(208, 138), o(118, 138)); val shape = Path().apply { moveTo(112f, 138f); lineTo(112f, 84f); lineTo(160f, 50f); lineTo(208f, 84f); lineTo(208f, 138f); close() }
+        val house = lines(listOf(o(112, 138), o(112, 84), o(160, 50), o(208, 84), o(208, 138), o(118, 138))); val shape = Path().apply { moveTo(112f, 138f); lineTo(112f, 84f); lineTo(160f, 50f); lineTo(208f, 84f); lineTo(208f, 138f); close() }
         val pen = Trip(REST, .3f); pen.go(Stage.spot(DotIcons.Fill)); val tap = pen.tap(); pen.go(o(160, 108)); val pour = pen.tap(); pen.wait(1f); val again = pen.tap(); pen.go(REST, .6f); seconds = pen.now + 1.1f
         return@Scene {
             tools(if (t > tap.from) DotIcons.Fill else DotIcons.Pen)
@@ -280,7 +280,7 @@ object Scenes {
     }
 
     val mirror = Scene {
-        val half = Track.soft(o(160, 48), o(196, 34), o(222, 58), o(206, 88), o(168, 90), o(204, 100), o(208, 128), o(180, 138), o(160, 104)); val pen = Trip(REST, .6f); val draw = pen.draw(half, 2.6f); pen.go(REST, .6f); seconds = pen.now + 1.2f
+        val half = Track.soft(listOf(o(160, 48), o(196, 34), o(222, 58), o(206, 88), o(168, 90), o(204, 100), o(208, 128), o(180, 138), o(160, 104))); val pen = Trip(REST, .6f); val draw = pen.draw(half, 2.6f); pen.go(REST, .6f); seconds = pen.now + 1.2f
         val twin = Track.of(110) { half.at(it).let { p -> o(320 - p.x, p.y) } }; val own = Track.of(110) { half.at(it) }
         return@Scene {
             scope.drawLine(c.mute.copy(alpha = .7f), o(160, 20), o(160, 150), 1.1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))); line(own, draw.even(t), orange, 2.8f); line(twin, draw.even(t), orange, 2.8f)
@@ -289,7 +289,7 @@ object Scenes {
     }
 
     val layers = Scene {
-        val text = word("груз", 88f, 132f, 14f); val rope = Track.of(o(96, 26), o(96, 66)); val box = lines(o(76, 66), o(116, 66), o(116, 100), o(76, 100), o(76, 66)); val hand = Trip(REST, .8f); hand.go(o(290, 82)); val off = hand.tap(); hand.wait(1f); val on = hand.tap(); hand.go(o(230, 126)); val pick = hand.tap(); hand.go(REST); seconds = hand.now + 1f
+        val text = word("груз", 88f, 132f, 14f); val rope = Track.of(o(96, 26), o(96, 66)); val box = lines(listOf(o(76, 66), o(116, 66), o(116, 100), o(76, 100), o(76, 66))); val hand = Trip(REST, .8f); hand.go(o(290, 82)); val off = hand.tap(); hand.wait(1f); val on = hand.tap(); hand.go(o(230, 126)); val pick = hand.tap(); hand.go(REST); seconds = hand.now + 1f
         return@Scene {
             val shown = 1 - seen(off.from + .05f, on.from + .05f); line(rope, color = blue, alpha = shown); line(box, color = blue, width = 2.6f, alpha = shown); write(text)
             panel(Rect(176f, 24f, 308f, 150f)); label("Слои", o(188, 40), size = 10f, center = false)
@@ -414,11 +414,11 @@ object Scenes {
     }
 
     val button = Scene {
-        val text = word("кнопка", 160f, 92f, 19f); val pen = Trip(REST, .2f); val a = pen.write(text, 1.6f); pen.go(o(text.box.right - 34, 70f), .6f); val wipe = pen.draw(Track.soft(o(text.box.right - 34, 74f), o(text.box.right - 12, 94f), o(text.box.right + 6, 76f)), 1f); pen.go(o(120, 126), .6f); val b = pen.draw(Track.soft(o(text.box.left, 108f), o(160, 104), o(text.box.right, 109f)), .8f); pen.go(REST, .5f); seconds = pen.now + .8f
+        val text = word("кнопка", 160f, 92f, 19f); val pen = Trip(REST, .2f); val a = pen.write(text, 1.6f); pen.go(o(text.box.right - 34, 70f), .6f); val wipe = pen.draw(Track.soft(listOf(o(text.box.right - 34, 74f), o(text.box.right - 12, 94f), o(text.box.right + 6, 76f))), 1f); pen.go(o(120, 126), .6f); val b = pen.draw(Track.soft(listOf(o(text.box.left, 108f), o(160, 104), o(text.box.right, 109f))), .8f); pen.go(REST, .5f); seconds = pen.now + .8f
         return@Scene {
             val press = Span(wipe.from - .3f, wipe.to + .1f).seen(t)
             for (one in text.tracks) { val x = one.box.center.x; val over = x > text.box.right - 36; val time = wipe.from + (wipe.to - wipe.from) * ((x - text.box.right + 34) / 40); line(one, ((a.even(t) * text.length - text.tracks.takeWhile { it !== one }.sumOf { it.length.toDouble() }.toFloat()) / one.length.coerceAtLeast(.01f)).coerceIn(0f, 1f), width = 2.1f, alpha = if (over) 1 - ((t - time) / .15f).coerceIn(0f, 1f) else 1f) }
-            line(Track.soft(o(text.box.left, 108f), o(160, 104), o(text.box.right, 109f)), b.even(t), orange, 2.5f); if (press > 0) { val at = pen.where(t); dot(at, 9f, c.panel, .7f * press); scope.drawCircle(c.mute.copy(alpha = press), 9f, at, style = Stroke(1.2f)) }
+            line(Track.soft(listOf(o(text.box.left, 108f), o(160, 104), o(text.box.right, 109f))), b.even(t), orange, 2.5f); if (press > 0) { val at = pen.where(t); dot(at, 9f, c.panel, .7f * press); scope.drawCircle(c.mute.copy(alpha = press), 9f, at, style = Stroke(1.2f)) }
             pen(pen, button = press); note("держите кнопку — перо стало ластиком", wipe.from - .3f, wipe.to + .1f); note("отпустили — снова пишет", b.from - .3f, b.to + .8f)
         }
     }

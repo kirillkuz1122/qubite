@@ -56,11 +56,11 @@ class Track(private val xy: FloatArray) {
     fun toward(o: Track, k: Float) = Track(FloatArray(xy.size) { xy[it] + (o.xy[it] - xy[it]) * k })
     fun reversed() = Track(FloatArray(xy.size) { xy[(count - 1 - it / 2) * 2 + it % 2] })
     companion object {
-        fun of(vararg points: Offset) = Track(FloatArray(points.size * 2) { points[it / 2].let { p -> if (it % 2 == 0) p.x else p.y } })
+        fun of(a: Offset, b: Offset) = Track(floatArrayOf(a.x, a.y, b.x, b.y))
         /** Плавная линия по формуле: [make] получает долю пути 0…1. */
         fun of(steps: Int, make: (Float) -> Offset) = Track(FloatArray((steps + 1) * 2) { val p = make(it / 2 / steps.toFloat()); if (it % 2 == 0) p.x else p.y })
         /** Скругления через вершины — рука не умеет острых углов. */
-        fun soft(vararg p: Offset) = of((p.size - 1) * 14) { part ->
+        fun soft(p: List<Offset>) = of((p.size - 1) * 14) { part ->
             val at = part * (p.size - 1); val i = min(at.toInt(), p.size - 2); val u = at - i
             val a = p[maxOf(i - 1, 0)]; val b = p[i]; val c = p[i + 1]; val d = p[min(i + 2, p.lastIndex)]
             fun one(a: Float, b: Float, c: Float, d: Float) = .5f * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u)
