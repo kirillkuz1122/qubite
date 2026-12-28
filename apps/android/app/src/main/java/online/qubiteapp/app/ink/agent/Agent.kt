@@ -38,6 +38,7 @@ import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.Mark
 import online.qubiteapp.app.ink.view.Schemes
+import online.qubiteapp.app.ink.view.free
 import online.qubiteapp.app.ink.view.insertGraph
 import online.qubiteapp.app.ink.view.insertScheme
 import online.qubiteapp.app.ink.view.insertText
@@ -126,8 +127,8 @@ class Agent(private val context: Context, private val store: InkStore, private v
 
     /** Спросить словами или кнопкой. [deep] — подумать подольше. */
     fun ask(question: String, want: Want = Want.Talk, deep: Boolean = false) {
-        // Вычисление считает сама программа, сразу и без сети.
-        if (want == Want.Talk && !deep) Solve.line(question)?.let { add(Turn(question, it)); return }
+        // Вычисление считает сама программа, сразу и без сети. Но «4» в ответ на его вопрос — это ответ, а не пример.
+        if (want == Want.Talk && !deep && !quizzed) Solve.line(question)?.let { add(Turn(question, it)); return }
         turn(question) {
             view.finish()
             val cut = cut; val open = view.openSheet
@@ -184,7 +185,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
         }
     }
     /** Напечатать на листе: под тем, о чём спрашивали. */
-    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, readable(text)) }
+    fun print(text: String) { cut?.let { view.insertText(it.page, it.area, readable(text)) } ?: view.free()?.let { (page, under) -> view.insertText(page, under, readable(text)) } }
 
     // ------------------------------------------------------------ задачи с местом на листе
 

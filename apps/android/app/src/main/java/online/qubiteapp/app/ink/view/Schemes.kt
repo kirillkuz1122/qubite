@@ -5,7 +5,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Frame
@@ -71,6 +73,13 @@ object Schemes {
 
     /** Блоки в единицах листа — чтобы их двигать и снова разложить. */
     fun blocks(item: Scheme): List<Block> { val f = item.frame; return item.nodes.map { Block(it.id, it.text, it.shape, f.cx - f.width / 2 + it.box.cx * f.width, f.cy - f.height / 2 + it.box.cy * f.height) } }
+
+    /** Схему правили прямо, а на листе она повёрнута: вернуть ей угол [was] так, чтобы непроизвольно ничего не сдвинулось. */
+    fun turnedAs(now: Scheme, was: Frame): Scheme {
+        if (was.angle == 0f) return now
+        val c = cos(was.angle); val s = sin(was.angle); val dx = now.frame.cx - was.cx; val dy = now.frame.cy - was.cy
+        return now.copy(frame = now.frame.copy(cx = was.cx + dx * c - dy * s, cy = was.cy + dx * s + dy * c, angle = was.angle))
+    }
 
     /** Ответ модели на «схема начисто» (`InkTask::Diagram`): [area] — где на листе была картинка. null — блоков не нашлось. */
     fun read(data: JSONObject, area: Box, size: Float, color: Int): Scheme? {

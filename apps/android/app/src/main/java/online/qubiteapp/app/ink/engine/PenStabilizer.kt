@@ -84,6 +84,8 @@ class PenStabilizer {
 
     fun handX(i: Int) = handX[i]
     fun handY(i: Int) = handY[i]
+    /** Как давили на самом деле; null — нажим линии такой же. */
+    fun hand(): FloatArray? = if (steady.pressure <= 0f && taper <= 0f) null else FloatArray(count) { force[it].coerceIn(0f, 1f) }
 
     fun reset(steady: Steady) {
         this.steady = steady
@@ -243,10 +245,10 @@ class PenStabilizer {
         private val BELL = FloatArray(251) { exp(-.5f * (it / 100f) * (it / 100f)) }
         private fun bell(t: Float): Float { val i = ((if (t < 0) -t else t) * 100f).toInt(); return if (i > 250) 0f else BELL[i] }
 
-        /** Сгладить готовую линию заново. [raw] — x, y подряд в dp, [points] — её же точки листа (нажим и время берутся из них). */
-        fun again(raw: FloatArray, points: FloatArray, steady: Steady): PenStabilizer = PenStabilizer().apply {
+        /** Сгладить готовую линию заново. [raw] — x, y подряд в dp, [points] — её же точки листа: из них время, а нажим — если нет [press]. */
+        fun again(raw: FloatArray, points: FloatArray, steady: Steady, press: FloatArray? = null): PenStabilizer = PenStabilizer().apply {
             reset(steady)
-            for (i in 0 until raw.size / 2) add(raw[i * 2], raw[i * 2 + 1], points[i * STRIDE + 2], points[i * STRIDE + 3])
+            for (i in 0 until raw.size / 2) add(raw[i * 2], raw[i * 2 + 1], press?.get(i) ?: points[i * STRIDE + 2], points[i * STRIDE + 3])
             finish()
         }
     }
@@ -261,9 +263,11 @@ fun List<InkStroke>.relined(thick: Float, smooth: Float, press: Float): List<Ink
     val high = map { it.tight.height }.sorted().let { it.getOrElse(it.size * 3 / 4) { 1f } }.coerceAtLeast(1e-3f)
     return map { s ->
         if (s.shape) return@map s.thicker(thick)
-        val points = if (press == 1f) s.points else FloatArray(s.points.size) { if (it % PenStabilizer.STRIDE == 2) (usual + (s.points[it] - usual) * press).coerceIn(.02f, 1f) else s.points[it] }
+        fun pressed(was: Float) = (usual + (was - usual) * press).coerceIn(.02f, 1f)
+        val points = if (press == 1f) s.points else FloatArray(s.points.size) { if (it % PenStabilizer.STRIDE == 2) pressed(s.points[it]) else s.points[it] }
+        val own = s.press?.let { p -> if (press == 1f) p else FloatArray(p.size) { pressed(p[it]) } }
         val hand = s.raw ?: FloatArray(s.count * 2) { s.points[it / 2 * PenStabilizer.STRIDE + it % 2] }
-        s.thicker(thick, points, hand, if (s.raw == null) LETTER_DP / high else s.zoom).let { if (smooth == 0f) it else it.steadied(Steady.letters(smooth)) }
+        s.thicker(thick, points, hand, if (s.raw == null) LETTER_DP / high else s.zoom, own).let { if (smooth == 0f) it else it.steadied(Steady.letters(smooth)) }
     }
 }
 /** Такой высоты для сглаживания строчная буква, какой бы её ни написали на листе. */
@@ -273,7 +277,7 @@ const val LETTER_DP = 50f
 fun InkStroke.steadied(steady: Steady): InkStroke {
     val hand = raw
     if (hand == null || shape || hand.size < 4) return this
-    val pen = PenStabilizer.again(FloatArray(hand.size) { hand[it] * zoom }, points, steady)
+    val pen = PenStabilizer.again(FloatArray(hand.size) { hand[it] * zoom }, points, steady, press)
     return drawn(FloatArray(pen.count * PenStabilizer.STRIDE) { if (it % PenStabilizer.STRIDE < 2) pen.line[it] / zoom else pen.line[it] },
-        FloatArray(pen.count * 2) { (if (it % 2 == 0) pen.handX(it / 2) else pen.handY(it / 2)) / zoom })
+        FloatArray(pen.count * 2) { (if (it % 2 == 0) pen.handX(it / 2) else pen.handY(it / 2)) / zoom }, pen.hand())
 }

@@ -251,6 +251,15 @@ fun InkView.selectionPicture(): Cut? {
     return Cut(s.page, painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area), area, s.ids, s.items.filterIsInstance<InkStroke>())
 }
 
+/** Открытый лист и место под тем, что на нём написано, — у чистого листа сверху. null — лист ещё не открылся. */
+fun InkView.free(): Pair<DocPage, Box>? {
+    val page = doc.pages.getOrNull(if (doc.canvas) 0 else openSheet)?.takeIf { it.content != null } ?: return null
+    val seen = if (doc.canvas) Box(ux(page, 0f), uy(page, topInset.toFloat()), ux(page, width.toFloat()), uy(page, height.toFloat())) else Box(0f, 0f, page.info.width, page.info.height)
+    val last = page.items.filter { it.bounds.touches(seen) }.box()
+    val left = maxOf(last?.left ?: 0f, seen.left + if (doc.canvas) seen.width * .12f else 46f); val low = last?.bottom?.coerceAtMost(seen.bottom) ?: (seen.top + if (doc.canvas) seen.height * .12f else 46f)
+    return page to Box(left, low, left + 460f, low)
+}
+
 // ------------------------------------------------------------ проверка решения
 
 /**
@@ -260,8 +269,8 @@ fun InkView.selectionPicture(): Cut? {
 fun InkView.sheetPicture(): Cut? {
     finish()
     val page = doc.pages.getOrNull(if (doc.canvas) 0 else openSheet) ?: return null; val content = page.content ?: return null
-    val notes = content.layers.indices.filter { content.layers[it].name == CHECKED || content.layers[it].name == COMPARED }.toSet()
-    val items = content.items.filter { it.place.layer !in notes }
+    val notes = content.layers.filter { it.name == CHECKED || it.name == COMPARED }.mapTo(HashSet()) { it.id }
+    val items = content.items.filter { content.layer(it).id !in notes }
     val written = items.box()
     if (written == null && page.info.pdfPage == null) return null
     val area = if (doc.canvas) {
@@ -392,7 +401,8 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     }
     // Время — как если бы писали подряд: по нему и появляются буквы.
     var clock = System.currentTimeMillis(); val show = ArrayList<InkItem>()
-    val changes = laid.mapIndexed { i, strokes ->
+    val changes = laid.mapIndexedNotNull { i, strokes ->
+        if (strokes.isEmpty()) return@mapIndexedNotNull null
         val page = free[i]; val layer = page.layer
         val ready = strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock, by = By.Machine)) }
         show += ready; page to checkNotNull(page.content).let { it.with(it.items + ready) }
@@ -400,6 +410,6 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     if (show.isEmpty()) return
     select(null)
     doc.edit(changes)
-    if (at >= 0 && !doc.canvas && used != null && used > first.info.height * .7f) showPage(at)
+    if (at >= 0 && !doc.canvas && used != null && used > first.info.height * .7f) showPage(doc.pages.indexOf(changes.first().first).coerceAtLeast(0))
     onScribed(Timeline(show, quiet = 120))
 }

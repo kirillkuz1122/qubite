@@ -175,7 +175,12 @@ object InkSync {
         }
         // Файлы раньше листов: другой планшет, получив лист, сразу найдёт и картинку.
         for (name in book.newFiles) {
-            store.file(id, name)?.takeIf { it.exists() }?.let { api.upload("$path/files/$name", it, "application/octet-stream") }
+            try { store.file(id, name)?.takeIf { it.exists() }?.let { api.upload("$path/files/$name", it, "application/octet-stream") } }
+            catch (error: ApiException) {
+                // Такой файл сервер не возьмёт никогда (велик или повреждён): он остаётся здесь и не держит листы.
+                if (error.status != 400 && error.status != 413) throw error
+                Log.w(TAG, "файл $name остался на планшете: ${error.status}")
+            }
             store.update(id, touch = false) { it.copy(newFiles = it.newFiles - name) }
         }
         for (page in book.gone) {
@@ -282,10 +287,17 @@ object InkSync {
         store.saveCover(id, PagePainter { store.file(id, it) }.picture(page, content, background, book.canvas, COVER))
     }
 
+    /** Лист, который модель не дочитала: каким он был, когда пробовали и какой черновик отдали. */
+    private class Unread(val edits: Long, val at: Long, val text: String)
+    private val unread = HashMap<String, Unread>()
+    /** Не чаще раза в столько пробуем дочитать: модель может быть занята, а бюджет — кончиться до завтра. */
+    private const val AGAIN_MS = 15 * 60_000L
+
     /** Прочитать почерк на изменившихся листах и отдать текст поиску вместе с местами строк. Не вышло — не беда, попробуем позже. */
     private suspend fun read(context: Context, store: InkStore, api: Api) {
+        val now = SystemClock.elapsedRealtime()
         val todo = store.notebooks.value.values.filter { it.created && it.shown && it.access >= Access.Edit }
-            .flatMap { book -> book.pages.filter { !it.waiting && it.read != it.edits }.map { book.id to it } }
+            .flatMap { book -> book.pages.filter { page -> !page.waiting && page.read != page.edits && unread[page.id].let { it == null || it.edits != page.edits.toLong() || now - it.at > AGAIN_MS } }.map { book.id to it } }
         if (todo.isEmpty()) return
         try {
             Handwriting.open().use { reader ->
@@ -294,20 +306,25 @@ object InkSync {
                     val page = ready.info; val content = ready.content ?: continue
                     if (page.waiting) continue
                     // Прописи читать незачем: там известно, что написано.
-                    val lines = if (content.style.template.startsWith(Copybook.PREFIX)) emptyList() else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
+                    val read = if (content.style.template.startsWith(Copybook.PREFIX)) Reading.Read(emptyList(), true) else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
+                    val lines = read.lines
                     // Прочитали — заодно научились: теперь известно, где тут какая буква и как он её пишет.
                     if (store[id]?.mine == true) MyHand.study(context, lines.filter { it.exact }.map { it.text to it.strokes })
                     val typed = content.items.mapNotNull { item -> printed(item).takeIf { it.isNotBlank() }?.let { Reading.Line(it.take(2_000), "", item.bounds) } }
-                    val all = lines + typed
+                    val all = lines + typed; val text = all.joinToString("\n") { it.text + (if (it.draft.isEmpty()) "" else "\n" + it.draft) }.take(200_000)
+                    // Черновик планшета поиску уже отдан, а нового модель так и не сказала — второй раз не пересылаем.
+                    val before = unread[page.id]?.takeIf { it.edits == page.edits.toLong() }?.text
+                    if (read.whole) unread -= page.id else unread[page.id] = Unread(page.edits.toLong(), SystemClock.elapsedRealtime(), text)
+                    if (!read.whole && before == text) continue
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
                         .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
                         .put("pdf_page", page.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content)))
-                        .put("text", all.joinToString("\n") { it.text + (if (it.draft.isEmpty()) "" else "\n" + it.draft) }.take(200_000))
+                        .put("text", text)
                         .put("lines", JSONArray(all.filter { it.text.isNotBlank() }.take(2_000).map { JSONObject().put("t", it.text).put("b", JSONArray(listOf(it.box.left, it.box.top, it.box.width, it.box.height).map { v -> v.toDouble() })) }))
                     val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
                         catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
                     store.sent(id, ready, revision)
-                    store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
+                    if (read.whole) store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
                 }
             }
         } catch (error: CancellationException) { throw error }

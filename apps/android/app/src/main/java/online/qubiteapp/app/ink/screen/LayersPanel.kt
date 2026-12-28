@@ -80,13 +80,11 @@ fun ColumnScope.LayersTab(doc: InkDocument, view: InkView, page: DocPage, select
             IconButton(DotIcons.Up, "Слой выше", { put(layers.toMutableList().apply { add(index + 1, removeAt(index)) }) }, enabled = index < layers.lastIndex)
             IconButton(DotIcons.Down, "Слой ниже", { put(layers.toMutableList().apply { add(index - 1, removeAt(index)) }) }, enabled = index > 0)
             IconButton(DotIcons.Edit, "Переименовать слой", { naming = layer.name })
-            // Слить с нижним: рисунки переходят на него, а этот слой исчезает.
+            // Слить с нижним: рисунки переходят на него, а этот слой исчезает. Вид листа тот же — не выйдет, так и не предлагаем.
+            val joined = remember(content, layer) { layers.getOrNull(index - 1)?.let { below -> content.merged(layer, below)?.let { below to it } } }
             IconButton(DotIcons.Download, "Слить с нижним", {
-                val below = layers[index - 1]
-                page.layer = below.id
-                doc.edit(page, content.with(content.items.map { if (content.layer(it).id == layer.id) it.at(it.place.copy(layer = below.id)) else it }, layers - layer))
-                pick(below.id)
-            }, enabled = index > 0)
+                joined?.let { (below, next) -> view.select(null); page.layer = below.id; doc.edit(page, next); pick(below.id) }
+            }, enabled = joined != null)
             IconButton(DotIcons.Trash, "Удалить слой", {
                 view.select(null)
                 val rest = layers - layer

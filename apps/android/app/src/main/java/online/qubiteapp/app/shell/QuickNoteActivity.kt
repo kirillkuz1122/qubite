@@ -65,11 +65,19 @@ class QuickNoteActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putString("text", text) }
 
     private fun write() { if (hand != null) return; val before = text.trim(); hand = HandWriting(this, lifecycleScope) { text = if (before.isEmpty()) it else "$before $it" } }
+    private var sending = false
     private fun send() {
-        if (text.isBlank()) return
-        Outbox.add(this, text.trim())
-        Toast.makeText(this, "Записано во «Входящие»", Toast.LENGTH_SHORT).show()
-        hand = null; open = false
+        if (sending) return
+        sending = true
+        lifecycleScope.launch {
+            // Последние штрихи могли ещё не прочитаться.
+            hand?.settle()
+            sending = false
+            if (text.isBlank()) return@launch
+            Outbox.add(this@QuickNoteActivity, text.trim())
+            Toast.makeText(this@QuickNoteActivity, "Записано во «Входящие»", Toast.LENGTH_SHORT).show()
+            hand = null; open = false
+        }
     }
 
     @Composable
@@ -87,7 +95,7 @@ class QuickNoteActivity : ComponentActivity() {
                     }, singleLine = false)
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        QButton("Записать", ::send, kind = ButtonKind.Fill, enabled = text.isNotBlank())
+                        QButton("Записать", ::send, kind = ButtonKind.Fill, enabled = text.isNotBlank() || hand != null)
                         IconButton(DotIcons.Ink, "Написать от руки", { keys?.hide(); if (hand == null) write() else hand = null }, chosen = hand != null)
                         QText("Попадёт во «Входящие»", QText.small, c.mute, Modifier.weight(1f))
                     }

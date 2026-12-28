@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.ApiException
 import org.json.JSONException
@@ -40,13 +41,15 @@ object Outbox {
         UUID((now shl 16) or 0x7000L or (random.nextLong() and 0xFFFL), (random.nextLong() and 0x3FFF_FFFF_FFFF_FFFFL) or Long.MIN_VALUE)
 
     fun add(context: Context, text: String, url: String? = null) {
-        val id = id(); val note = JSONObject().put("id", id.toString()).put("text", text.take(20_000)).put("source", "android").apply { if (url != null) put("url", url) }
+        val id = id(); val note = JSONObject().put("id", id.toString()).put("text", text.take(20_000)).put("source", "android").put(OWNER, InkStore.account(context)).apply { if (url != null) put("url", url) }
         val temp = File(folder(context), "$id.tmp")
         temp.writeText(note.toString()); temp.renameTo(File(folder(context), "$id.json"))
         waiting(context).dropLast(MOST).forEach { it.delete() }
         later(context)
     }
     private fun waiting(context: Context) = folder(context).listFiles { file -> file.extension == "json" }.orEmpty().sortedBy { it.name }
+    /** Чья мысль: на планшете бывает не один человек, и в чужие «Входящие» она не попадёт. Поле только для себя, серверу не нужно. */
+    private const val OWNER = "owner"
 
     fun later(context: Context) {
         if (waiting(context).isEmpty()) return
@@ -58,7 +61,12 @@ object Outbox {
     suspend fun send(context: Context): Boolean = lock.withLock { withContext(Dispatchers.IO) {
         val api = Api(context)
         if (!api.signedIn) return@withContext waiting(context).isEmpty()
-        for (file in waiting(context)) try { api.send("POST", "/api/v1/inbox", JSONObject(file.readText())); file.delete() }
+        for (file in waiting(context)) try {
+            val note = JSONObject(file.readText()); val owner = note.remove(OWNER)
+            // Другого человека мысль подождёт его самого; записанную до входа забирает тот, кто вошёл.
+            if (owner != null && owner != api.account) continue
+            api.send("POST", "/api/v1/inbox", note); file.delete()
+        }
             catch (error: ApiException) {
                 Log.w("QubiteOutbox", "${error.status} ${error.code}")
                 // Такую сервер не примет никогда — не держать из-за неё остальные.

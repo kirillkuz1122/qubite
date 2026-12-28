@@ -66,6 +66,8 @@ class LessonService : Service() {
                 setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
                 setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS); setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setAudioChannels(1); setAudioSamplingRate(44_100); setAudioEncodingBitRate(56_000)
+                // Два часа одним файлом сервер не возьмёт: дошли до предела — следующая часть начинается сама.
+                setMaxDuration(PART_MS); setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) next() }
                 setOutputFile(out.path); prepare(); start()
             }
             recorder = made; file = out
@@ -77,11 +79,13 @@ class LessonService : Service() {
         }
     }
 
-    private fun finish() {
+    private fun next() { val notebook = current.value?.notebook ?: return; close(); start(notebook) }
+    private fun finish() { close(); ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
+    /** Закончить запись и сохранить её уроком. */
+    private fun close() {
         val now = current.value; val source = file
         try { recorder?.stop() } catch (error: RuntimeException) { Log.w("QubiteLesson", "запись слишком короткая", error) }
         recorder?.release(); recorder = null; file = null; current.value = null
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf()
         if (now != null && source != null) {
             val app = application as QubiteApp
             app.scope.launch { keep(app, now.notebook, source, now.start, now.marks) }
@@ -109,6 +113,8 @@ class LessonService : Service() {
         private const val NOTE = 7
         /** Незаконченная запись: имя не похоже на файл тетради, поэтому на сервер она не уходит. */
         private const val TEMP = "rec-"
+        /** Полтора часа — 38 МБ, а сервер берёт файл до 40. */
+        private const val PART_MS = 90 * 60_000
 
         private val current = MutableStateFlow<Recording?>(null)
         val recording: StateFlow<Recording?> = current

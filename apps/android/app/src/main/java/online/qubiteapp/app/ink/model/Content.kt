@@ -33,6 +33,20 @@ class Content(val items: List<InkItem> = emptyList(), val layers: List<Layer> = 
 
     /** Можно ли выделить, стереть, подвинуть. */
     fun free(item: InkItem) = !item.place.locked && layer(item).let { it.visible && !it.locked }
+    /**
+     * Слой [top] лёг на [below], а на листе ничего не поменялось: прозрачность слоёв перешла к самим линиям. null — так не выйдет:
+     * слой скрыт или на нём картинки и текст, а своей прозрачности у них нет.
+     */
+    fun merged(top: Layer, below: Layer): Content? {
+        if (!top.visible || !below.visible) return null
+        val same = top.opacity == below.opacity
+        val all = items.map { item ->
+            val mine = layer(item); if (mine.id != top.id && mine.id != below.id) return@map item
+            val shown = if (same || mine.opacity == 1f) item else when (item) { is InkStroke -> item.faded(mine.opacity); is Area -> item.faded(mine.opacity); else -> return null }
+            if (mine.id == below.id) shown else shown.at(shown.place.copy(layer = below.id))
+        }
+        return with(all, layers.filter { it.id != top.id }.map { if (it.id == below.id && !same) it.copy(opacity = 1f) else it })
+    }
     fun with(items: List<InkItem> = this.items, layers: List<Layer> = this.layers, style: PageStyle = this.style) = Content(items, layers, style)
 
     /**

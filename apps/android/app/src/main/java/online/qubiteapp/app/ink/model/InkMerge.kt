@@ -11,14 +11,20 @@ object InkMerge {
     fun merge(base: Set<UUID>, local: Content, server: Content, erased: Set<UUID> = emptySet(), ours: Boolean = true): Content {
         val here = local.items.mapTo(HashSet()) { it.id }
         val there = server.items.mapTo(HashSet()) { it.id }
-        return join(local.items.filter { it.id !in base || it.id in there } + server.items.filter { it.id !in here && it.id !in base && it.id !in erased }, local, server, ours)
+        return join(fresher(local.items.filter { it.id !in base || it.id in there }, server) + server.items.filter { it.id !in here && it.id !in base && it.id !in erased }, local, server, ours)
     }
 
     /** Лист [theirs], каким он стал без нас, и наша правка поверх: [added] — новое, [gone] — стёртое. Порядок — как в [mine]. */
     fun over(mine: Content, theirs: Content, added: Set<UUID>, gone: Set<UUID>, ours: Boolean): Content {
         val here = mine.items.mapTo(HashSet()) { it.id }
         val there = theirs.items.mapTo(HashSet()) { it.id }
-        return join(mine.items.filter { it.id in there || it.id in added } + theirs.items.filter { it.id !in here && it.id !in gone }, mine, theirs, ours)
+        return join(fresher(mine.items.filter { it.id in there || it.id in added }, theirs) + theirs.items.filter { it.id !in here && it.id !in gone }, mine, theirs, ours)
+    }
+
+    /** Предмет с прежним ID один и тот же — кроме живых карточек: они узнают новое, оставаясь собой. Берём ту, что узнала позже. */
+    private fun fresher(items: List<InkItem>, there: Content): List<InkItem> {
+        val cards = there.items.filterIsInstance<Card>().filter { it.mate != null }.associateBy { it.id }
+        return if (cards.isEmpty()) items else items.map { item -> cards[item.id]?.takeIf { it.mate!!.at > ((item as? Card)?.mate?.at ?: 0) } ?: item }
     }
 
     /** Слои и бумага — того, кто их менял; чужие слои, на которых что-то лежит, — сверху. */

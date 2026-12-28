@@ -87,18 +87,24 @@ pub async fn put(
         .await
         .map_err(object_error)?;
     let mut tx = conn.begin().await.map_err(db_error)?;
-    reach_locked(&mut tx, account, id, InkAccess::Edit).await?;
+    let object = reach_locked(&mut tx, account, id, InkAccess::Edit).await?;
     let attached = qubite_objects::files::attachments(&mut tx, id)
         .await
         .map_err(object_error)?;
+    // Повтор потерявшегося ответа — успех, сколько бы файлов уже ни было.
+    if attached.iter().any(|file| file.name == name) {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     if attached.len() >= MAX_FILES {
         return Err(invalid("В тетради не больше 2000 файлов"));
     }
-    if !attached.iter().any(|file| file.name == name) {
-        qubite_objects::files::attach(&mut tx, id, &blob, &name, account)
-            .await
-            .map_err(object_error)?;
-    }
+    qubite_objects::files::attach(&mut tx, id, &blob, &name, account)
+        .await
+        .map_err(object_error)?;
+    // Другие устройства узнают о новом уроке или расшифровке по версии тетради.
+    objects::bump(&mut tx, id, object.revision, account, &["files"])
+        .await
+        .map_err(object_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
 }

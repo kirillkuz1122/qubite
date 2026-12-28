@@ -35,8 +35,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.box
@@ -133,8 +135,8 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
         tell()
     }
 
-    /** Перед отправкой: дать модели дочитать, но недолго. */
-    suspend fun settle() { for (i in 0 until 25) { if (!reading) break; delay(100) } }
+    /** Перед отправкой: дочитать всё написанное, и последние штрихи тоже, — но недолго. */
+    suspend fun settle() { withTimeoutOrNull(SETTLE_MS) { phrases.mapNotNull { it.job }.joinAll() } }
     /** Начать с чистого места. */
     fun reset() {
         // Отправил, не поправив, — прочитано верно: это ещё и урок почерка.
@@ -144,7 +146,7 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
     }
     fun close() { reset(); reader?.close(); reader = null }
 
-    private companion object { const val PAUSE_MS = 1_300L }
+    private companion object { const val PAUSE_MS = 1_300L; const val SETTLE_MS = 3_000L }
 }
 
 /** Панель вместо клавиатуры: сверху варианты, под ними место для письма. [narrow] — в боковой панели: сверху видно прочитанное ([text]), варианты — своей строкой. */

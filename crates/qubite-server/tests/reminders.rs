@@ -688,5 +688,42 @@ async fn tablet_learns_reminders_in_advance() {
         .body;
     assert_eq!(ahead["items"].as_array().unwrap().len(), 1, "{ahead}");
     assert_ne!(ahead["items"][0]["at"], first["at"]);
+
+    // Planner человеку не открыт — о делах молчим, хотя напоминание в очереди стоит.
+    let friend = qubite_auth::accounts::create(
+        lab.db.pool(),
+        &qubite_auth::Passwords::default(),
+        qubite_auth::accounts::NewAccount {
+            email: "friend@qubite.ru",
+            display_name: "Лёша",
+            password: "пароль друга",
+            email_verified: true,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE objects SET owner_id = $1 WHERE id = $2")
+        .bind(friend.id)
+        .bind(call)
+        .execute(lab.db.pool())
+        .await
+        .unwrap();
+    let mut other = common::Browser::default();
+    other
+        .login(address, "friend@qubite.ru", "пароль друга")
+        .await;
+    let path = "/api/v1/notifications/upcoming";
+    assert_eq!(other.get(address, path).await.body["items"], json!([]));
+    sqlx::query(
+        "INSERT INTO module_grants (id, account_id, module_id, can_read) \
+         VALUES (gen_random_uuid(), $1, 'planner', true)",
+    )
+    .bind(friend.id)
+    .execute(lab.db.pool())
+    .await
+    .unwrap();
+    let seen = other.get(address, path).await.body;
+    assert_eq!(seen["items"][0]["title"], "Созвон", "{seen}");
     lab.finish().await;
 }

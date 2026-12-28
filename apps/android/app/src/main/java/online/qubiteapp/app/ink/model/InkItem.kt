@@ -99,6 +99,8 @@ class InkStroke(
     val zoom: Float = 1f,
     /** Наклон пера по времени ([online.qubiteapp.app.ink.engine.LeanLog]); есть только у карандаша. */
     val lean: FloatArray? = null,
+    /** Как на самом деле давили, точка в точку с [points]: там нажим уже выровнен и сужен к концам. null — не менялся. */
+    val press: FloatArray? = null,
 ) : InkItem() {
     val count get() = points.size / STRIDE
     fun x(i: Int) = points[i * STRIDE]
@@ -112,13 +114,15 @@ class InkStroke(
     fun outline() = FloatArray(count * 2) { points[it / 2 * STRIDE + it % 2] }
 
     private fun with(color: Int = this.color, size: Float = this.size, points: FloatArray = this.points, place: Place = this.place, opacity: Float = this.opacity,
-        raw: FloatArray? = this.raw, zoom: Float = this.zoom) = InkStroke(pen, color, size, points, shape, UUID.randomUUID(), place, opacity, raw, zoom, lean)
+        raw: FloatArray? = this.raw, zoom: Float = this.zoom, press: FloatArray? = this.press) = InkStroke(pen, color, size, points, shape, UUID.randomUUID(), place, opacity, raw, zoom, lean, press)
 
     override fun at(place: Place) = with(place = place)
     fun painted(color: Int) = with(color = color)
-    fun drawn(points: FloatArray, raw: FloatArray?) = with(points = points, raw = raw)
+    /** Прозрачнее: [by] — доля прежней плотности. */
+    fun faded(by: Float) = with(opacity = opacity * by)
+    fun drawn(points: FloatArray, raw: FloatArray?, press: FloatArray? = null) = with(points = points, raw = raw, press = press)
     /** Та же линия толще в [times] раз; остальное — если меняли и движение. */
-    fun thicker(times: Float, points: FloatArray = this.points, raw: FloatArray? = this.raw, zoom: Float = this.zoom) = with(size = size * times, points = points, raw = raw, zoom = zoom)
+    fun thicker(times: Float, points: FloatArray = this.points, raw: FloatArray? = this.raw, zoom: Float = this.zoom, press: FloatArray? = this.press) = with(size = size * times, points = points, raw = raw, zoom = zoom, press = press)
     override fun turned(turn: Turn): InkStroke {
         val copy = points.copyOf()
         for (i in copy.indices step STRIDE) { copy[i] = turn.x(points[i], points[i + 1]); copy[i + 1] = turn.y(points[i], points[i + 1]) }
@@ -141,8 +145,8 @@ class InkStroke(
     }
 }
 
-/** Рамка без учёта толщины линии: по ней фигуры ровняются друг с другом. */
-val InkItem.tight: Box get() = if (this is InkStroke) bounds.grown(-size) else bounds
+/** Рамка без учёта толщины линии и подписей: по ней фигуры ровняются друг с другом. */
+val InkItem.tight: Box get() = when (this) { is InkStroke -> bounds.grown(-size); is Framed -> frame.box; else -> bounds }
 
 /** Заливка: область внутри контуров [rings] (x, y, x, y…); контур внутри контура — дырка. */
 class Area(
@@ -154,6 +158,7 @@ class Area(
     override fun turned(turn: Turn) =
         Area(color, opacity, rings.map { r -> FloatArray(r.size) { i -> if (i % 2 == 0) turn.x(r[i], r[i + 1]) else turn.y(r[i - 1], r[i]) } }, place = place)
     fun painted(color: Int) = Area(color, opacity, rings, place = place)
+    fun faded(by: Float) = Area(color, opacity * by, rings, place = place)
 }
 
 /** Предмет из более новой версии приложения: показать не умеем, но и не теряем. */

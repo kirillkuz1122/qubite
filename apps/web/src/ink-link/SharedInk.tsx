@@ -116,7 +116,7 @@ export function SharedInk() {
     setBusy('');
   };
   const join = () =>
-    shared.join.mutate(password || undefined, {
+    shared.join.mutate(undefined, {
       onSuccess: ({ id }) => {
         const app = androidApp();
         if (app) app.openInk(id);

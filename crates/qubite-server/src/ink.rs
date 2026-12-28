@@ -196,8 +196,11 @@ async fn reach(
     let access = if object.owner_id == account {
         InkAccess::Owner
     } else {
+        // Пустили по ссылке со сроком — срок и у доступа.
         let access: Option<String> = sqlx::query_scalar(
-            "SELECT access FROM ink_members WHERE notebook_id = $1 AND account_id = $2",
+            "SELECT m.access FROM ink_members m LEFT JOIN ink_links l ON l.id = m.link_id \
+             WHERE m.notebook_id = $1 AND m.account_id = $2 \
+                 AND (l.expires_at IS NULL OR l.expires_at > now())",
         )
         .bind(id)
         .bind(account)
@@ -405,10 +408,12 @@ pub async fn list(
              CASE WHEN o.owner_id = $1 THEN n.subject ELSE '' END AS subject, \
              CASE WHEN o.owner_id = $1 THEN n.target_id END AS target_id, n.trashed_at, \
              CASE WHEN o.owner_id = $1 THEN 'owner' ELSE m.access END AS access, \
-             (SELECT count(*) FROM ink_members x WHERE x.notebook_id = o.id) AS members, \
+             (SELECT count(*) FROM ink_members x LEFT JOIN ink_links y ON y.id = x.link_id \
+                 WHERE x.notebook_id = o.id AND (y.expires_at IS NULL OR y.expires_at > now())) AS members, \
              c.page_id AS cover_page, c.revision AS cover_revision \
          FROM objects o JOIN ink_notebooks n ON n.object_id = o.id \
          LEFT JOIN ink_members m ON m.notebook_id = o.id AND m.account_id = $1 \
+             AND NOT EXISTS (SELECT 1 FROM ink_links y WHERE y.id = m.link_id AND y.expires_at <= now()) \
          LEFT JOIN LATERAL ( \
              SELECT p.page_id, p.revision FROM ink_pages p \
              WHERE p.notebook_id = o.id AND p.preview IS NOT NULL AND p.trashed_at IS NULL \
@@ -641,6 +646,27 @@ pub async fn create(
                 && !object.is_deleted() =>
         {
             object
+        }
+        // Прописи и библиотека рисунков живут под постоянным ID (UUID версии 3): удалили и завели
+        // снова — та же тетрадь, но чистая.
+        Some(object)
+            if object.owner_id == account
+                && object.object_type == NOTEBOOK
+                && input.id.get_version_num() == 3 =>
+        {
+            sqlx::query("DELETE FROM ink_pages WHERE notebook_id = $1")
+                .bind(object.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            sqlx::query("UPDATE ink_notebooks SET trashed_at = NULL WHERE object_id = $1")
+                .bind(object.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            objects::restore(&mut tx, object.id, object.revision, account)
+                .await
+                .map_err(object_error)?
         }
         Some(_) => {
             return Err(ApiError::new(
@@ -1115,7 +1141,9 @@ async fn place_page(
     let mut tx = conn.begin().await.map_err(db_error)?;
     let object = reach_locked(&mut tx, account, id, InkAccess::Edit).await?;
     let changed = sqlx::query(
+        // Версия растёт и от перестановки: по ней другие устройства узнают, что лист переехал.
         "UPDATE ink_pages SET position = coalesce($3, position), \
+             revision = revision + (coalesce($3, position) <> position)::int, \
              trashed_at = CASE WHEN $4 THEN coalesce(trashed_at, now()) \
                  WHEN $4 = false THEN NULL ELSE trashed_at END \
          WHERE notebook_id = $1 AND page_id = $2",

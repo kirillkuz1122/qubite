@@ -45,6 +45,7 @@ object InkCodec {
     private const val SHAPE = 1
     private const val RAW = 2
     private const val LEAN = 4
+    private const val PRESS = 8
 
     fun encode(content: Content): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -117,7 +118,7 @@ object InkCodec {
 
     private fun DataOutputStream.stroke(s: InkStroke) {
         val raw = s.raw
-        writeByte(s.pen.code); writeByte((if (s.shape) SHAPE else 0) or (if (raw != null) RAW else 0) or (if (s.lean != null) LEAN else 0))
+        writeByte(s.pen.code); writeByte((if (s.shape) SHAPE else 0) or (if (raw != null) RAW else 0) or (if (s.lean != null) LEAN else 0) or (if (s.press != null) PRESS else 0))
         writeInt(s.color); writeFloat(s.size); writeByte(share(s.opacity)); writeFloat(s.zoom)
         varint(s.count)
         var px = 0; var py = 0; var pt = 0
@@ -130,11 +131,12 @@ object InkCodec {
             if (raw != null) { zigzag(step(raw[i * 2]) - x); zigzag(step(raw[i * 2 + 1]) - y) }
             px = x; py = y; pt = maxOf(pt, t)
         }
-        // Наклон — после всех точек: приложение постарше его просто не дочитает.
+        // Наклон и нажим руки — после всех точек: приложение постарше их просто не дочитает.
         s.lean?.let { lean ->
             varint(lean.size / 2); var last = 0
             for (i in lean.indices step 2) { val t = lean[i].roundToInt().coerceAtLeast(last); varint(t - last); writeByte(share(lean[i + 1])); last = t }
         }
+        s.press?.let { press -> for (i in 0 until s.count) writeByte(share(press[i])) }
     }
     private fun DataInputStream.stroke(id: UUID, place: Place, limit: Limit): InkStroke {
         val pen = PenKind.of(readUnsignedByte()); val flags = readUnsignedByte()
@@ -152,7 +154,8 @@ object InkCodec {
         }
         val lean = if (flags and LEAN != 0) FloatArray(limit.take(varint()) * 2) else null
         if (lean != null) { var at = 0; for (i in lean.indices step 2) { at += varint(); lean[i] = at.toFloat(); lean[i + 1] = readUnsignedByte() / 255f } }
-        return InkStroke(pen, color, size, points, flags and SHAPE != 0, id, place, opacity, raw, zoom, lean)
+        val press = if (flags and PRESS != 0) FloatArray(n) { readUnsignedByte() / 255f } else null
+        return InkStroke(pen, color, size, points, flags and SHAPE != 0, id, place, opacity, raw, zoom, lean, press)
     }
 
     /** Штрих версии 1: без слоя, времени и исходной линии. */

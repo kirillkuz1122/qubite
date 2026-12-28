@@ -225,5 +225,8 @@ class ScribeTest {
         val pages = Pages(scribe(), scribe(), 15f).lay(notes) { n -> Pages.Place(50f, 400f, if (n == 0) 100f else 60f, 200f, 40f) }
         assertTrue("листов ${pages.size}", pages.size in 2..5)
         for (strokes in pages) { val b = strokes.box()!!; assertTrue("$b", b.left > 40f && b.right < 430f && b.top > 20f && b.bottom < 225f) }
+        // Первый лист дописан до конца — на нём не появляется ничего, конспект начинается со следующего.
+        val late = Pages(scribe(), scribe(), 15f).lay(notes) { n -> Pages.Place(50f, 400f, if (n == 0) 260f else 60f, 200f, 40f) }
+        assertTrue(late[0].isEmpty() && late[1].isNotEmpty())
     }
 }

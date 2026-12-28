@@ -674,7 +674,7 @@ impl Gateway {
                         alternatives: Vec::new(),
                     });
                 }
-                Ok(Err(ProviderError::NotSent(reason))) => {
+                Ok(Err(ProviderError::NotSent(reason) | ProviderError::Silent(reason))) => {
                     self.release_not_sent(
                         opened.id,
                         &opened.reservations,

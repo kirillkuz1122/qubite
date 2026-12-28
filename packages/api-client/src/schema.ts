@@ -5801,6 +5801,8 @@ export interface components {
       updated_at: string;
     };
     InkJoin: {
+      /** @description Или пропуск, который дали после верного пароля: страницу обновили, а пароль уже не помнят. */
+      pass?: string | null;
       password?: string | null;
       token: string;
     };

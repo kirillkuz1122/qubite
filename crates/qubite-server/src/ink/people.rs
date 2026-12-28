@@ -125,7 +125,9 @@ pub async fn people(
         "SELECT m.account_id, coalesce(nullif(a.display_name, ''), split_part(a.email, '@', 1)) AS name, \
              m.access, m.joined_at \
          FROM ink_members m JOIN accounts a ON a.id = m.account_id \
-         WHERE m.notebook_id = $1 ORDER BY m.joined_at",
+         LEFT JOIN ink_links l ON l.id = m.link_id \
+         WHERE m.notebook_id = $1 AND (l.expires_at IS NULL OR l.expires_at > now()) \
+         ORDER BY m.joined_at",
     )
     .bind(id)
     .fetch_all(&mut *conn)
@@ -444,6 +446,19 @@ pub async fn shared_preview(
     let link = link_of(&mut conn, &token).await?;
     enter(&state, &link, &token, None, query.pass.as_deref()).await?;
     let page = Uuid::parse_str(&page).map_err(|_| not_found())?;
+    // Лист убрали в корзину — гостю его больше не видно, даже если адрес он запомнил.
+    let alive: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ink_pages \
+             WHERE notebook_id = $1 AND page_id = $2 AND trashed_at IS NULL)",
+    )
+    .bind(link.notebook_id)
+    .bind(page)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db_error)?;
+    if !alive {
+        return Err(not_found());
+    }
     picture(&mut conn, link.notebook_id, page, &headers).await
 }
 
@@ -452,6 +467,8 @@ pub async fn shared_preview(
 pub struct InkJoin {
     token: String,
     password: Option<String>,
+    /// Или пропуск, который дали после верного пароля: страницу обновили, а пароль уже не помнят.
+    pass: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -477,7 +494,14 @@ pub async fn join(
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
     let link = link_of(&mut conn, &input.token).await?;
-    enter(&state, &link, &input.token, input.password.as_deref(), None).await?;
+    enter(
+        &state,
+        &link,
+        &input.token,
+        input.password.as_deref(),
+        input.pass.as_deref(),
+    )
+    .await?;
     if let Ok((_, InkAccess::Owner)) =
         reach(&mut conn, account, link.notebook_id, InkAccess::Owner).await
     {
@@ -486,7 +510,17 @@ pub async fn join(
             access: InkAccess::Owner.as_str().into(),
         }));
     }
-    // Пришёл по второй ссылке — остаётся больший доступ.
+    // Прежний доступ кончился вместе со сроком своей ссылки: он не в счёт.
+    sqlx::query(
+        "DELETE FROM ink_members m USING ink_links l \
+         WHERE m.notebook_id = $1 AND m.account_id = $2 AND l.id = m.link_id AND l.expires_at <= now()",
+    )
+    .bind(link.notebook_id)
+    .bind(account)
+    .execute(&mut *conn)
+    .await
+    .map_err(db_error)?;
+    // Пришёл по второй ссылке — остаётся больший доступ, а из равных тот, что дольше.
     let access: String = sqlx::query_scalar(
         "INSERT INTO ink_members (notebook_id, account_id, access, link_id) VALUES ($1, $2, $3, $4) \
          ON CONFLICT (notebook_id, account_id) DO UPDATE SET \
@@ -495,6 +529,9 @@ pub async fn join(
                  THEN EXCLUDED.access ELSE ink_members.access END, \
              link_id = CASE WHEN array_position(ARRAY['view','comment','edit'], EXCLUDED.access) \
                  > array_position(ARRAY['view','comment','edit'], ink_members.access) \
+                 OR EXCLUDED.access = ink_members.access \
+                     AND (SELECT coalesce(expires_at, 'infinity') FROM ink_links WHERE id = EXCLUDED.link_id) \
+                         > (SELECT coalesce(expires_at, 'infinity') FROM ink_links WHERE id = ink_members.link_id) \
                  THEN EXCLUDED.link_id ELSE ink_members.link_id END \
          RETURNING access",
     )

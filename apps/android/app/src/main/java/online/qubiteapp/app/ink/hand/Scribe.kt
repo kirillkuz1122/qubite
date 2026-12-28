@@ -269,6 +269,8 @@ class Pages(private val scribe: Scribe, private val head: Scribe, private val he
     /** [place] — место на листе номер n: первый начинается под написанным, остальные — с начала. Ответ — штрихи по листам. */
     fun lay(notes: List<Note>, place: (Int) -> Place): List<List<InkStroke>> {
         val pages = ArrayList<ArrayList<InkStroke>>().apply { add(ArrayList()) }; var at = place(0); var y = at.top
+        // Лист дописан почти до конца, и строка на него уже не встанет: начинаем со следующего.
+        if (y > at.bottom) { pages.add(ArrayList()); at = place(1); y = at.top }
         fun down() { y += at.step; if (y > at.bottom) { pages.add(ArrayList()); at = place(pages.size - 1); y = at.top } }
         fun put(row: Scribe.Row, x: Float) { pages.last() += row.strokes.map { it.turned(Turn.move(x, y)) } }
         for ((n, note) in notes.withIndex()) {

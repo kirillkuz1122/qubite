@@ -216,7 +216,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         override fun run() {
             // Планшет на миг замер, и замеры пера ещё в очереди: сначала они, иначе линия «остановилась» бы на ходу.
             val late = holdDue > 0 && SystemClock.uptimeMillis() - holdDue > LATE_MS
-            if (late) { holdDue = 0; postDelayed(this, LATE_MS) } else held()
+            if (late) { holdDue = 0; postDelayed(this, LATE_MS) } else froze()
         }
     }
     private fun waitHold() { removeCallbacks(hold); holdDue = SystemClock.uptimeMillis() + HOLD_MS; postDelayed(hold, HOLD_MS) }
@@ -317,8 +317,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private val watch: (DocPage?, List<Box>?) -> Unit = { page, boxes ->
         selection?.let { s -> if (lift == null) {
             val now = s.page.items.filter { it.id in s.ids }.associateBy { it.id }
-            // Предмет стёрли — выделять нечего; карточка узнала новое — в выделении тоже новая.
-            if (now.size < s.ids.size) selection = null else if (s.items.any { now[it.id] !== it }) selection = Selection(s.page, s.items.map { now.getValue(it.id) })
+            // Предмет стёрли, а его слой закрепили или скрыли — выделять нечего; карточка узнала новое — в выделении тоже новая.
+            val content = s.page.content
+            if (now.size < s.ids.size || content == null || now.values.any { !content.free(it) }) selection = null else if (s.items.any { now[it.id] !== it }) selection = Selection(s.page, s.items.map { now.getValue(it.id) })
         } }
         publish(if (page == null || boxes == null) page?.let { if (doc.canvas) null else listOf(it.box) } else boxes.map { it.moved(page.left, page.top) })
     }
@@ -868,7 +869,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val dx = e.getX(i) - lastX; val dy = e.getY(i) - lastY; val xy = drawn()
         if (e.getTouchMajor(i) > dp(PALM) || hypot(dx, dy) < dp(90f) || dx > -dp(20f) && dy > -dp(20f) && hypot(dx, dy) < dp(320f) || spread(xy) < dp(HELPED)) return
         val shut = hypot(xy[xy.size - 2] - xy[0], xy[xy.size - 1] - xy[1]) < spread(xy) * .3f
-        if (shut && recognizeShape(xy, dp(HELPED)) != null) { held(shape = true); return }
+        if (shut && recognizeShape(xy, dp(HELPED)) != null) { froze(shape = true); return }
         dropWet(); removeCallbacks(hold); act = Act.Draw; grip = 1
         draft = Draft(page, ShapeKind.Line, floatArrayOf(ux(page, xy[0]), uy(page, xy[1]), ux(page, lastX), uy(page, lastY)), look(page))
         buzz(); postInvalidateOnAnimation()
@@ -1318,7 +1319,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val n = pen.count
         val points = FloatArray(n * InkStroke.STRIDE) { val i = it / 4; when (it % 4) { 0 -> lineX(page, i); 1 -> lineY(page, i); 2 -> pen.line[it].coerceIn(0f, 1f); else -> pen.line[it] } }
         val hand = FloatArray(n * 2) { val i = it / 2; if (it % 2 == 0) ux(page, pen.handX(i) * density) else uy(page, pen.handY(i) * density) }
-        val stroke = InkStroke(kind, settings.color(kind), settings.size(kind), points, place = place(page), opacity = settings.opacity(kind), raw = hand, zoom = scale / density, lean = if (leaning) leans.samples() else null)
+        val stroke = InkStroke(kind, settings.color(kind), settings.size(kind), points, place = place(page), opacity = settings.opacity(kind), raw = hand, zoom = scale / density, lean = if (leaning) leans.samples() else null, press = pen.hand())
         val strokes = listOf(stroke) + twins.map { stroke.mapped(it::x, it::y) }
         val view = wet; val live = active
         if (view != null && live != null) (listOf(live) + wetTwins).forEachIndexed { k, id ->
@@ -1387,7 +1388,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
 
     /** Перо замерло: обведённое выделяется, а похожее на фигуру становится ровной фигурой. [shape] — просят именно фигуру, что бы ни было внутри. */
-    private fun held(shape: Boolean = false) {
+    private fun froze(shape: Boolean = false) {
         val page = page ?: return
         if (act != Act.Write) return
         val xy = drawn()
@@ -1617,7 +1618,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val content = page.content ?: return
         val px = ux(page, x); val py = uy(page, y)
         val old = content.items.lastOrNull { it is TextBox && content.free(it) && it.frame.contains(px, py, 6f) } as TextBox?
-        write(page, old, Frame(px + NEW_TEXT / 2, py, NEW_TEXT, settings.textSize * 1.4f))
+        write(page, old, old?.frame ?: Frame(px + NEW_TEXT / 2, py, NEW_TEXT, settings.textSize * 1.4f))
     }
     /** Править выделенный текст. */
     fun retype() { val s = selection ?: return; (s.items.singleOrNull() as? TextBox)?.let { select(null); write(s.page, it, it.frame) } }
