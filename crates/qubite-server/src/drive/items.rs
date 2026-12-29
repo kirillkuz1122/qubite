@@ -271,8 +271,10 @@ pub async fn create_folder(
     let name = name_of(&input.name)?;
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
+    let mut tx = conn.begin().await.map_err(db_error)?;
+    hold_tree(&mut tx, account).await.map_err(db_error)?;
     if let Some(parent) = input.parent_id
-        && live_folder(&mut conn, account, parent).await?.is_none()
+        && live_folder(&mut tx, account, parent).await?.is_none()
     {
         return Err(folder_missing());
     }
@@ -285,14 +287,16 @@ pub async fn create_folder(
     .bind(account)
     .bind(input.parent_id)
     .bind(&name)
-    .execute(&mut *conn)
+    .execute(&mut *tx)
     .await;
     match inserted {
         Ok(_) => {}
         Err(error) if unique_violation(&error) => return Err(taken_name()),
         Err(error) => return Err(db_error(error)),
     }
-    Ok(Json(own(&mut conn, account, id).await?))
+    let made = own(&mut tx, account, id).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(made))
 }
 
 /// Чего нет в запросе — не меняется.
@@ -402,6 +406,17 @@ fn ids_of(ids: &[Uuid]) -> Result<Vec<Uuid>, ApiError> {
     Ok(unique)
 }
 
+/// Дерево папок одного человека меняют по очереди: до конца транзакции. Иначе «A в B» и «B в A»
+/// прошли бы обе проверки и замкнули папки в кольцо, а файл лёг бы в папку, которую в этот миг
+/// убирают в корзину.
+async fn hold_tree(conn: &mut PgConnection, account: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('qubite.drive.tree:' || $1, 0))")
+        .bind(account.to_string())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Чем не вышла операция в транзакции: гонку имён повторяем, остальное — отказ.
 enum Fail {
     Unique,
@@ -447,13 +462,6 @@ fn not_in_trash() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "В корзине такого нет")
 }
 
-/// Строка файла или папки, нужная для переезда.
-#[derive(sqlx::FromRow)]
-struct MoveRow {
-    id: Uuid,
-    kind: String,
-}
-
 /// Переложить. Тёзка на новом месте — «имя (2)». Всё или ничего.
 #[utoipa::path(post, path = "/api/v1/drive/move", tag = "drive", operation_id = "drive_move", request_body = DriveMove,
     responses(
@@ -471,39 +479,15 @@ pub async fn move_to(
     let ids = ids_of(&input.ids)?;
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
-    if let Some(parent) = input.parent_id
-        && live_folder(&mut conn, account, parent).await?.is_none()
-    {
-        return Err(folder_missing());
-    }
-    let rows: Vec<MoveRow> = sqlx::query_as(
-        "SELECT id, kind FROM drive_items \
-         WHERE id = ANY($1) AND owner_id = $2 AND trashed_at IS NULL",
-    )
-    .bind(&ids)
-    .bind(account)
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(db_error)?;
-    if rows.len() != ids.len() {
-        return Err(not_found());
-    }
-    if let Some(parent) = input.parent_id {
-        for row in rows.iter().filter(|row| row.kind == "folder") {
-            if inside(&mut conn, row.id, parent).await? {
-                return Err(invalid(
-                    "Папку нельзя положить в неё саму или её содержимое",
-                ));
-            }
-        }
-    }
     retry_unique(&mut conn, account, &ids, Work::Move(input.parent_id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Строка файла или папки, нужная для переезда.
 #[derive(sqlx::FromRow)]
 struct MoveItem {
     id: Uuid,
+    kind: String,
     name: String,
     parent_id: Option<Uuid>,
 }
@@ -514,8 +498,17 @@ async fn move_all(
     ids: &[Uuid],
     parent: Option<Uuid>,
 ) -> Result<(), Fail> {
+    hold_tree(&mut *conn, account).await.map_err(Fail::Db)?;
+    if let Some(parent) = parent
+        && live_folder(&mut *conn, account, parent)
+            .await
+            .map_err(Fail::Api)?
+            .is_none()
+    {
+        return Err(Fail::Api(folder_missing()));
+    }
     let rows: Vec<MoveItem> = sqlx::query_as(
-        "SELECT id, name, parent_id FROM drive_items \
+        "SELECT id, kind, name, parent_id FROM drive_items \
          WHERE id = ANY($1) AND owner_id = $2 AND trashed_at IS NULL \
          ORDER BY id FOR UPDATE",
     )
@@ -526,6 +519,18 @@ async fn move_all(
     .map_err(Fail::Db)?;
     if rows.len() != ids.len() {
         return Err(Fail::Api(not_found()));
+    }
+    if let Some(parent) = parent {
+        for row in rows.iter().filter(|row| row.kind == "folder") {
+            if inside(&mut *conn, row.id, parent)
+                .await
+                .map_err(Fail::Api)?
+            {
+                return Err(Fail::Api(invalid(
+                    "Папку нельзя положить в неё саму или её содержимое",
+                )));
+            }
+        }
     }
     // Имена, уже занятые на новом месте, включая выбранные, которые там уже лежат:
     // они остаются как были, а пришедшие тёзки получают номер.
@@ -587,6 +592,7 @@ pub async fn trash(
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
     let mut tx = conn.begin().await.map_err(db_error)?;
+    hold_tree(&mut tx, account).await.map_err(db_error)?;
     let known: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM drive_items WHERE id = ANY($1) AND owner_id = $2")
             .bind(&ids)
@@ -675,6 +681,7 @@ struct RestoreRow {
 }
 
 async fn restore_all(conn: &mut PgConnection, account: Uuid, ids: &[Uuid]) -> Result<(), Fail> {
+    hold_tree(&mut *conn, account).await.map_err(Fail::Db)?;
     let found: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, trashed_with FROM drive_items \
          WHERE id = ANY($1) AND owner_id = $2 AND trashed_at IS NOT NULL",
@@ -869,6 +876,7 @@ pub async fn delete(
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
     let mut tx = conn.begin().await.map_err(db_error)?;
+    hold_tree(&mut tx, account).await.map_err(db_error)?;
     let trashed: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM drive_items \
          WHERE id = ANY($1) AND owner_id = $2 AND trashed_at IS NOT NULL",
@@ -899,12 +907,16 @@ pub async fn empty_trash(
     session: Authenticated,
 ) -> Result<StatusCode, ApiError> {
     authorize::<Write>(&state, &session, MODULE).await?;
+    let account = session.0.account_id;
     let mut conn = connection(&state).await?;
+    let mut tx = conn.begin().await.map_err(db_error)?;
+    hold_tree(&mut tx, account).await.map_err(db_error)?;
     sqlx::query("DELETE FROM drive_items WHERE owner_id = $1 AND trashed_at IS NOT NULL")
-        .bind(session.0.account_id)
-        .execute(&mut *conn)
+        .bind(account)
+        .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+    tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1031,12 +1043,14 @@ pub(super) struct NewFile<'a> {
 }
 
 /// Записать файл в папку. Имя занято — «имя (2).jpg». Содержимое уже есть в `drive_blobs`.
+/// Звать в транзакции: замок дерева держится до её конца.
 pub(super) async fn add_file(
     conn: &mut PgConnection,
     account: Uuid,
     file: NewFile<'_>,
 ) -> Result<DriveItem, ApiError> {
     let name = name_of(file.name)?;
+    hold_tree(&mut *conn, account).await.map_err(db_error)?;
     // Папку убрали в корзину, пока файл грузился, — файл ложится в корень.
     let parent = match file.parent {
         Some(parent) => live_folder(&mut *conn, account, parent).await?,
@@ -1075,13 +1089,14 @@ pub(super) async fn add_file(
     }
 }
 
-/// Папка по пути вроде `Лето/2026` внутри `parent`; чего нет — создаётся.
+/// Папка по пути вроде `Лето/2026` внутри `parent`; чего нет — создаётся. Звать в транзакции.
 pub(super) async fn folder_at(
     conn: &mut PgConnection,
     account: Uuid,
     parent: Option<Uuid>,
     path: &str,
 ) -> Result<Option<Uuid>, ApiError> {
+    hold_tree(&mut *conn, account).await.map_err(db_error)?;
     // Папку убрали в корзину, пока файл грузился, — путь начинается от корня.
     let mut current = match parent {
         Some(parent) => live_folder(&mut *conn, account, parent).await?,

@@ -21,6 +21,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from 'react';
+import { currentAccount } from '../../account';
 import { Fail, say } from '../../auth/client';
 import {
   ownDrive,
@@ -49,7 +50,7 @@ import { androidApp } from '../android';
 import { DriveViewer } from '../drive/DriveViewer';
 import { DriveLinkCard, DriveShare } from '../drive/DriveShare';
 import { DriveUploads, DriveDrop } from '../drive/DriveUploads';
-import { addFiles, addFolders, dropContents } from '../drive/uploads';
+import { addContents } from '../drive/uploads';
 import '../drive/items.css';
 
 type ConfirmState = { kind: 'remove'; ids: string[]; name: string | null } | { kind: 'empty' };
@@ -607,6 +608,7 @@ function DriveMain({
   };
 
   const uploadFrom = (directory: boolean) => {
+    const owner = currentAccount();
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
@@ -618,11 +620,7 @@ function DriveMain({
     input.addEventListener('change', () => {
       void (async () => {
         try {
-          const files = input.files;
-          if (!files) return;
-          const { files: list, folders } = await dropContents(files);
-          if (folders.length > 0) await addFolders(folders, uploadParent);
-          if (list.length > 0) addFiles(list, uploadParent);
+          if (input.files) await addContents(input.files, uploadParent, owner);
         } catch {
           toast.show('Не удалось прочитать файлы', { tone: 'bad' });
         } finally {

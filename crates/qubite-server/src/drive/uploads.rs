@@ -21,7 +21,7 @@ use qubite_policy::{Read, Write};
 use serde::{Deserialize, Serialize};
 use sqlx::{Connection, PgConnection};
 use time::OffsetDateTime;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -521,9 +521,9 @@ pub async fn start(
             // Тип берём по новому имени и первым байтам, а не от старого файла.
             let head = head_of(&state, sha, size).await;
             let mime = mime_of(&name, &head);
-            let parent = items::folder_at(&mut conn, account, input.parent_id, folder).await?;
             let upload_id = Uuid::now_v7();
             let mut tx = conn.begin().await.map_err(db_error)?;
+            let parent = items::folder_at(&mut tx, account, input.parent_id, folder).await?;
             let item = items::add_file(
                 &mut tx,
                 account,
@@ -813,17 +813,35 @@ pub async fn cancel(
 
 // ---------------------------------------------------------------- проверка и доведение
 
+/// Файл больше этого проверяется минуты.
+const LONG_CHECK: u64 = 64 * 1024 * 1024;
+/// Сколько больших файлов хранилище перечитывает разом: диск там один, больше — только дольше.
+/// Маленькие очереди не ждут.
+static LONG_CHECKS: Semaphore = Semaphore::const_new(2);
+
 /// Проверить загрузку и положить файл на Диск. Запускается ровно один раз на `checking`.
 async fn finish_upload(state: &AppState, id: Uuid) -> Result<(), ApiError> {
-    let mut conn = connection(state).await?;
-    let Some(row) = load_any(&mut conn, id).await? else {
+    let row = load_any(&mut *connection(state).await?, id).await?;
+    let Some(row) = row.filter(|row| row.state == "checking") else {
         return Ok(());
     };
-    if row.state != "checking" {
-        return Ok(());
-    }
     let size = u64::try_from(row.size).unwrap_or(0);
-    let done = match state.drive.store.finish(id, size).await {
+    // Хранилище перечитывает файл целиком: соединение с базой в это время свободно.
+    let done = {
+        let _turn = if size > LONG_CHECK {
+            Some(
+                LONG_CHECKS
+                    .acquire()
+                    .await
+                    .map_err(|_| ApiError::internal())?,
+            )
+        } else {
+            None
+        };
+        state.drive.store.finish(id, size).await
+    };
+    let mut conn = connection(state).await?;
+    let done = match done {
         Ok(done) => done,
         Err(StoreError::Gap(have)) => {
             // Байтов в хранилище меньше, чем думали: загрузка снова ждёт продолжения.
@@ -1044,6 +1062,12 @@ pub fn mime_of(name: &str, head: &[u8]) -> String {
         {
             return office.to_owned();
         }
+        // Снимки большинства камер внутри — TIFF; какой именно, говорит имя.
+        if mime == "image/tiff"
+            && let Some(raw) = raw_mime(&ext)
+        {
+            return raw.to_owned();
+        }
         // Звук в общем контейнере MP4 по имени всё равно звук, а не видео.
         if mime == "video/mp4" && ext == "m4a" {
             return "audio/mp4".to_owned();
@@ -1085,12 +1109,33 @@ fn by_head(head: &[u8]) -> Option<&'static str> {
     }
     if head.len() >= 12 && &head[4..8] == b"ftyp" {
         return Some(match &head[8..12] {
-            b"avif" => "image/avif",
-            b"heic" => "image/heic",
+            b"avif" | b"avis" => "image/avif",
+            // `mif1` пишут и HEIC, и AVIF: разница — в списке совместимых форматов.
+            b"mif1" | b"msf1" if head[12..].chunks(4).any(|brand| brand == b"avif") => "image/avif",
+            b"heic" | b"heix" | b"hevc" | b"hevx" | b"heim" | b"heis" | b"mif1" | b"msf1" => {
+                "image/heic"
+            }
+            b"crx " => "image/x-canon-cr3",
             b"M4A " | b"M4B " | b"F4A " => "audio/mp4",
             b"qt  " => "video/quicktime",
             _ => "video/mp4",
         });
+    }
+    if head.starts_with(b"IIRO")
+        || head.starts_with(b"IIRS")
+        || head.starts_with(b"MMOR")
+        || head.starts_with(b"MMRS")
+    {
+        return Some("image/x-olympus-orf");
+    }
+    if head.starts_with(b"IIU\0") {
+        return Some("image/x-panasonic-rw2");
+    }
+    if head.starts_with(b"FUJIFILMCCD-RAW") {
+        return Some("image/x-fuji-raf");
+    }
+    if head.starts_with(b"II*\0") || head.starts_with(b"MM\0*") {
+        return Some("image/tiff");
     }
     if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         // Матрешка и WebM начинаются одинаково; WebM узнаём по имени формата в заголовке.
@@ -1135,9 +1180,26 @@ fn office_mime(ext: &str) -> Option<&'static str> {
     }
 }
 
+/// Сырые кадры камер.
+fn raw_mime(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "cr2" => "image/x-canon-cr2",
+        "cr3" => "image/x-canon-cr3",
+        "dng" => "image/x-adobe-dng",
+        "nef" => "image/x-nikon-nef",
+        "arw" => "image/x-sony-arw",
+        "orf" => "image/x-olympus-orf",
+        "raf" => "image/x-fuji-raf",
+        "rw2" => "image/x-panasonic-rw2",
+        "pef" => "image/x-pentax-pef",
+        "srw" => "image/x-samsung-srw",
+        _ => return None,
+    })
+}
+
 fn by_extension(ext: &str) -> Option<&'static str> {
-    if let Some(office) = office_mime(ext) {
-        return Some(office);
+    if let Some(known) = office_mime(ext).or_else(|| raw_mime(ext)) {
+        return Some(known);
     }
     Some(match ext {
         "png" => "image/png",
@@ -1145,7 +1207,8 @@ fn by_extension(ext: &str) -> Option<&'static str> {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "avif" => "image/avif",
-        "heic" => "image/heic",
+        "heic" | "heif" => "image/heic",
+        "tif" | "tiff" => "image/tiff",
         "pdf" => "application/pdf",
         "mp4" => "video/mp4",
         "mov" => "video/quicktime",
@@ -1184,7 +1247,7 @@ mod tests {
 
     #[test]
     fn mime_by_first_bytes() {
-        let cases: [(&str, &[u8], &str); 21] = [
+        let cases: [(&str, &[u8], &str); 31] = [
             ("снимок.dat", b"\x89PNG\r\n\x1a\nrest", "image/png"),
             ("снимок.dat", &[0xFF, 0xD8, 0xFF, 0xE0, 0x00], "image/jpeg"),
             ("кадр", b"GIF89a......", "image/gif"),
@@ -1192,6 +1255,20 @@ mod tests {
             ("кадр", b"RIFF\0\0\0\0WEBPVP8 ", "image/webp"),
             ("кадр", b"\0\0\0\x18ftypheic\0\0\0\0", "image/heic"),
             ("кадр", b"\0\0\0\x18ftypavif\0\0\0\0", "image/avif"),
+            ("кадр", b"\0\0\0\x18ftypmif1\0\0\0\0mif1heic", "image/heic"),
+            ("кадр", b"\0\0\0\x18ftypmif1\0\0\0\0mif1avif", "image/avif"),
+            ("скан.tif", b"II*\0\x08\0\0\0", "image/tiff"),
+            ("скан", b"MM\0*\0\0\0\x08", "image/tiff"),
+            ("IMG_1.CR2", b"II*\0\x10\0\0\0CR\x02\0", "image/x-canon-cr2"),
+            ("DSC_1.nef", b"MM\0*\0\0\0\x08", "image/x-nikon-nef"),
+            (
+                "IMG_2.cr3",
+                b"\0\0\0\x18ftypcrx \0\0\0\0",
+                "image/x-canon-cr3",
+            ),
+            ("P1.orf", b"IIRO\x08\0\0\0", "image/x-olympus-orf"),
+            ("P1.rw2", b"IIU\0\x18\0\0\0", "image/x-panasonic-rw2"),
+            ("DSCF1.raf", b"FUJIFILMCCD-RAW 0201", "image/x-fuji-raf"),
             ("док.bin", b"%PDF-1.7\n...", "application/pdf"),
             ("ролик", b"\0\0\0\x18ftypisom\0\0\0\0", "video/mp4"),
             ("ролик", b"\0\0\0\x14ftypqt  \0\0\0\0", "video/quicktime"),
@@ -1220,6 +1297,8 @@ mod tests {
         assert_eq!(mime_of("кадр.webp", &[]), "image/webp");
         assert_eq!(mime_of("снимок.heic", &[]), "image/heic");
         assert_eq!(mime_of("снимок.avif", &[]), "image/avif");
+        assert_eq!(mime_of("снимок.dng", &[]), "image/x-adobe-dng");
+        assert_eq!(mime_of("скан.TIFF", &[]), "image/tiff");
         assert_eq!(mime_of("ролик.mp4", &[]), "video/mp4");
         assert_eq!(mime_of("ролик.mov", &[]), "video/quicktime");
         assert_eq!(mime_of("ролик.webm", &[]), "video/webm");
@@ -1270,6 +1349,8 @@ mod tests {
             "image/png",
             "image/heic",
             "image/avif",
+            "image/tiff",
+            "image/x-canon-cr2",
             "video/mp4",
             "video/quicktime",
             "audio/mpeg",

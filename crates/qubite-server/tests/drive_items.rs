@@ -236,6 +236,60 @@ impl Setup {
     }
 }
 
+/// Дерево папок меняют по очереди: две вкладки не замкнут папки в кольцо и не оставят живое
+/// внутри корзины.
+#[tokio::test]
+async fn tree_changes_take_turns() {
+    let mut s = Setup::new().await;
+    let mut other = s.me.clone();
+    for round in 0..6 {
+        let a = s.folder(None, &format!("А {round}")).await;
+        let b = s.folder(None, &format!("Б {round}")).await;
+        let (first, second) = tokio::join!(
+            s.me.post_json(
+                s.address,
+                "/api/v1/drive/move",
+                json!({ "ids": [a], "parent_id": b }),
+            ),
+            other.post_json(
+                s.address,
+                "/api/v1/drive/move",
+                json!({ "ids": [b], "parent_id": a }),
+            ),
+        );
+        let mut statuses = [first.status, second.status];
+        statuses.sort_unstable();
+        assert_eq!(statuses, [204, 400], "{} {}", first.body, second.body);
+
+        let c = s.folder(None, &format!("В {round}")).await;
+        let (trashed, made) = tokio::join!(
+            s.me.post_json(s.address, "/api/v1/drive/trash", json!({ "ids": [c] })),
+            other.post_json(
+                s.address,
+                "/api/v1/drive/folders",
+                json!({ "parent_id": c, "name": "внутри" }),
+            ),
+        );
+        assert_eq!(trashed.status, 204, "{}", trashed.body);
+        assert!(
+            made.status == 200 || made.status == 404,
+            "{} {}",
+            made.status,
+            made.body
+        );
+    }
+    let orphans: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM drive_items child JOIN drive_items parent ON parent.id = child.parent_id \
+         WHERE child.trashed_at IS NULL AND parent.trashed_at IS NOT NULL",
+    )
+    .fetch_one(s.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(orphans, 0);
+    // Кольцо выпало бы из корня: видны все шесть верхних папок.
+    assert_eq!(s.list("").await["items"].as_array().unwrap().len(), 6);
+}
+
 #[tokio::test]
 async fn folders_files_path_and_moves() {
     let mut s = Setup::new().await;

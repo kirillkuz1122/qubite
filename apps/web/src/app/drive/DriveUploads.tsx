@@ -5,11 +5,8 @@ import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } fr
 import { createPortal } from 'react-dom';
 import { sizeText } from './model';
 import {
-  addFiles,
-  addFolders,
-  dropContents,
+  addContents,
   useUploads,
-  type DropContents,
   type PendingUpload,
   type UploadEntry,
   type UploadsView,
@@ -368,17 +365,10 @@ export function DriveDrop({ parent, children }: { parent: string | null; childre
     e.preventDefault();
     depth.current = 0;
     setOver(false);
-    // Дерево снимаем сразу, пока DataTransfer ещё жив: после await он уже пуст.
-    const contents = dropContents(dt).catch((): DropContents => ({ files: [], folders: [] }));
-    void (async () => {
-      try {
-        const { files, folders } = await contents;
-        if (folders.length > 0) await addFolders(folders, parent);
-        if (files.length > 0) addFiles(files, parent);
-      } catch {
-        // Ошибка очереди не должна ронять страницу.
-      }
-    })();
+    // Зовём сразу, пока DataTransfer ещё жив: после await он уже пуст.
+    void addContents(dt, parent).catch(() => {
+      // Ошибка очереди не должна ронять страницу.
+    });
   };
 
   return (

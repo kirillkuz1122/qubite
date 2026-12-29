@@ -258,6 +258,7 @@ class FakeDriveServer {
   folderSeq = 0;
   folderItemSeq = 0;
   onStart: ((upload: ServerUpload) => void) | null = null;
+  onFolder: (() => void) | null = null;
   chunkFaultFor: ((upload: ServerUpload | undefined, offset: number) => ApiFault | null) | null =
     null;
 
@@ -385,6 +386,7 @@ class FakeDriveServer {
   postFolder(body: { name: string; parent_id?: string | null }): Reply<DriveItem> | Promise<never> {
     const parentId = body.parent_id ?? null;
     this.folderPosts.push({ name: body.name, parent_id: parentId });
+    this.onFolder?.();
     const fault = this.folderFaults.shift();
     if (fault) return faultReply(fault);
     const clash = this.items.some(
@@ -1543,13 +1545,6 @@ describe('разбор выбранного и брошенного', () => {
       ['обычный.txt', ''],
     ]);
     expect(contents.folders).toEqual([]);
-    expect((await env.uploads.filesOf(files)).map((one) => one.file.name)).toEqual([
-      'b.jpg',
-      'a.jpg',
-      'c.jpg',
-      'обычный.txt',
-    ]);
-    expect(contents.folders).toEqual([]);
   });
 
   it('DataTransfer: один проход, вложенные файлы и только пустые папки с родителями', async () => {
@@ -1609,7 +1604,9 @@ describe('разбор выбранного и брошенного', () => {
       mockEntry({ name: 'сломанный', broken: true }),
       mockEntry({ name: 'целый.txt', file: makeFile('целый.txt', bytesOf(1)) }),
     ]);
-    expect((await env.uploads.filesOf(dt)).map((one) => one.file.name)).toEqual(['целый.txt']);
+    expect((await env.uploads.dropContents(dt)).files.map((one) => one.file.name)).toEqual([
+      'целый.txt',
+    ]);
     expect((await env.uploads.dropContents(dt)).folders).toEqual([]);
 
     const viaItem = {
@@ -1621,16 +1618,16 @@ describe('разбор выбранного и брошенного', () => {
       ],
       files: [],
     } as unknown as DataTransfer;
-    expect((await env.uploads.filesOf(viaItem)).map((one) => [one.file.name, one.folder])).toEqual([
-      ['пункт.txt', ''],
-    ]);
+    expect(
+      (await env.uploads.dropContents(viaItem)).files.map((one) => [one.file.name, one.folder]),
+    ).toEqual([['пункт.txt', '']]);
     expect((await env.uploads.dropContents(viaItem)).folders).toEqual([]);
 
     const viaFiles = {
       items: [{ webkitGetAsEntry: () => null }],
       files: fileListOf([makeFile('запасной.txt', bytesOf(1))]),
     } as unknown as DataTransfer;
-    expect((await env.uploads.filesOf(viaFiles)).map((one) => one.file.name)).toEqual([
+    expect((await env.uploads.dropContents(viaFiles)).files.map((one) => one.file.name)).toEqual([
       'запасной.txt',
     ]);
   });
@@ -2021,6 +2018,48 @@ describe('IndexedDB и сверка после перезагрузки', () => 
     expect(entryOf(env, 'моё.bin').status).toBe('done');
     expect(sameBytes(env.server.stored.get(id), data)).toBe(true);
     expect(await dbRecords()).toHaveLength(0);
+  });
+
+  it('аккаунт сменился, пока папка читалась или создавалась: новому человеку ничего не кладём', async () => {
+    const env = await open('acc-1');
+    const mine = makeFile('моё.jpg', bytesOf(10));
+    const enter = (account: string) => void env.queryClient.setQueryData(env.ME, me(account));
+
+    // Пока читали дерево: файл отдаётся только по команде.
+    let give = () => {};
+    const slow = {
+      isDirectory: false,
+      isFile: true,
+      name: mine.name,
+      file: (success: (file: File) => void) => (give = () => success(mine)),
+    } as unknown as FileSystemEntry;
+    const empty = mockEntry({ name: 'Пустая', children: [] });
+    await run(() => {
+      const done = env.uploads.addContents(transferOf([slow, empty]), null);
+      enter('acc-2');
+      give();
+      return done;
+    });
+    expect(env.server.folderPosts).toEqual([]);
+
+    // Пока на сервере создавалась первая папка: ни второй, ни файлов.
+    await run(() => enter('acc-1'));
+    const tree = mockEntry({ name: 'Лето', children: [{ name: 'Пустая', children: [] }] });
+    const file = mockEntry({ name: mine.name, file: mine });
+    env.server.onFolder = () => enter('acc-2');
+    await run(() => env.uploads.addContents(transferOf([tree, file]), null));
+    expect(env.server.folderPosts.map((post) => post.name)).toEqual(['Лето']);
+
+    // Файлы выбрали, пока вошёл ещё прежний, а окно выбора закрыли уже при новом.
+    env.server.onFolder = null;
+    await run(() => env.uploads.addContents(fileListOf([mine]), null, 'acc-1'));
+    expect(env.server.posts).toEqual([]);
+    expect(env.view().items).toEqual([]);
+
+    // Никто не менялся — файл уходит.
+    await run(() => env.uploads.addContents(fileListOf([mine]), null, 'acc-2'));
+    await flush();
+    expect(env.server.posts.map((post) => post.name)).toEqual([mine.name]);
   });
 
   it('задача до ответа «кто вошёл» забирает аккаунт, пишет запись и доходит до done', async () => {

@@ -304,11 +304,6 @@ export async function dropContents(input: FileList | DataTransfer): Promise<Drop
   return { files, folders: folderTree(empty) };
 }
 
-/** Файлы из выпавшего или выбранного: папки разворачиваются, `folder` — путь внутри них. */
-export async function filesOf(input: FileList | DataTransfer): Promise<DropFile[]> {
-  return (await dropContents(input)).files;
-}
-
 // ---------------------------------------------------------------- папки на Диске
 
 /** Пути с добавленными родителями; родители раньше детей, без повторов. */
@@ -375,11 +370,17 @@ async function findFolder(parentId: string | null, name: string): Promise<string
   }
 }
 
+/** Тот ли ещё человек вошёл. Пока неизвестно, кто вошёл, — тот: чьё это, скажет первый ответ. */
+function stillHere(owner: string | undefined): boolean {
+  return owner === undefined || currentAccount() === owner;
+}
+
 /**
  * Создать пустые папки и их родителей: непустые сервер сделает сам по полю `folder` файлов.
  * Имя занято — ищем уже живую папку в родителе и кладём вложенные пустые папки в неё.
  */
 export async function addFolders(paths: string[], parent: string | null): Promise<void> {
+  const owner = currentAccount();
   try {
     const tree = folderTree(paths);
     if (tree.length === 0) return;
@@ -391,6 +392,7 @@ export async function addFolders(paths: string[], parent: string | null): Promis
       const parentPath = cut >= 0 ? path.slice(0, cut) : '';
       const name = cut >= 0 ? path.slice(cut + 1) : path;
       if (!resolved.has(parentPath)) continue;
+      if (!stillHere(owner)) return;
       const parentId = resolved.get(parentPath) ?? null;
       const result = await postFolder(parentId, name);
       if (result === null) continue;
@@ -1552,6 +1554,23 @@ export function addFiles(files: DropFile[], parent: string | null): void {
   batch += 1;
   emit();
   pump();
+}
+
+/**
+ * Выбранное или брошенное — на Диск: пустые папки и файлы. Большая папка читается секунды;
+ * сменился за это время вошедший — остаток бросаем: чужие файлы на Диск нового не кладём.
+ * `owner` — чей это выбор, если его начали раньше.
+ */
+export async function addContents(
+  input: FileList | DataTransfer,
+  parent: string | null,
+  owner = currentAccount(),
+): Promise<void> {
+  const { files, folders } = await dropContents(input);
+  if (!stillHere(owner)) return;
+  await addFolders(folders, parent);
+  if (!stillHere(owner)) return;
+  addFiles(files, parent);
 }
 
 // ---------------------------------------------------------------- сверка после перезагрузки

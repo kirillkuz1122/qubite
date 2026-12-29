@@ -189,6 +189,7 @@ pub(super) async fn send_archive(
 #[derive(sqlx::FromRow)]
 struct TreeRow {
     id: Uuid,
+    parent_id: Option<Uuid>,
     kind: String,
     name: String,
     size: i64,
@@ -198,16 +199,19 @@ struct TreeRow {
     rel_path: String,
 }
 
-/// Всё дерево выбранных элементов одним рекурсивным запросом. Пути — от выбранного.
+/// Всё дерево выбранных элементов одним рекурсивным запросом. Пути — от выбранного. Порядок — по
+/// байтам пути: папка всегда раньше своего содержимого, на каком бы языке ни сортировала база.
 async fn load_tree(state: &AppState, roots: &[Uuid]) -> Result<Vec<TreeRow>, ApiError> {
     sqlx::query_as(
         "WITH RECURSIVE tree AS ( \
-             SELECT i.id, i.kind, i.name, i.size, i.modified_at, i.sha256, i.owner_id, \
+             SELECT i.id, i.parent_id, i.kind, i.name, i.size, i.modified_at, i.sha256, \
+                 i.owner_id, \
                  r.ord AS root_ord, ''::text AS rel_path \
              FROM unnest($1::uuid[]) WITH ORDINALITY AS r(id, ord) \
              JOIN drive_items i ON i.id = r.id AND i.trashed_at IS NULL \
              UNION ALL \
-             SELECT c.id, c.kind, c.name, c.size, c.modified_at, c.sha256, c.owner_id, \
+             SELECT c.id, c.parent_id, c.kind, c.name, c.size, c.modified_at, c.sha256, \
+                 c.owner_id, \
                  t.root_ord, \
                  CASE WHEN t.rel_path = '' THEN c.name ELSE t.rel_path || '/' || c.name END \
              FROM tree t \
@@ -215,8 +219,8 @@ async fn load_tree(state: &AppState, roots: &[Uuid]) -> Result<Vec<TreeRow>, Api
                  AND c.owner_id = t.owner_id \
              WHERE t.kind = 'folder' \
          ) \
-         SELECT id, kind, name, size, modified_at, sha256, root_ord, rel_path \
-         FROM tree ORDER BY root_ord, rel_path",
+         SELECT id, parent_id, kind, name, size, modified_at, sha256, root_ord, rel_path \
+         FROM tree ORDER BY root_ord, rel_path COLLATE \"C\"",
     )
     .bind(roots)
     .fetch_all(state.db.pool())
@@ -234,7 +238,8 @@ struct Planned {
     sha256: Option<Sha256>,
 }
 
-/// Пути в архиве от корня: у выбранных тёзок второй становится «имя (2)».
+/// Пути в архиве от корня. На каждом уровне имена разные и на Windows: `a\b.txt` и `a_b.txt`, `Ёж`
+/// и `ёж` распаковались бы один поверх другого, поэтому второй становится «имя (2)».
 /// Выбранное, что уже лежит внутри другой выбранной папки, второй раз не кладём.
 fn plan(rows: Vec<TreeRow>, root_count: usize) -> Result<Vec<Planned>, ApiError> {
     let nested: HashSet<Uuid> = rows
@@ -242,38 +247,44 @@ fn plan(rows: Vec<TreeRow>, root_count: usize) -> Result<Vec<Planned>, ApiError>
         .filter(|row| !row.rel_path.is_empty())
         .map(|row| row.id)
         .collect();
-    let mut used = HashSet::new();
-    let mut tops: HashMap<i64, String> = HashMap::new();
-    let mut skipped: HashSet<i64> = HashSet::new();
-    for row in &rows {
-        if !row.rel_path.is_empty() {
-            continue;
-        }
-        if nested.contains(&row.id) {
-            skipped.insert(row.root_ord);
-            continue;
-        }
-        let name = zip_safe(&row.name);
-        let top = unique_top(&name, row.kind == "folder", &mut used);
-        tops.insert(row.root_ord, top);
-    }
+    let (skipped, kept): (Vec<&TreeRow>, Vec<&TreeRow>) = rows
+        .iter()
+        .filter(|row| row.rel_path.is_empty())
+        .partition(|row| nested.contains(&row.id));
     // Каждый выбранный корень должен быть жив: либо в архиве, либо внутри другого выбранного.
-    if tops.len() + skipped.len() != root_count {
+    if kept.len() + skipped.len() != root_count {
         return Err(not_found());
     }
+    let skipped: HashSet<i64> = skipped.iter().map(|row| row.root_ord).collect();
+    // Путь каждой папки и занятые в ней имена; `None` — корень архива.
+    let mut places: HashMap<(i64, Uuid), String> = HashMap::new();
+    let mut used: HashMap<Option<(i64, Uuid)>, HashSet<String>> = HashMap::new();
     let mut entries = Vec::with_capacity(rows.len());
+    // Папка идёт раньше своего содержимого: её путь — начало их путей.
     for row in rows {
+        if skipped.contains(&row.root_ord) {
+            continue;
+        }
         let folder = row.kind == "folder";
-        let top = match tops.get(&row.root_ord) {
-            Some(top) => top.clone(),
-            None if skipped.contains(&row.root_ord) => continue,
-            None => return Err(ApiError::internal()),
+        let within = match row.parent_id {
+            Some(parent) if !row.rel_path.is_empty() => Some((row.root_ord, parent)),
+            _ => None,
         };
-        let path = if row.rel_path.is_empty() {
-            top
-        } else {
-            format!("{top}/{}", zip_safe(&row.rel_path))
+        let name = unique_name(
+            &zip_safe(&row.name),
+            folder,
+            used.entry(within).or_default(),
+        );
+        let path = match within {
+            Some(place) => {
+                let base = places.get(&place).ok_or_else(ApiError::internal)?;
+                format!("{base}/{name}")
+            }
+            None => name,
         };
+        if folder {
+            places.insert((row.root_ord, row.id), path.clone());
+        }
         let name = if folder { format!("{path}/") } else { path };
         if name.len() > usize::from(u16::MAX) {
             return Err(invalid("Слишком длинный путь в папке"));
@@ -303,15 +314,15 @@ fn zip_safe(name: &str) -> String {
     name.replace('\\', "_")
 }
 
-/// Имя выбранного элемента в корне архива; тёзкам — « (2)» перед расширением.
-fn unique_top(name: &str, folder: bool, used: &mut HashSet<String>) -> String {
-    if used.insert(name.to_owned()) {
+/// Имя внутри одной папки архива; тёзкам — « (2)» перед расширением. Регистр не различаем.
+fn unique_name(name: &str, folder: bool, used: &mut HashSet<String>) -> String {
+    if used.insert(name.to_lowercase()) {
         return name.to_owned();
     }
     let mut number = 2u32;
     loop {
         let candidate = numbered(name, folder, number);
-        if used.insert(candidate.clone()) {
+        if used.insert(candidate.to_lowercase()) {
             return candidate;
         }
         number = number.wrapping_add(1);
@@ -922,19 +933,28 @@ mod tests {
     #[test]
     fn duplicate_names_get_a_number() {
         let mut used = HashSet::new();
-        assert_eq!(unique_top("фото.jpg", false, &mut used), "фото.jpg");
-        assert_eq!(unique_top("фото.jpg", false, &mut used), "фото (2).jpg");
-        assert_eq!(unique_top("фото.jpg", false, &mut used), "фото (3).jpg");
-        assert_eq!(unique_top("Лето", true, &mut used), "Лето");
-        assert_eq!(unique_top("Лето", true, &mut used), "Лето (2)");
-        assert_eq!(unique_top(".env", false, &mut used), ".env");
-        assert_eq!(unique_top(".env", false, &mut used), ".env (2)");
+        assert_eq!(unique_name("фото.jpg", false, &mut used), "фото.jpg");
+        assert_eq!(unique_name("фото.jpg", false, &mut used), "фото (2).jpg");
+        assert_eq!(unique_name("фото.jpg", false, &mut used), "фото (3).jpg");
+        assert_eq!(unique_name("Лето", true, &mut used), "Лето");
+        assert_eq!(unique_name("Лето", true, &mut used), "Лето (2)");
+        assert_eq!(unique_name(".env", false, &mut used), ".env");
+        assert_eq!(unique_name(".env", false, &mut used), ".env (2)");
     }
 
-    fn tree_row(id: Uuid, kind: &str, name: &str, root_ord: i64, rel_path: &str) -> TreeRow {
+    /// `within` — папка, в которой лежит; у выбранного корня её в архиве нет.
+    fn tree_row(
+        id: Uuid,
+        within: Option<Uuid>,
+        kind: &str,
+        name: &str,
+        root_ord: i64,
+        rel_path: &str,
+    ) -> TreeRow {
         let file = kind == "file";
         TreeRow {
             id,
+            parent_id: within,
             kind: kind.into(),
             name: name.into(),
             size: if file { 5 } else { 0 },
@@ -951,11 +971,11 @@ mod tests {
         let sub = Uuid::now_v7();
         let file = Uuid::now_v7();
         let rows = vec![
-            tree_row(folder, "folder", "Лето", 1, ""),
-            tree_row(sub, "folder", "2026", 1, "2026"),
-            tree_row(file, "file", "фото.jpg", 1, "2026/фото.jpg"),
-            tree_row(sub, "folder", "2026", 2, ""),
-            tree_row(file, "file", "фото.jpg", 2, "фото.jpg"),
+            tree_row(folder, None, "folder", "Лето", 1, ""),
+            tree_row(sub, Some(folder), "folder", "2026", 1, "2026"),
+            tree_row(file, Some(sub), "file", "фото.jpg", 1, "2026/фото.jpg"),
+            tree_row(sub, Some(folder), "folder", "2026", 2, ""),
+            tree_row(file, Some(sub), "file", "фото.jpg", 2, "фото.jpg"),
         ];
         let entries = plan(rows, 2).unwrap();
         let names: Vec<_> = entries.iter().map(|entry| entry.name.as_str()).collect();
@@ -966,9 +986,10 @@ mod tests {
     fn backslash_does_not_escape_archive() {
         let folder = Uuid::now_v7();
         let rows = vec![
-            tree_row(folder, "folder", "Лето", 1, ""),
+            tree_row(folder, None, "folder", "Лето", 1, ""),
             tree_row(
                 Uuid::now_v7(),
+                Some(folder),
                 "file",
                 r"..\..\зло.bat",
                 1,
@@ -978,6 +999,43 @@ mod tests {
         let entries = plan(rows, 1).unwrap();
         assert_eq!(entries[1].name, "Лето/.._.._зло.bat");
         assert!(!entries.iter().any(|entry| entry.name.contains('\\')));
+    }
+
+    /// Имена, разные на Диске, в архиве могли бы совпасть: `\` заменён, а Windows не различает регистр.
+    #[test]
+    fn names_stay_unique_inside_every_folder() {
+        let id = Uuid::now_v7;
+        let (top, slash, plain) = (id(), id(), id());
+        let rows = vec![
+            tree_row(top, None, "folder", "Учёба", 1, ""),
+            tree_row(slash, Some(top), "folder", r"а\б", 1, r"а\б"),
+            tree_row(id(), Some(slash), "file", "1.txt", 1, r"а\б/1.txt"),
+            tree_row(plain, Some(top), "folder", "а_б", 1, "а_б"),
+            tree_row(id(), Some(plain), "file", "1.txt", 1, "а_б/1.txt"),
+            tree_row(id(), Some(plain), "file", r"в\г.txt", 1, r"а_б/в\г.txt"),
+            tree_row(id(), Some(plain), "file", "в_г.txt", 1, "а_б/в_г.txt"),
+            tree_row(id(), Some(top), "file", "Ёж.jpg", 1, "Ёж.jpg"),
+            tree_row(id(), Some(top), "file", "ёж.jpg", 1, "ёж.jpg"),
+        ];
+        let names: Vec<_> = plan(rows, 1)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Учёба/",
+                "Учёба/а_б/",
+                "Учёба/а_б/1.txt",
+                "Учёба/а_б (2)/",
+                "Учёба/а_б (2)/1.txt",
+                "Учёба/а_б (2)/в_г.txt",
+                "Учёба/а_б (2)/в_г (2).txt",
+                "Учёба/Ёж.jpg",
+                "Учёба/ёж (2).jpg",
+            ]
+        );
     }
 
     #[test]
