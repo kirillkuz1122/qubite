@@ -1254,11 +1254,16 @@ fn parse_ai_proposals(
         .map(|f| (f.to_lowercase(), f.clone()))
         .collect();
 
+    struct ValidRow {
+        notebook_id: Uuid,
+        title: Option<(String, String)>,
+        folder: Option<(String, String)>,
+    }
+
     // Первый проход: собираем валидные предложения папок, чтобы проверить правило «новая папка >= 2».
     let mut new_folder_counts: HashMap<String, usize> = HashMap::new();
     let mut seen_books: HashSet<Uuid> = HashSet::new();
-    let mut valid_rows: Vec<(Uuid, Option<(String, String)>, Option<(String, String)>)> =
-        Vec::new();
+    let mut valid_rows: Vec<ValidRow> = Vec::new();
 
     for item in parsed.items {
         if !seen_books.insert(item.notebook_id) {
@@ -1316,11 +1321,20 @@ fn parse_ai_proposals(
             None
         };
 
-        valid_rows.push((item.notebook_id, title_prop, folder_prop));
+        valid_rows.push(ValidRow {
+            notebook_id: item.notebook_id,
+            title: title_prop,
+            folder: folder_prop,
+        });
     }
 
     let mut out = Vec::new();
-    for (id, title_prop, folder_prop) in valid_rows {
+    for ValidRow {
+        notebook_id: id,
+        title: title_prop,
+        folder: folder_prop,
+    } in valid_rows
+    {
         let &(book, _, _) = &by_id[&id];
         if let Some((to, why)) = title_prop {
             out.push(Proposal {
