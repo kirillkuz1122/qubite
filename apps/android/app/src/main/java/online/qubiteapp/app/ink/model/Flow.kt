@@ -55,9 +55,10 @@ class Flow(val blocks: List<Block>, val links: List<Scheme.Link>) {
 
     companion object {
         private const val MOST = 24
-        private val NODE = Regex("""\s*([\p{L}\p{N}_]+)(?:\s*(?:\(\((.+?)\)\)|\(\[(.+?)]\)|\[\[(.+?)]]|\["(.+?)"]|\[(.+?)]|\{\{(.+?)}}|\{(.+?)}|\((.+?)\)))?""")
+        // Разбор на Android строже обычной Java: скобки } и ] экранируем и там, где Java прощает.
+        private val NODE = Regex("""\s*([\p{L}\p{N}_]+)(?:\s*(?:\(\((.+?)\)\)|\(\[(.+?)\]\)|\[\[(.+?)\]\]|\["(.+?)"\]|\[(.+?)\]|\{\{(.+?)\}\}|\{(.+?)\}|\((.+?)\)))?""")
         private val LINK = Regex("""\s*(?:(-->|---|-\.->|==>|--x|--o)\s*(?:\|([^|]*)\|)?|--\s*([^-|>]+?)\s*(-->|---))""")
-        private val SKIP = Regex("""^(flowchart|graph|subgraph|end|classDef|class|style|linkStyle|direction|click|%%|```)\b?.*""")
+        private val SKIP = Regex("""^(?:(?:flowchart|graph|subgraph|end|classDef|class|style|linkStyle|direction|click)\b|%%|```).*""")
 
         /** null — блоков со связями не нашлось. */
         fun read(text: String): Flow? {

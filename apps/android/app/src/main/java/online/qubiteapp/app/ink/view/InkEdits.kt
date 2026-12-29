@@ -265,9 +265,11 @@ fun InkView.free(): Pair<DocPage, Box>? {
  * Открытый лист, когда ничего не обвели: до последней написанной строки, чтобы буквы были крупнее. У черновика — то, что видно
  * на экране. Прошлые пометки агента не попадают: он принял бы их за написанное. null — смотреть не на что.
  */
-fun InkView.sheetPicture(): Cut? {
-    finish()
-    val page = doc.pages.getOrNull(if (doc.canvas) 0 else openSheet) ?: return null; val content = page.content ?: return null
+fun InkView.sheetPicture(): Cut? { finish(); return doc.pages.getOrNull(if (doc.canvas) 0 else openSheet)?.let(::pictured) }
+
+/** То же для листа [page], не прерывая того, кто сейчас пишет. */
+internal fun InkView.pictured(page: DocPage): Cut? {
+    val content = page.content ?: return null
     val notes = content.layers.filter { it.name == CHECKED || it.name == COMPARED }.mapTo(HashSet()) { it.id }
     val items = content.items.filter { content.layer(it).id !in notes }
     val written = items.box()
@@ -375,11 +377,14 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     val first = pageAt(width / 2f, (height + topInset) / 2f)?.takeIf { it.content != null } ?: doc.pages.firstOrNull { it.content != null } ?: return
     if (!writable(first)) return
     select(null); stage.open()
-    try { handwritten(first, first.items.box()?.bottom, notes, hand, look, seed) } finally { stage.end() }
+    try { handwritten(first, first.items.box()?.bottom, notes, hand, look, seed, System.currentTimeMillis()) } finally { stage.end() }
 }
 
-/** То же для дела, которое уже идёт на сцене: с листа [first], ниже [used]. Ответ — где кончилось письмо. */
-internal fun InkView.handwritten(first: DocPage, used: Float?, notes: List<Note>, hand: Hand, look: Scribe.Look, seed: Int): Pair<DocPage, Box>? {
+/** Где кончилось письмо: лист, место на нём и время последней линии. */
+internal class Written(val page: DocPage, val area: Box, val until: Long)
+
+/** То же для дела, которое уже идёт на сцене: с листа [first], ниже [used]; [born] — когда начато. null — писать нечего. */
+internal fun InkView.handwritten(first: DocPage, used: Float?, notes: List<Note>, hand: Hand, look: Scribe.Look, seed: Int, born: Long): Written? {
     val free = ArrayList<DocPage>()
     fun place(page: DocPage, top: Float?): Pages.Place {
         val style = page.content?.style ?: PageStyle.PLAIN; val rule = PagePainter.step(page.info.paper, style)
@@ -401,12 +406,12 @@ internal fun InkView.handwritten(first: DocPage, used: Float?, notes: List<Note>
         place(free[n], if (n == 0) used?.plus(12f) else null)
     }
     // Время — как если бы писали подряд: по нему конспект потом и проигрывается.
-    var clock = System.currentTimeMillis(); var last: Pair<DocPage, Box>? = null
+    var clock = born; var last: Written? = null
     laid.forEachIndexed { i, strokes ->
         val area = strokes.box()?.grown(12f) ?: return@forEachIndexed; val page = free[i]; val layer = page.layer
         stage.aim(page, area)
         stage.add(page, strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock, by = By.Machine)) })
-        last = page to area
+        last = Written(page, area, clock)
     }
     return last
 }
@@ -423,15 +428,14 @@ internal fun InkView.band(page: DocPage): Pair<Float, Float> {
 internal fun InkView.tall(page: DocPage) = if (doc.canvas) 1_400f else page.info.height - 46f - FOOT
 
 /**
- * Где нарисовать [wide] × [high]: сразу под [near] (о чём говорили), если там пусто, иначе под последним написанным, а не помещается —
- * на следующем чистом листе или на новом ([make]; null — новый пока не нужен). [low] — докуда листы уже обещаны тому, что рисуется.
+ * Где на листе [first] нарисовать [wide] × [high]: сразу под [near] (о чём говорили), если там пусто, иначе под последним написанным, а не
+ * помещается — на следующем чистом листе или на новом ([make]; null — новый пока не нужен). [low] — докуда листы уже обещаны тому, что рисуется.
  */
-internal fun InkView.spot(wide: Float, high: Float, near: Cut?, low: Map<DocPage, Float>, make: ((DocPage) -> DocPage)?): Pair<DocPage, Box>? {
-    val first = near?.page ?: doc.pages.getOrNull(if (doc.canvas) 0 else openSheet)?.takeIf { it.content != null } ?: return null
+internal fun InkView.spot(first: DocPage, wide: Float, high: Float, near: Cut?, low: Map<DocPage, Float>, make: ((DocPage) -> DocPage)?): Pair<DocPage, Box>? {
     fun at(page: DocPage, top: Float): Box { val (a, b) = band(page); val left = maxOf(a, (a + b - wide) / 2); return Box(left, top, left + wide, top + high) }
     if (doc.canvas) return first to at(first, low[first]?.plus(APART) ?: free()?.second?.let { it.bottom + if (first.items.isEmpty()) 0f else APART } ?: 0f)
     fun fits(page: DocPage, box: Box) = box.bottom <= page.info.height - FOOT
-    if (near != null && first !in low) at(first, near.area.bottom + APART).let { under -> if (fits(first, under) && first.items.none { it.id !in near.ids && it.bounds.touches(under) }) return first to under }
+    if (near != null && near.page === first && first !in low) at(first, near.area.bottom + APART).let { under -> if (fits(first, under) && first.items.none { it.id !in near.ids && it.bounds.touches(under) }) return first to under }
     var last = first
     for (page in doc.pages.drop(doc.pages.indexOf(first))) {
         // Дальше открытого — только чистые листы подряд и те, где уже рисуем: чужое не раздвигаем.

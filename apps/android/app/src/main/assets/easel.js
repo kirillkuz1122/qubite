@@ -76,7 +76,11 @@
     var own = g[name];
     g[name] = function () { var a = [].slice.call(arguments); return own.apply(null, typeof a[0] === 'number' && typeof a[1] === 'number' ? [[a[0], a[1]]].concat(a.slice(2)) : a); };
   });
-  g.console = { log: function () {} };
+  // Программа «посчитай» печатает ответ: print(…) и console.log — одно и то же.
+  var said = [];
+  function shown(v) { return typeof v === 'string' ? v : v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v); }
+  g.print = function () { said.push([].map.call(arguments, shown).join(' ')); };
+  g.console = { log: g.print, info: g.print, warn: g.print, error: g.print };
   // Чего у рисунка нет: сеть и таймеры.
   ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'setTimeout', 'setInterval', 'open', 'postMessage'].forEach(function (name) { if (name in g) g[name] = undefined; });
 
@@ -94,5 +98,12 @@
       }
     }
     var made = out; out = []; return JSON.stringify({ made: made, error: error, wait: part.length > 0 });
+  };
+
+  /** Посчитать: программа целиком. Ответ — напечатанное, а если ничего не печатала — значение последней строки. */
+  g.calc = function (code) {
+    var error = ''; said = [];
+    try { var last = (0, eval)(code); if (!said.length && last !== undefined && typeof last !== 'function') g.print(last); } catch (e) { error = String(e).slice(0, 200); }
+    return JSON.stringify({ said: said.join('\n').slice(0, 3500), error: error });
   };
 })(this);

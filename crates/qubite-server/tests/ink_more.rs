@@ -855,7 +855,7 @@ async fn model_reads_checks_and_listens() {
     let done: Value = serde_json::from_str(done).unwrap();
     assert_eq!(
         done,
-        json!({ "text": "Передаю.", "errand": "Поставь дело «№ 5» на завтра", "to_sheet": null, "draw": [], "cost_usd_micros": 0 })
+        json!({ "text": "Передаю.", "errand": "Поставь дело «№ 5» на завтра", "to_sheet": null, "acts": [], "cost_usd_micros": 0 })
     );
     let sent = eyes.last_call().unwrap();
     assert!(sent.quick && sent.images.len() == 1);
@@ -883,7 +883,7 @@ async fn model_reads_checks_and_listens() {
     assert!(!sent.quick && !sent.messages[0].content.contains("тебе дадут время"));
     // Рисунок: сначала слова, следом — программа художника, она и рисуется по мере прихода.
     let mut paint = talk("нарисуй кота");
-    paint["draws"] = json!(true);
+    paint["acts"] = json!(true);
     let paint = me
         .send(address, Method::POST, "/api/v1/ink/talk", Some(paint), true)
         .await;
@@ -901,6 +901,38 @@ async fn model_reads_checks_and_listens() {
     let sent = eyes.last_call().unwrap();
     assert!(sent.quick && sent.messages[0].content.contains("at(p, угол, длина)"));
     assert!(sent.messages[1].content.contains("Сидит, хвост вправо"));
+    // Второй круг того же ответа: модель видит, что уже сказала и что из этого вышло.
+    let mut on = talk("сколько будет?");
+    on["acts"] = json!(true);
+    on["steps"] =
+        json!([{ "said": "Считаю.\n@код\nprint(6 * 7)", "got": "Программа напечатала: 42" }]);
+    let on_reply = me
+        .send(
+            address,
+            Method::POST,
+            "/api/v1/ink/talk",
+            Some(on.clone()),
+            true,
+        )
+        .await;
+    assert_eq!(on_reply.status, 200, "{}", on_reply.body);
+    let sent = eyes.last_call().unwrap();
+    assert!(
+        sent.messages[0]
+            .content
+            .contains("продолжаешь свой же ответ")
+    );
+    assert!(
+        sent.messages[1]
+            .content
+            .contains("Программа напечатала: 42")
+    );
+    on["request_id"] = json!(Uuid::now_v7());
+    on["steps"] = json!(vec![json!({ "said": "а", "got": "б" }); 5]);
+    let endless = me
+        .send(address, Method::POST, "/api/v1/ink/talk", Some(on), true)
+        .await;
+    assert_eq!(endless.status, 400, "кругов — до четырёх");
     // Модель отказала, когда поток уже открыт: ошибка — последним событием.
     let failed = me
         .send(

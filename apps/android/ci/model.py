@@ -62,6 +62,13 @@ def answer(messages):
     if "живёшь в тетради" in rules:
         if "нарисуй" in asked.lower():
             return DRAWINGS
+        # Второй круг того же ответа: программа уже посчитала.
+        if "Программа напечатала" in data:
+            return "Вышло " + data.split("Программа напечатала:")[1].split()[0] + "."
+        if "программой" in asked:
+            return "Считаю.\n@код\nlet s = 0;\nfor (let i = 1; i <= 100; i++) s += i;\nprint(s);"
+        if "выдели" in asked:
+            return "Выделяю формулу.\n@выдели зелёным\nзакон гука: F = kx\nчего здесь нет"
         if "дело" in asked:
             return "Передаю это главному агенту Qubite.\n@агент Поставь дело: решить № 5 про пружину"
         if "напиши" in asked:

@@ -167,16 +167,17 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         /** Шаг отменили, пока он рос: остальное не нужно. */
         var dead = false; private set
 
-        /** Добавить на лист; false — уже незачем или некуда. */
-        fun put(page: DocPage, items: List<InkItem>): Boolean {
+        /** Добавить на лист и убрать с него [gone]; false — уже незачем или некуда. */
+        fun put(page: DocPage, items: List<InkItem>, gone: Set<UUID> = emptySet()): Boolean {
             val now = page.content; val old = step; val at = if (old == null) -1 else done.indexOfLast { it === old }
             if (old != null && at < 0) dead = true
-            if (dead || now == null || closed || page !in pages || items.isEmpty()) return false
-            val was = old?.edits?.firstOrNull { it.page == page.info.id }; val before = was?.before ?: now; val whole = (was?.after ?: now).let { it.with(it.items + items) }
+            if (dead || now == null || closed || page !in pages || items.isEmpty() && gone.isEmpty()) return false
+            fun Content.changed() = with((if (gone.isEmpty()) this.items else this.items.filterNot { it.id in gone }) + items)
+            val was = old?.edits?.firstOrNull { it.page == page.info.id }; val before = was?.before ?: now; val whole = (was?.after ?: now).changed()
             val next = Step(old?.edits.orEmpty().filter { it.page != page.info.id } + Edit(page.info.id, before, whole), made = made.toList())
             if (old == null) { done.addLast(next); if (done.size > UNDO) done.removeFirst(); undone.clear() } else done[at] = next
             step = next
-            put(page, now, now.with(now.items + items))
+            put(page, now, now.changed())
             return true
         }
         /** Новый лист для этого дела. */
