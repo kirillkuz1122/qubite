@@ -58,9 +58,10 @@ import online.qubiteapp.app.ui.QubiteTheme
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.SystemBars
 
-/** «Для разработки»: человек показывает свои щипки, а по записям правится их распознавание. */
+/** «Для разработки»: что планшет отдаёт на самом деле и как человек делает жесты — по записям правится их распознавание. */
 class LabActivity : ComponentActivity() {
     private var trial by mutableStateOf<Trial?>(null)
+    private var live by mutableStateOf(false)
     private val app get() = application as QubiteApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,17 +76,19 @@ class LabActivity : ComponentActivity() {
         SystemBars(c.dark)
         Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.TopCenter) {
             val now = trial
-            if (now != null) Show(now) else Column(Modifier.widthIn(max = 680.dp).fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            if (live) TouchScreen { log -> live = false; GestureLog.keep(app, log) } else if (now != null) Show(now) else Column(Modifier.widthIn(max = 680.dp).fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { DotTitle("ДЛЯ РАЗРАБОТКИ", c.ink, NarrowPitch) }
                     IconButton(DotIcons.Back, "Назад", { finish() })
                 }
                 Spacer(Modifier.height(16.dp))
+                SheetRow(DotIcons.Eye, "Живой экран касаний", "Что планшет видит на самом деле: перо, пальцы, нажим, отмены", { live = true })
+                Spacer(Modifier.height(16.dp))
                 QText("Покажите жесты так, как делаете их сами: по записям программа научится понимать именно вас. Записываются только касания, без рисунков, и уходят на ваш сервер Qubite.", QText.body, c.mute)
                 Spacer(Modifier.height(16.dp))
                 for (one in Trial.entries) {
                     val had = remember(saved) { GestureLog.count(this@LabActivity, one.key) }
-                    SheetRow(if (one == Trial.Copy) DotIcons.Copy else if (one == Trial.Paste) DotIcons.Paste else if (one == Trial.Zoom) DotIcons.Loupe else DotIcons.Paper, one.title, if (had == 0) "Показать ${one.goal} раз" else "Записано: $had. Чем больше, тем точнее", { trial = one })
+                    SheetRow(when (one) { Trial.Copy -> DotIcons.Copy; Trial.Paste -> DotIcons.Paste; Trial.Four -> DotIcons.EyeOff; Trial.Zoom -> DotIcons.Loupe; Trial.Other -> DotIcons.Paper }, one.title, if (had == 0) "Показать ${one.goal} раз" else "Записано: $had. Чем больше, тем точнее", { trial = one })
                 }
                 Spacer(Modifier.height(8.dp))
                 QSwitch("Записывать щипки, пока рисую", "Где программа не поняла — станет видно почему", settings.tapes) { settings.tapes = it }
@@ -108,7 +111,9 @@ class LabActivity : ComponentActivity() {
                     // Случайное касание одним пальцем — не щипок.
                     if (trial != Trial.Other && gesture.most < 2) return@GesturePad
                     val pull = gesture.judge()
-                    shots += Shot(trial.key, current[0], if (gesture.stolen != null) "stolen" else if (abs(pull) < 1) "none" else if (pull > 0) "paste" else "copy", gesture)
+                    val said = if (gesture.stolen != null || trial == Trial.Four && gesture.frames.last().what == 'c') "stolen" else if (abs(pull) >= 1) (if (pull > 0) "paste" else "copy")
+                        else if (trial == Trial.Four) (if (gesture.most != 4) "fingers" else gesture.slip?.name?.lowercase() ?: Trial.Four.key) else "none"
+                    shots += Shot(trial.key, current[0], said, gesture)
                     if (shots.size >= trial.goal) done()
                 }
             }, Modifier.fillMaxSize())
@@ -123,8 +128,9 @@ class LabActivity : ComponentActivity() {
                 val center = QText.body.copy(textAlign = TextAlign.Center)
                 QText(trial.ask, center, c.ink); QText(hint, center, c.orangeInk)
                 shots.lastOrNull()?.let { last ->
-                    val right = when (trial) { Trial.Copy, Trial.Paste -> last.said == trial.key; else -> last.said != "copy" && last.said != "paste" }
-                    QText(if (last.said == "stolen") "Этот щипок забрал планшет: выключите в его настройках жест тремя пальцами" else if (right) "Сейчас программа поняла верно" else "Сейчас программа не поняла — такие записи и нужны", QText.small.copy(textAlign = TextAlign.Center), if (right) c.mute else c.orangeInk)
+                    val right = when (trial) { Trial.Copy, Trial.Paste, Trial.Four -> last.said == trial.key; else -> last.said != "copy" && last.said != "paste" }
+                    val why = if (trial != Trial.Four) null else if (last.said == "fingers") "планшет отдал пальцев: ${last.gesture.most}" else last.gesture.slip?.says
+                    QText(if (last.said == "stolen") "Этот жест забрал планшет: выключите в его настройках жест тремя пальцами" else if (right) "Сейчас программа поняла верно" else "Сейчас программа не поняла" + (why?.let { ": $it" } ?: " — такие записи и нужны"), QText.small.copy(textAlign = TextAlign.Center), if (right) c.mute else c.orangeInk)
                 }
             }
         }

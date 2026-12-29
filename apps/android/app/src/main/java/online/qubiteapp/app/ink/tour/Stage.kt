@@ -241,13 +241,13 @@ class Stage(val scope: DrawScope, val t: Float, val c: QColors, private val meas
     }
     fun note(text: String, span: Span) = note(text, span.from, span.to)
 
-    /** Главный ряд — такой же, как над листом: кисть, ластик, лассо, фигуры, инструменты, «+» и цвета. [on] — что взято, [pen] — какая кисть. */
+    /** Главный ряд — такой же, как над листом: кисть, ластик, фигуры, инструменты, «+» и цвета. [on] — что взято, [pen] — какая кисть. */
     fun tools(on: FloatArray?, pen: FloatArray = DotIcons.Pen, alpha: Float = 1f, tint: Color? = null) {
         val left = 160 - WIDTH / 2; panel(Rect(left, 6f, left + WIDTH, 27f), alpha, 7f)
         ROW.forEachIndexed { i, one ->
             val at = spot(one); icon(if (i == 0) pen else one, at, one === on, alpha)
             // Уголок: за этой кнопкой не один инструмент.
-            if (one !== DotIcons.Lasso) for ((dx, dy) in listOf(0f to 0f, 1.7f to 0f, 0f to 1.7f)) dot(at + Offset(8f - dx, 8f - dy), .6f, c.dim, alpha)
+            for ((dx, dy) in listOf(0f to 0f, 1.7f to 0f, 0f to 1.7f)) dot(at + Offset(8f - dx, 8f - dy), .6f, c.dim, alpha)
         }
         scope.drawLine(c.line2.copy(alpha = c.line2.alpha * alpha), Offset(hue(0).x - 11, 11f), Offset(hue(0).x - 11, 22f), 1f)
         for (i in 0 until HUES) { val color = InkSettings.PALETTE[i]; dot(hue(i), if (tint == null && i == 0 || tint != null && Color(color) == tint) 5.6f else 4.2f, if (color == 0) ink else Color(color), alpha) }
@@ -280,10 +280,10 @@ class Stage(val scope: DrawScope, val t: Float, val c: QColors, private val meas
         val MIDDLE = Offset(WIDE / 2, HIGH / 2)
         private const val STEP = 20f
         private const val HUES = 5
-        private const val WIDTH = 6 * STEP + 5 * 13f + 22
+        private const val WIDTH = 5 * STEP + 5 * 13f + 22
         private const val MENU = 116f
         private const val LINE = 17f
-        private val ROW = listOf(DotIcons.Pen, DotIcons.Eraser, DotIcons.Lasso, DotIcons.Shapes, DotIcons.Ruler, DotIcons.Plus)
+        private val ROW = listOf(DotIcons.Pen, DotIcons.Eraser, DotIcons.Shapes, DotIcons.Ruler, DotIcons.Plus)
         /** Где в ряду этот значок. */
         fun spot(icon: FloatArray) = Offset(160 - WIDTH / 2 + 15 + ROW.indexOfFirst { it === icon } * STEP, 16.5f)
         /** Где в ряду цвет номер [i]. */

@@ -35,7 +35,7 @@ class TourTest : TabletTest() {
     /** Обвести всё и замереть. */
     private fun Desk.ring() {
         val (a, b) = all(); val x = (a.first + b.first) / 2; val y = (a.second + b.second) / 2; val w = (b.first - a.first) / 2 + 50; val h = (b.second - a.second) / 2 + 50
-        pen(List(81) { val t = it * 2 * PI.toFloat() / 80; (x + w * 1.1f * cos(t)) to (y + h * 1.25f * sin(t)) }, hold = 900)
+        pen(List(81) { val t = it * 2 * PI.toFloat() / 80; (x + w * 1.1f * cos(t)) to (y + h * 1.25f * sin(t)) }, hold = 1_300)
         until("обведённое выделилось") { on { it.view.selection != null } }; pause(500)
     }
     private fun Desk.zigzag() { val (a, b) = all(); pen(List(60) { val k = it / 59f; (a.first + (b.first - a.first) * k) to (if (it / 3 % 2 == 0) a.second - 6 else b.second + 6) }) }

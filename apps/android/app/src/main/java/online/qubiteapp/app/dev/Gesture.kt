@@ -6,6 +6,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import online.qubiteapp.app.ink.engine.Landing
 import online.qubiteapp.app.ink.engine.Stolen
+import online.qubiteapp.app.ink.engine.Taps
 import online.qubiteapp.app.ink.engine.Trio
 import org.json.JSONArray
 
@@ -34,6 +35,13 @@ class Gesture(val frames: List<Frame>) {
         JSONArray().put(f.time).put(f.what.toString()).put(f.who).apply { for (one in f.fingers) { put(one.id); put(tenth(one.x)); put(tenth(one.y)); put(tenth(one.spot)); put((one.press * 100).roundToInt()); put(one.tool) } }
     })
     private fun tenth(v: Float) = (v * 10).roundToInt() / 10.0
+
+    /** Почему лист не счёл бы это касанием несколькими пальцами; null — счёл бы. */
+    val slip: Taps.Slip? get() {
+        val first = frames.firstOrNull { it.what == 'd' } ?: return null; val from = first.fingers.first { it.id == first.who }
+        val shift = frames.maxOf { f -> f.fingers.firstOrNull { it.id == from.id }?.let { hypot(it.x - from.x, it.y - from.y) } ?: 0f }
+        return Taps.slip(most, (frames.last().time - first.time).toLong(), shift, judge())
+    }
 
     /** Что решил бы лист, случись этот жест на нём: с единицы — вставить, с минус единицы — скопировать, меньше — не понял. */
     fun judge(): Float {
