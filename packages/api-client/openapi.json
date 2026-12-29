@@ -11772,6 +11772,251 @@
         }
       }
     },
+    "/api/v1/ink/tidy": {
+      "get": {
+        "tags": ["ink"],
+        "summary": "Настройки «Порядок в рисунках» и накопленные предложения.",
+        "operationId": "ink_tidy_get",
+        "responses": {
+          "200": {
+            "description": "Настройки и предложения",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права читать Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["ink"],
+        "summary": "Сохранить настройки «Порядок в рисунках».",
+        "operationId": "ink_tidy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidySettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Сохранено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidySettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверные настройки",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права менять Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/tidy/apply": {
+      "post": {
+        "tags": ["ink"],
+        "summary": "Принять выбранные предложения (можно поправить название или папку прямо в списке).",
+        "operationId": "ink_tidy_apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyApplyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Применено; по batch можно вернуть всё",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyApplyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Пустой список или неверное значение",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права менять Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/tidy/run": {
+      "post": {
+        "tags": ["ink"],
+        "summary": "Посмотреть тетради прямо сейчас: `auto` применяется сразу, `ask` остаётся в списке.",
+        "operationId": "ink_tidy_run",
+        "responses": {
+          "200": {
+            "description": "Итог разбора",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyRunResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет доступа к Рисованию или AI",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/tidy/skip": {
+      "post": {
+        "tags": ["ink"],
+        "summary": "Отклонить предложения: больше не показывать их, пока тетрадь не изменится.",
+        "operationId": "ink_tidy_skip",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidySkipBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Пропущено"
+          },
+          "400": {
+            "description": "Пустой список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права менять Рисование",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ink/tidy/undo": {
+      "post": {
+        "tags": ["ink"],
+        "summary": "Вернуть всё, что сделал пакет разбора (`batch`).",
+        "operationId": "ink_tidy_undo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TidyUndoBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Возвращено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TidyUndoResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Пакет не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Уже возвращено",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ink/{id}": {
       "get": {
         "tags": ["ink"],
@@ -14363,6 +14608,134 @@
           },
           "404": {
             "description": "Нет такого файла или проекта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shelf/{section}": {
+      "get": {
+        "tags": ["shelf"],
+        "summary": "Прочитать свой порядок раздела.",
+        "operationId": "shelf_get",
+        "parameters": [
+          {
+            "name": "section",
+            "in": "path",
+            "description": "Раздел: ink, drive, docs, planner или inbox",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Порядок раздела",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelfLayout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неизвестный раздел",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужно войти",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права читать раздел",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["shelf"],
+        "summary": "Сохранить свой порядок раздела. Побеждает более свежее `updated_at`; если на сервере\nлежит более новая запись, сервер сохраняет её и возвращает в ответе.",
+        "operationId": "shelf_put",
+        "parameters": [
+          {
+            "name": "section",
+            "in": "path",
+            "description": "Раздел: ink, drive, docs, planner или inbox",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShelfLayoutWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Итоговый порядок раздела (победившее изменение)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelfLayout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверные данные",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Нужно войти",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Нет права менять раздел",
             "content": {
               "application/json": {
                 "schema": {
@@ -23451,6 +23824,67 @@
           }
         }
       },
+      "ShelfLayout": {
+        "type": "object",
+        "description": "Состояние своего порядка раздела.",
+        "required": ["order", "pinned", "folders", "updated_at"],
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Пустые папки, чтобы не пропадали на другом устройстве."
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Свой порядок ID карточек и папок (`f:Имя`)."
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Закреплённые элементы — всегда впереди."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ShelfLayoutWrite": {
+        "type": "object",
+        "description": "Сохранить свой порядок раздела; `updated_at` необязателен (по умолчанию сейчас).",
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updated_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "SourceChange": {
         "type": "object",
         "required": ["source"],
@@ -23639,6 +24073,193 @@
           "url": {
             "type": "string",
             "description": "Открыть в Telegram и нажать «Начать»: `https://t.me/<бот>?start=<код>`."
+          }
+        }
+      },
+      "TidyApplyBody": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TidyApplyPick"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "TidyApplyPick": {
+        "type": "object",
+        "description": "Выбранный пункт для применения; `to` — поправленное человеком название или папка.",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "to": {
+            "type": ["string", "null"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TidyApplyResponse": {
+        "type": "object",
+        "required": ["batch", "applied"],
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "batch": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TidyItem": {
+        "type": "object",
+        "description": "Одно предложение порядка.",
+        "required": ["id", "notebook_id", "kind", "from", "to", "why"],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TidyKind"
+          },
+          "notebook_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "to": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
+      "TidyKind": {
+        "type": "string",
+        "description": "Что предлагается сделать с тетрадью.",
+        "enum": ["title", "folder", "trash"]
+      },
+      "TidyMode": {
+        "type": "string",
+        "description": "Режим для каждого вида порядка.",
+        "enum": ["auto", "ask", "off"]
+      },
+      "TidyRunResponse": {
+        "type": "object",
+        "description": "Итог проверки сейчас (`POST /api/v1/ink/tidy/run`).",
+        "required": ["settings", "items", "applied"],
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "description": "Сколько правок сразу применилось в режиме `auto`.",
+            "minimum": 0
+          },
+          "batch": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Пакет для отката, если что-то применилось в режиме `auto`."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TidyItem"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/TidySettings"
+          }
+        }
+      },
+      "TidySettings": {
+        "type": "object",
+        "description": "Настройки «Порядок в рисунках».",
+        "required": ["titles", "folders", "empties", "when_done"],
+        "properties": {
+          "empties": {
+            "$ref": "#/components/schemas/TidyMode"
+          },
+          "folders": {
+            "$ref": "#/components/schemas/TidyMode"
+          },
+          "titles": {
+            "$ref": "#/components/schemas/TidyMode"
+          },
+          "when_done": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TidySettingsBody": {
+        "type": "object",
+        "description": "Сохранение настроек порядка.",
+        "required": ["settings"],
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/TidySettings"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TidySkipBody": {
+        "type": "object",
+        "required": ["ids"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "TidyUndoBody": {
+        "type": "object",
+        "required": ["batch"],
+        "properties": {
+          "batch": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TidyUndoResponse": {
+        "type": "object",
+        "required": ["reverted"],
+        "properties": {
+          "reverted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "TidyView": {
+        "type": "object",
+        "description": "Состояние порядка: настройки и ожидающие предложения.",
+        "required": ["settings", "items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TidyItem"
+            }
+          },
+          "settings": {
+            "$ref": "#/components/schemas/TidySettings"
           }
         }
       },
@@ -24168,6 +24789,10 @@
     {
       "name": "ink",
       "description": "Рисование: тетради с планшета, картинки страниц, поиск по рукописному тексту, вопрос агенту"
+    },
+    {
+      "name": "shelf",
+      "description": "Свой порядок карточек и папок между устройствами"
     },
     {
       "name": "inbox",

@@ -3384,6 +3384,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/ink/tidy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Настройки «Порядок в рисунках» и накопленные предложения. */
+    get: operations['ink_tidy_get'];
+    /** Сохранить настройки «Порядок в рисунках». */
+    put: operations['ink_tidy_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/tidy/apply': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Принять выбранные предложения (можно поправить название или папку прямо в списке). */
+    post: operations['ink_tidy_apply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/tidy/run': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Посмотреть тетради прямо сейчас: `auto` применяется сразу, `ask` остаётся в списке. */
+    post: operations['ink_tidy_run'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/tidy/skip': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Отклонить предложения: больше не показывать их, пока тетрадь не изменится. */
+    post: operations['ink_tidy_skip'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ink/tidy/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Вернуть всё, что сделал пакет разбора (`batch`). */
+    post: operations['ink_tidy_undo'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/ink/{id}': {
     parameters: {
       query?: never;
@@ -4062,6 +4148,27 @@ export interface paths {
     post?: never;
     /** Убрать файл из проекта. */
     delete: operations['remove_project_file'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/shelf/{section}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Прочитать свой порядок раздела. */
+    get: operations['shelf_get'];
+    /**
+     * Сохранить свой порядок раздела. Побеждает более свежее `updated_at`; если на сервере
+     *     лежит более новая запись, сервер сохраняет её и возвращает в ответе.
+     */
+    put: operations['shelf_put'];
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -8007,6 +8114,25 @@ export interface components {
       /** @description Все изменения сохраняются вместе или не сохраняется ни одно. */
       changes: components['schemas']['SettingChange'][];
     };
+    /** @description Состояние своего порядка раздела. */
+    ShelfLayout: {
+      /** @description Пустые папки, чтобы не пропадали на другом устройстве. */
+      folders: string[];
+      /** @description Свой порядок ID карточек и папок (`f:Имя`). */
+      order: string[];
+      /** @description Закреплённые элементы — всегда впереди. */
+      pinned: string[];
+      /** Format: date-time */
+      updated_at: string;
+    };
+    /** @description Сохранить свой порядок раздела; `updated_at` необязателен (по умолчанию сейчас). */
+    ShelfLayoutWrite: {
+      folders?: string[];
+      order?: string[];
+      pinned?: string[];
+      /** Format: date-time */
+      updated_at?: string | null;
+    };
     SourceChange: {
       /** @description Модель подписки (`chatgpt:…`) для `chatgpt`; пусто — первая из каталога. */
       chatgpt_model?: string | null;
@@ -8086,6 +8212,79 @@ export interface components {
       expires_in: number;
       /** @description Открыть в Telegram и нажать «Начать»: `https://t.me/<бот>?start=<код>`. */
       url: string;
+    };
+    TidyApplyBody: {
+      items: components['schemas']['TidyApplyPick'][];
+    };
+    /** @description Выбранный пункт для применения; `to` — поправленное человеком название или папка. */
+    TidyApplyPick: {
+      /** Format: uuid */
+      id: string;
+      to?: string | null;
+    };
+    TidyApplyResponse: {
+      applied: number;
+      /** Format: uuid */
+      batch: string;
+    };
+    /** @description Одно предложение порядка. */
+    TidyItem: {
+      from: string;
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['TidyKind'];
+      /** Format: uuid */
+      notebook_id: string;
+      to: string;
+      why: string;
+    };
+    /**
+     * @description Что предлагается сделать с тетрадью.
+     * @enum {string}
+     */
+    TidyKind: 'title' | 'folder' | 'trash';
+    /**
+     * @description Режим для каждого вида порядка.
+     * @enum {string}
+     */
+    TidyMode: 'auto' | 'ask' | 'off';
+    /** @description Итог проверки сейчас (`POST /api/v1/ink/tidy/run`). */
+    TidyRunResponse: {
+      /** @description Сколько правок сразу применилось в режиме `auto`. */
+      applied: number;
+      /**
+       * Format: uuid
+       * @description Пакет для отката, если что-то применилось в режиме `auto`.
+       */
+      batch?: string | null;
+      items: components['schemas']['TidyItem'][];
+      settings: components['schemas']['TidySettings'];
+    };
+    /** @description Настройки «Порядок в рисунках». */
+    TidySettings: {
+      empties: components['schemas']['TidyMode'];
+      folders: components['schemas']['TidyMode'];
+      titles: components['schemas']['TidyMode'];
+      when_done: boolean;
+    };
+    /** @description Сохранение настроек порядка. */
+    TidySettingsBody: {
+      settings: components['schemas']['TidySettings'];
+    };
+    TidySkipBody: {
+      ids: string[];
+    };
+    TidyUndoBody: {
+      /** Format: uuid */
+      batch: string;
+    };
+    TidyUndoResponse: {
+      reverted: number;
+    };
+    /** @description Состояние порядка: настройки и ожидающие предложения. */
+    TidyView: {
+      items: components['schemas']['TidyItem'][];
+      settings: components['schemas']['TidySettings'];
     };
     Toggle: {
       enabled: boolean;
@@ -17936,6 +18135,230 @@ export interface operations {
       };
     };
   };
+  ink_tidy_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Настройки и предложения */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TidyView'];
+        };
+      };
+      /** @description Нет права читать Рисование */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_tidy_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TidySettingsBody'];
+      };
+    };
+    responses: {
+      /** @description Сохранено */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TidySettings'];
+        };
+      };
+      /** @description Неверные настройки */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет права менять Рисование */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_tidy_apply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TidyApplyBody'];
+      };
+    };
+    responses: {
+      /** @description Применено; по batch можно вернуть всё */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TidyApplyResponse'];
+        };
+      };
+      /** @description Пустой список или неверное значение */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет права менять Рисование */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_tidy_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Итог разбора */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TidyRunResponse'];
+        };
+      };
+      /** @description Нет доступа к Рисованию или AI */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_tidy_skip: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TidySkipBody'];
+      };
+    };
+    responses: {
+      /** @description Пропущено */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Пустой список */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет права менять Рисование */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  ink_tidy_undo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TidyUndoBody'];
+      };
+    };
+    responses: {
+      /** @description Возвращено */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TidyUndoResponse'];
+        };
+      };
+      /** @description Пакет не найден */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Уже возвращено */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
   ink_get: {
     parameters: {
       query?: never;
@@ -19911,6 +20334,110 @@ export interface operations {
       };
       /** @description Нет такого файла или проекта */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  shelf_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Раздел: ink, drive, docs, planner или inbox */
+        section: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Порядок раздела */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShelfLayout'];
+        };
+      };
+      /** @description Неизвестный раздел */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нужно войти */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет права читать раздел */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  shelf_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Раздел: ink, drive, docs, planner или inbox */
+        section: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ShelfLayoutWrite'];
+      };
+    };
+    responses: {
+      /** @description Итоговый порядок раздела (победившее изменение) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ShelfLayout'];
+        };
+      };
+      /** @description Неверные данные */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нужно войти */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Нет права менять раздел */
+      403: {
         headers: {
           [name: string]: unknown;
         };
