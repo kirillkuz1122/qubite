@@ -1,5 +1,7 @@
 import {
+  Button,
   COMPANION_COLOR,
+  DEFAULT_LOOK,
   Note,
   Presence,
   Range,
@@ -156,6 +158,41 @@ function ServerGroup() {
   );
 }
 
+/** Форма и размер точки, живость: закрепить, чтобы не сдвигались при прокрутке, и вернуть как задумано (D-1231). */
+function LookLock() {
+  const { look, set, reset } = useLook();
+  const { round, size, tempo } = DEFAULT_LOOK;
+  return (
+    <>
+      <div className="set" data-obj="set-lock">
+        <span className="lbl">
+          Закрепить ползунки<small>форма, размер и живость не сдвинутся при прокрутке</small>
+        </span>
+        <Switch
+          label="Закрепить ползунки"
+          checked={look.locked}
+          onChange={(v) => set('locked', v)}
+        />
+      </div>
+      <div className="set" data-obj="set-default">
+        <span className="lbl">
+          Как задумано
+          <small>
+            форма {round}%, размер {size}%, живость {tempo}%
+          </small>
+        </span>
+        <Button
+          size="sm"
+          onClick={reset}
+          disabled={look.round === round && look.size === size && look.tempo === tempo}
+        >
+          По умолчанию
+        </Button>
+      </div>
+    </>
+  );
+}
+
 function SettingsHome() {
   const { look, set } = useLook();
   const { state, dispatch } = useStore();
@@ -183,6 +220,7 @@ function SettingsHome() {
             value={look.round}
             min={0}
             max={100}
+            locked={look.locked}
             onChange={(v) => set('round', v)}
           >
             <span className="preview" aria-hidden="true">
@@ -200,9 +238,11 @@ function SettingsHome() {
             value={look.size}
             min={60}
             max={125}
+            locked={look.locked}
             onChange={(v) => set('size', v)}
           />
         </div>
+        <LookLock />
       </div>
 
       <SecHead text="ДВИЖЕНИЕ" label="Движение" />
@@ -213,6 +253,7 @@ function SettingsHome() {
             value={look.tempo}
             min={50}
             max={150}
+            locked={look.locked}
             onChange={(v) => set('tempo', v)}
           >
             <small className="hint">спокойнее ← → живее</small>

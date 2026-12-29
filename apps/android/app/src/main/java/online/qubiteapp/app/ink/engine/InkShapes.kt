@@ -76,7 +76,7 @@ object InkShapes {
             val edge = i == 0 || i == s.count - 1
             if (!edge && hypot(s.x(i) - s.x(last), s.y(i) - s.y(last)) < 1f && abs(all[i] - all[last]) < EVEN / 2) continue
             if (length > 1e-3f) { dx = x / length; dy = y / length }
-            val half = Brushes.reach(s, i)
+            val half = s.half(i)
             // След выходит за первую и последнюю точки на половину ширины.
             if (i == 0) pair(s.x(i) - dx * half, s.y(i) - dy * half, half, all[i])
             pair(s.x(i), s.y(i), half, all[i])

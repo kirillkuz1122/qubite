@@ -1,5 +1,6 @@
 package online.qubiteapp.app.ink.engine
 
+import kotlin.math.PI
 import kotlin.math.abs
 
 /**
@@ -18,6 +19,17 @@ class LeanLog {
     fun at(ms: Float) = leanAt(data, ms, size)
     fun samples(): FloatArray = data.copyOf(size)
     private companion object { const val SAME = .02f }
+}
+
+/** Карандаш наклонили — он штрихует боком грифеля: шире и светлее. До [UPRIGHT] радиан пишут как обычно, с [FLAT] он лежит. */
+object PencilSide {
+    const val UPRIGHT = .82f
+    const val FLAT = 1.2f
+    /** Лежащий шире во столько раз, а его рыхлый слой — ещё в [LOOSE]. */
+    const val WIDER = 4.5f
+    const val LOOSE = 1.2f
+    /** Насколько карандаш лежит в мгновение [ms]: 0 — пишут как обычно, 1 — боком грифеля. */
+    fun at(lean: FloatArray?, ms: Float) = if (lean == null) 0f else ((leanAt(lean, ms) * (PI.toFloat() / 2) - UPRIGHT) / (FLAT - UPRIGHT)).coerceIn(0f, 1f)
 }
 
 /** Наклон в мгновение [ms]; между замерами — по прямой. */

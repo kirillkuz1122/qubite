@@ -203,6 +203,12 @@ abstract class TabletTest {
             touch(MotionEvent.ACTION_UP, at(to).take(1), MotionEvent.TOOL_TYPE_FINGER)
             tools.waitForIdleSync()
         }
+        /** Щипок, который забрал планшет: легли два пальца в [r] от середины, и касание тут же отменили. */
+        fun stolen(cx: Float, cy: Float, r: Float, after: Long = 1_000) {
+            clock += after; val two = listOf(cx - r to cy, cx + r to cy)
+            touch(MotionEvent.ACTION_DOWN, two.take(1), MotionEvent.TOOL_TYPE_FINGER); touch(MotionEvent.ACTION_POINTER_DOWN, two, MotionEvent.TOOL_TYPE_FINGER, 1)
+            touch(MotionEvent.ACTION_CANCEL, two, MotionEvent.TOOL_TYPE_FINGER); pause(700)
+        }
         /** Палец коснулся и отпустил; [hold] — подержать, мс. */
         fun tap(x: Float, y: Float, hold: Long = 0) {
             clock += 1_000

@@ -24,6 +24,7 @@ import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.tight
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,14 +48,33 @@ class EditsTest {
 
     @Test fun mergedLayersLookTheSame() {
         val low = Layer(1, "Низ"); val top = Layer(2, "Верх", opacity = .2f); val line = wave(Steady.CALM)
-        fun page(top: Layer, vararg extra: InkItem) = Content(listOf(line.at(Place(1)), line.at(Place(2)), Area(5, .5f, listOf(floatArrayOf(0f, 0f, 9f, 0f, 9f, 9f)), place = Place(2))) + extra, listOf(low, top))
+        fun area(x: Float, layer: Int) = Area(5, .5f, listOf(floatArrayOf(x, 0f, x + 9, 0f, x + 9, 9f)), place = Place(layer))
+        fun page(top: Layer, vararg extra: InkItem) = Content(listOf(line.at(Place(1)), line.at(Place(2)), area(-900f, 2)) + extra, listOf(low, top))
         val one = page(top).merged(top, low)!!
         assertEquals(listOf(low), one.layers); assertEquals(setOf(1), one.items.map { it.place.layer }.toSet())
         assertEquals(listOf(1f, .2f, .1f), one.items.map { if (it is Area) it.opacity else (it as InkStroke).opacity })
-        val text = TextBox("слово", 20f, 0, Frame(0f, 0f, 90f, 30f), place = Place(2))
+        val text = TextBox("слово", 20f, 0, Frame(0f, -900f, 90f, 30f), place = Place(2))
         assertNull("у текста своей прозрачности нет", page(top, text).merged(top, low))
         assertNotNull("слои одинаковые — можно", page(top.copy(opacity = 1f), text).merged(top.copy(opacity = 1f), low))
         assertNull("скрытое не показываем", page(top.copy(visible = false)).merged(top.copy(visible = false), low))
+        // Полупрозрачный слой гаснет разом: пересечённые линии по одной стали бы темнее.
+        assertNull("линии пересекаются", page(top, line.moved(3f, 0f).at(Place(2))).merged(top, low))
+        val pale = low.copy(opacity = .5f); assertNull("и на нижнем слое тоже", Content(listOf(line.at(Place(1)), line.moved(3f, 0f).at(Place(1)), area(-900f, 2)), listOf(pale, top.copy(opacity = 1f))).merged(top.copy(opacity = 1f), pale))
+        val both = Content(listOf(line.at(Place(1)), line.moved(3f, 0f).at(Place(1)), text, area(-900f, 2)), listOf(pale, top.copy(opacity = .5f))).merged(top.copy(opacity = .5f), pale)!!
+        assertEquals("одинаковые и врозь — слой гаснет, как гас", listOf(pale), both.layers)
+        // Заливка в слое — под линиями: верхняя ушла бы под то, что закрывает.
+        val cover = Area(5, 1f, listOf(floatArrayOf(-2_000f, -2_000f, 2_000f, -2_000f, 2_000f, 2_000f, -2_000f, 2_000f)), place = Place(2)); val solid = top.copy(opacity = 1f)
+        assertNull("закрытое не вылезает", Content(listOf(line.at(Place(1)), cover), listOf(low, solid)).merged(solid, low))
+        // Нижнюю линию нарисовали позже верхней — она всё равно под ней.
+        val late = Content(listOf(line.painted(7).at(Place(2)), line.painted(8).at(Place(1))), listOf(low, solid)).merged(solid, low)!!; assertEquals(listOf(8, 7), late.items.map { (it as InkStroke).color })
+    }
+
+    /** Карандаш боком в несколько раз шире себя: рамка, ластик и перерисовка знают об этом. */
+    @Test fun leanedPencilIsAsWideAsItLooks() {
+        val points = FloatArray(20 * 4) { val i = it / 4; when (it % 4) { 0 -> i * 10f; 1 -> 0f; 2 -> 1f; else -> i * 10f } }
+        val straight = InkStroke(PenKind.Pencil, 0, 10f, points); val leaned = InkStroke(PenKind.Pencil, 0, 10f, points, lean = floatArrayOf(0f, 1f, 190f, 1f))
+        assertEquals(10f, straight.bounds.bottom, .01f); assertTrue("рамка: ${leaned.bounds.bottom}", leaned.bounds.bottom > 45f); assertEquals("сама линия та же", straight.tight, leaned.tight)
+        assertTrue("ластик задел край", InkGeometry.hit(leaned, 90f, 40f, 100f, 40f, 2f)); assertFalse(InkGeometry.hit(straight, 90f, 40f, 100f, 40f, 2f))
     }
 
     /** Ластик и лассо видят заливку так же, как глаз: по всему пути ластика и по внешнему краю, а не по числу точек. */

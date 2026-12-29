@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -161,8 +162,11 @@ class PhoneInboxActivity : ComponentActivity() {
                 QText("Уведомления выбранных приложений становятся мыслями во «Входящих». Остальные Qubite не читает и никуда не отправляет.", QText.body, c.mute)
                 if (!allowed && chosen.isNotEmpty()) Column(Modifier.clip(RoundedCornerShape(10.dp)).background(c.panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     QText("Android ещё не дал Qubite доступ к уведомлениям.", QText.ui, c.ink)
-                    QText("Пункт серый? Откройте «О приложении» Qubite → ⋮ → «Разрешить ограниченные настройки»: так Android защищает приложения, поставленные не из магазина.", QText.small, c.mute)
-                    QButton("Дать доступ", ::openAccess, kind = ButtonKind.Fill)
+                    QText("Пишет «Доступ запрещён»? Так Android встречает любые приложения не из магазина. Нажмите «О приложении», там ⋮ справа сверху → «Разрешить ограниченные настройки» (нет ⋮ — пролистайте вниз), потом снова «Дать доступ».", QText.small, c.mute)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QButton("Дать доступ", ::openAccess, kind = ButtonKind.Fill)
+                        QButton("О приложении", { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) })
+                    }
                 }
                 QField(query, { query = it }, "Найти приложение", Modifier.fillMaxWidth())
                 val shown = all?.filter { query.isBlank() || query.trim().lowercase() in it.name.lowercase() }

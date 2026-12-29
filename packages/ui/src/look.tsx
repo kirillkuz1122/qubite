@@ -29,6 +29,8 @@ export interface Look {
   size: number;
   /** живость движения, 50…150 % (множитель времени физики) */
   tempo: number;
+  /** форма, размер и живость закреплены: прокрутка страницы их не сдвигает */
+  locked: boolean;
   /** облегчённый режим: меньше эффектов на холстах, фон без сетки */
   lite: boolean;
   motion: MotionChoice;
@@ -40,6 +42,7 @@ export const DEFAULT_LOOK: Look = {
   round: 50,
   size: 95,
   tempo: 100,
+  locked: true,
   lite: false,
   motion: 'auto',
   feel: DEFAULT_FEEL,
@@ -81,6 +84,8 @@ interface LookContext {
   palette: Palette;
   /** поменять настройку; для темы — origin, откуда пойдёт волна */
   set<K extends keyof Look>(key: K, value: Look[K], origin?: { x: number; y: number }): void;
+  /** форма, размер и живость — как задумано (D-155, D-182) */
+  reset(): void;
 }
 const Ctx = createContext<LookContext | null>(null);
 
@@ -158,7 +163,15 @@ export function LookProvider({ children, initial }: { children: ReactNode; initi
     [look, theme],
   );
 
-  const value = useMemo(() => ({ look, theme, palette: PALETTES[theme], set }), [look, theme, set]);
+  const reset = useCallback(() => {
+    const { round, size, tempo } = DEFAULT_LOOK;
+    setLook((now) => ({ ...now, round, size, tempo }));
+  }, []);
+
+  const value = useMemo(
+    () => ({ look, theme, palette: PALETTES[theme], set, reset }),
+    [look, theme, set, reset],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -207,7 +207,7 @@
 |---|---|
 | Действия | Button (вид × размер × состояние), IconButton, Link |
 | Выбор | SegItem / Segmented, ChipItem / фильтры, Switch, Check, Ring (кольцо дела), ChoiceOption |
-| Ввод | Field (пусто, заполнено, фокус, ошибка, недоступно), Range, MicButton, VoicePlayer |
+| Ввод | Field (пусто, заполнено, фокус, ошибка, недоступно), Range (и закреплённый), MicButton, VoicePlayer |
 | Сообщения | Note (4 тона), Toast, Badge (число, точка, «от AI», метка), Kbd, Loader, Tooltip, EmptyState |
 | Навигация | NavItem, Dock (телефон), CommandBar, Suggest, MenuItem / Menu |
 | Окна | Sheet (ПК и телефон) |

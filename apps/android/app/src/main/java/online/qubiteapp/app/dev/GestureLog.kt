@@ -77,11 +77,11 @@ class GestureTape(private val app: QubiteApp, density: Float) {
     /** Зовётся после того, как лист разобрал касание. */
     fun touch(e: MotionEvent) {
         val whole = recorder.touch(e) ?: return
-        if (whole.most >= 3) shots += Shot("live", "", said.ifEmpty { "none" }, whole)
+        if (whole.most >= 3 || whole.stolen != null) shots += Shot("live", "", said.ifEmpty { "none" }, whole)
         said = ""
         if (shots.size >= BATCH) flush()
     }
-    /** Лист понял жест: [what] — `copy` или `paste`. */
+    /** Лист понял жест: [what] — `copy` или `paste`; `stolen` — его забрал планшет, и лист решит по обстановке. */
     fun said(what: String) { said = what }
     fun flush() { GestureLog.save(app, shots.toList()); shots.clear() }
 

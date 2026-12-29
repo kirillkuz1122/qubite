@@ -53,24 +53,17 @@ object Brushes {
         ).also { brushes.put(key, it) }
     }
 
-    /** Карандаш наклонили — он штрихует боком грифеля: шире и светлее. До [UPRIGHT] пишут как обычно, с [FLAT] он лежит. */
+    /** Отклик кончика карандаша на наклон ([PencilSide]). */
     private fun lean(target: TargetNode.Target, flat: Float) = BrushBehavior(listOf(TargetNode(
         target = target, targetModifierRangeStart = 1f, targetModifierRangeEnd = flat,
-        input = SourceNode(SourceNode.Source.TILT_IN_RADIANS, UPRIGHT, FLAT),
+        input = SourceNode(SourceNode.Source.TILT_IN_RADIANS, PencilSide.UPRIGHT, PencilSide.FLAT),
     )))
-    private const val UPRIGHT = .82f
-    private const val FLAT = 1.2f
-    /** Наклонённый шире во столько раз. Движок не даёт кончику вырасти больше чем вдвое, поэтому сам кончик крупнее в [GROWN], а отклик на нажим мельче. */
-    private const val WIDER = 4.5f
+    /** Движок не даёт кончику вырасти больше чем вдвое, поэтому сам кончик крупнее во столько раз, а отклик на нажим мельче. */
     private const val GROWN = 2.5f
     private const val LIGHTER = .5f
 
-    /** Насколько карандаш лежит в точке [i]: 0 — пишут как обычно, 1 — боком грифеля. */
-    private fun flat(s: InkStroke, i: Int) = s.lean?.let { ((leanAt(it, s.time(i)) * (PI.toFloat() / 2) - UPRIGHT) / (FLAT - UPRIGHT)).coerceIn(0f, 1f) } ?: 0f
     /** Плотность слоя карандаша [coat] в точке [i], 0…1: считается так же, как её считает движок, пока линию ведут. */
-    fun density(s: InkStroke, coat: PencilCoat, i: Int) = (coat.ink * (coat.light + (coat.heavy - coat.light) * s.pressure(i)) * (1 - (1 - LIGHTER) * flat(s, i))).coerceIn(0f, 1f)
-    /** Половина ширины следа карандаша в точке [i], с небольшим запасом. */
-    fun reach(s: InkStroke, i: Int) = s.size * (.18f + .72f * s.pressure(i)) * (1 + (WIDER * 1.2f - 1) * flat(s, i)) + .6f
+    fun density(s: InkStroke, coat: PencilCoat, i: Int) = (coat.ink * (coat.light + (coat.heavy - coat.light) * s.pressure(i)) * (1 - (1 - LIGHTER) * PencilSide.at(s.lean, s.time(i)))).coerceIn(0f, 1f)
     /** Плотность карандаша вся разом: оба слоя, в среднем по линии. */
     fun pale(s: InkStroke): Float {
         if (s.count == 0) return 1f
@@ -97,12 +90,12 @@ object Brushes {
                     BrushCoat(
                         tip = BrushTip(scaleX = 1.1f * GROWN, scaleY = .72f * GROWN, rotationDegrees = -22f, behaviors = listOf(
                             pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f / GROWN, 1.25f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[0].light, PENCIL[0].heavy),
-                            lean(TargetNode.Target.SIZE_MULTIPLIER, WIDER), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, PencilSide.WIDER), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
                         paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[0].ink)))),
                     BrushCoat(
                         tip = BrushTip(scaleX = .53f * GROWN, scaleY = .42f * GROWN, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
                             pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f / GROWN, 1.45f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[1].light, PENCIL[1].heavy),
-                            lean(TargetNode.Target.SIZE_MULTIPLIER, WIDER * 1.2f), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, PencilSide.WIDER * PencilSide.LOOSE), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
                         paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[1].ink)))),
                 ), inputModel = model, developerComment = "Qubite: карандаш"),
         )

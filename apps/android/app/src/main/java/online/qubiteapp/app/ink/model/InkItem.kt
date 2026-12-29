@@ -10,6 +10,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import online.qubiteapp.app.ink.engine.PencilSide
 
 /**
  * Предмет на листе: штрих, заливка… Неизменяемый: сдвинул, перекрасил или стёр кусок — это новый предмет с новым [id].
@@ -113,7 +114,12 @@ class InkStroke(
     fun pressure(i: Int) = points[i * STRIDE + 2]
     fun time(i: Int) = points[i * STRIDE + 3]
 
-    override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { (Box.of(points, STRIDE) ?: Box(0f, 0f, 0f, 0f)).grown(size) }
+    /** Половина ширины следа там, где давили [pressure] в мгновение [ms]: карандаш, который держат боком, в несколько раз шире себя. */
+    fun half(pressure: Float, ms: Float) = if (pen != PenKind.Pencil) size / 2 else size * (.18f + .72f * pressure) * (1 + (PencilSide.WIDER * PencilSide.LOOSE - 1) * PencilSide.at(lean, ms)) + .6f
+    fun half(i: Int) = half(pressure(i), time(i))
+    /** Рамка самой линии, без её толщины. */
+    val core: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { Box.of(points, STRIDE) ?: Box(0f, 0f, 0f, 0f) }
+    override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { core.grown(if (lean == null) size else maxOf(size, (0 until count).maxOfOrNull { half(it) } ?: 0f)) }
 
     /** x, y, x, y… — для распознавания фигур и попаданий. */
     fun outline() = FloatArray(count * 2) { points[it / 2 * STRIDE + it % 2] }
@@ -156,7 +162,7 @@ class InkStroke(
 }
 
 /** Рамка без учёта толщины линии и подписей: по ней фигуры ровняются друг с другом. */
-val InkItem.tight: Box get() = when (this) { is InkStroke -> bounds.grown(-size); is Framed -> frame.box; else -> bounds }
+val InkItem.tight: Box get() = when (this) { is InkStroke -> core; is Framed -> frame.box; else -> bounds }
 
 /** Заливка: область внутри контуров [rings] (x, y, x, y…); контур внутри контура — дырка. */
 class Area(

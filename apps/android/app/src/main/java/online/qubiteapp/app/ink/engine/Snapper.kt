@@ -32,7 +32,7 @@ class Snapper(content: Content, skip: Set<UUID>, private val grid: Float, sheet:
             if (item.id in skip || marks.size > MOST) continue
             when {
                 item is InkStroke && item.shape -> {
-                    val box = item.bounds.grown(-item.size)
+                    val box = item.core
                     if (item.count <= 12) for (i in 0 until item.count) {
                         mark(item.x(i), item.y(i))
                         if (i > 0) mark((item.x(i) + item.x(i - 1)) / 2, (item.y(i) + item.y(i - 1)) / 2)

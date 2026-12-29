@@ -104,6 +104,16 @@ class InkViewTest : TabletTest() {
         assertEquals(3, items.size)
     }
 
+    /** Планшет сам забирает касание, когда три пальца легли почти разом: лист видит два и отмену — и всё равно понимает, чего хотели. */
+    @Test fun pinchTakenByTheTabletStillWorks() = open(List(3) { i -> stroke(List(20) { (100f + it * 4) to (100f + i * 20f + 6 * sin(it / 2f)) }) }) {
+        settings.tool = Tool.Lasso
+        pen(circle(width / 2f, height / 2f, minOf(width, height) * .45f)); assertEquals(3, on { it.view.selection?.items?.size })
+        stolen(width * .5f, height * .5f, 320f); assertEquals("только скопировалось", 3, items.size); assertNotNull(see("Вставить"))
+        stolen(width * .3f, height * .7f, 90f); assertEquals("уже скопировано — значит, вставить", 6, items.size)
+        stolen(width * .7f, height * .7f, 90f); assertEquals("и ещё раз", 9, items.size)
+        hover(width * .8f, height * .4f); stolen(width * .5f, height * .3f, 90f, after = 20); assertEquals("рядом перо — это ладонь", 9, items.size)
+    }
+
     /** Перо висит над экраном — рука с ним рядом, но три пальца всё равно вставляют; ладонь, которая просто легла, — нет. */
     @Test fun spreadPastesUnderTheHoveringPen() = open(listOf(stroke(List(20) { (100f + it * 4) to (100f + 6 * sin(it / 2f)) }))) {
         settings.tool = Tool.Lasso
