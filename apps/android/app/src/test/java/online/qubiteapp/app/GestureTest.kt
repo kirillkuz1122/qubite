@@ -6,6 +6,7 @@ import kotlin.math.sin
 import online.qubiteapp.app.dev.Finger
 import online.qubiteapp.app.dev.Frame
 import online.qubiteapp.app.dev.Gesture
+import online.qubiteapp.app.ink.engine.Taps
 import online.qubiteapp.app.ink.screen.fenced
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -38,6 +39,12 @@ class GestureTest {
         fun taken(ms: Int) = Gesture(two + Frame(20, 'm', 0, two[1].fingers) + Frame(ms, 'c', 0, listOf(Finger(0, 0f, 0f, 0f, 1f, 0))))
         assertTrue(taken(28).stolen!!.apart > 100f); assertEquals("сам жест до листа не дошёл", 0f, taken(28).judge(), 0f)
         assertNull("отменило перо", taken(300).stolen); assertNull("дошёл целиком", whole.stolen)
+    }
+
+    /** Четырьмя пальцами касаются дольше, и рука чуть сжимается: это всё ещё касание. Щипок и удержание — нет. */
+    @Test fun fourFingersTapIsForgiven() {
+        assertNull(fingers(4, 150f, 138f, gap = 20).slip); assertEquals(Taps.Slip.Pinch, fingers(4, 160f, 80f).slip); assertEquals(Taps.Slip.Long, fingers(4, 150f, 150f, gap = 70).slip)
+        assertEquals("двум пальцам столько не прощаем", Taps.Slip.Long, fingers(2, 100f, 100f, gap = 20).slip)
     }
 
     @Test fun gestureIsKeptAsItWas() {

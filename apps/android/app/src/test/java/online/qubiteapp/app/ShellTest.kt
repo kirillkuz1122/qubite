@@ -11,8 +11,10 @@ import online.qubiteapp.app.shell.Ahead
 import online.qubiteapp.app.shell.BellItem
 import online.qubiteapp.app.shell.BellPlan
 import online.qubiteapp.app.shell.Downloads
+import online.qubiteapp.app.shell.LiveBackoff
 import online.qubiteapp.app.shell.Outbox
 import online.qubiteapp.app.shell.PhoneInbox
+import online.qubiteapp.app.shell.SiteCachePlan
 import online.qubiteapp.app.shell.Updates
 import org.json.JSONArray
 import org.json.JSONObject
@@ -107,5 +109,37 @@ class ShellTest {
         assertEquals("Не удалось сохранить файл на планшете", Downloads.openError(FileNotFoundException("/cache/share/a.pdf.tmp: open failed: EACCES (Permission denied)")))
         assertEquals("Не удалось сохранить файл на планшете", Downloads.openError(IOException("не удалось сохранить файл")))
         assertEquals("Нет связи с Qubite. Попробуйте ещё раз.", Downloads.openError(SocketTimeoutException("timeout")))
+    }
+
+    @Test fun siteCacheRejectsBadPathsAndPlansDiff() {
+        assertEquals("/assets/index-abc123.js", SiteCachePlan.safePath("/assets/index-abc123.js"))
+        assertEquals("/", SiteCachePlan.safePath("/"))
+        assertNull(SiteCachePlan.safePath("/assets/../secret.js"))
+        assertNull(SiteCachePlan.safePath("/assets/sub/file.js"))
+        assertNull(SiteCachePlan.safePath("/api/v1/notes"))
+        assertNull(SiteCachePlan.safePath("/assets/index.js?x=1"))
+        assertEquals("application/javascript", SiteCachePlan.mimeOf("/assets/app.js"))
+        assertEquals("text/css", SiteCachePlan.mimeOf("/assets/app.css"))
+        assertEquals("font/woff2", SiteCachePlan.mimeOf("/assets/fira.woff2"))
+        assertEquals("utf-8", SiteCachePlan.encodingOf("application/javascript"))
+        assertNull(SiteCachePlan.encodingOf("font/woff2"))
+
+        val (download, prune) = SiteCachePlan.diffAssets(
+            wanted = listOf("/assets/a.js", "/assets/b.css", "/assets/../bad.js"),
+            have = setOf("/assets/a.js", "/assets/prev.js", "/assets/ancient.js"),
+            keep = setOf("/assets/prev.js"),
+        )
+        assertEquals(listOf("/assets/b.css"), download)
+        assertEquals("предыдущую сборку не удаляем раньше времени, а старую чистим", setOf("/assets/ancient.js"), prune)
+    }
+
+    @Test fun liveBackoffAndMessages() {
+        assertEquals(2_000L, LiveBackoff.delayMs(0))
+        assertEquals(4_000L, LiveBackoff.delayMs(1))
+        assertEquals(60_000L, LiveBackoff.delayMs(5))
+        assertEquals(60_000L, LiveBackoff.delayMs(99))
+        assertEquals("ready", LiveBackoff.messageType("""{"type":"ready"}"""))
+        assertEquals("changed", LiveBackoff.messageType("""{"type":"changed"}"""))
+        assertEquals("", LiveBackoff.messageType("не json"))
     }
 }

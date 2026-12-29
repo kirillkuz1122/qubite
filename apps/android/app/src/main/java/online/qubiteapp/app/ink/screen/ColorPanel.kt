@@ -57,8 +57,8 @@ fun ColorPanel(settings: InkSettings, close: () -> Unit) = Pane("Цвет", extr
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Segmented(settings.palettes.map { it.name to it.name }, palette.name, { name -> settings.palette = settings.palettes.first { it.name == name } }, Modifier.fillMaxWidth())
         if (palette.colors.isEmpty()) QText("Подберите цвет ниже и нажмите «В мою палитру».", QText.small, c.mute)
-        else Swatches(palette.colors, now, settings.darkPaper) { settings.shade = it }
-        Mixer(now) { settings.shade = it }
+        else Swatches(palette.colors, now, settings.darkPaper, settings::dip)
+        Mixer(now, settings::dip)
         val own = now in settings.ownColors
         if (now != 0) QButton(if (own) "Убрать из моей палитры" else "В мою палитру", {
             settings.ownColors = if (own) settings.ownColors - now else (settings.ownColors + now).takeLast(24)
@@ -66,7 +66,7 @@ fun ColorPanel(settings: InkSettings, close: () -> Unit) = Pane("Цвет", extr
         }, Modifier.fillMaxWidth(), if (own) ButtonKind.Quiet else ButtonKind.Plain)
         if (settings.recentColors.isNotEmpty()) {
             QText("Недавние", QText.small, c.mute)
-            Swatches(settings.recentColors, now, settings.darkPaper) { settings.shade = it }
+            Swatches(settings.recentColors, now, settings.darkPaper, settings::dip)
         }
     }
 }

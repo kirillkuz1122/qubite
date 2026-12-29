@@ -121,6 +121,7 @@ internal fun Sample(kind: ShapeKind, color: Color) = Canvas(Modifier.size(44.dp,
 fun KitPanel(settings: InkSettings, view: InkView, loupe: () -> Unit, pen: () -> Unit, close: () -> Unit) = Pane("Инструменты") {
     val c = LocalColors.current
     if (!settings.fullBar) {
+        SheetRow(DotIcons.Lasso, "Лассо", "Обвести и двигать. Без него — обведите пером и замрите", { settings.tool = Tool.Lasso; close() })
         SheetRow(DotIcons.Text, "Текст", "Печатать прямо на листе", { settings.tool = Tool.Text; close() })
         SheetRow(DotIcons.Fill, "Заливка", "Или перетащите цвет из ряда внутрь контура", { settings.tool = Tool.Fill; close() })
     }

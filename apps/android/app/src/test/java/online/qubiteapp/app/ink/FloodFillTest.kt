@@ -42,6 +42,19 @@ class FloodFillTest {
         }
     }
 
+    /** Клин с острым углом (снимок владельца 29.12.2026): щели закрываются, но и кончик не остаётся пустым; за щелью и у соседей пусто. */
+    @Test fun sharpCornerIsFilledToTheTip() {
+        // Стороны клина сходятся в точке (90, 50) под углом около 20°, слева стенка; рядом — отдельная узкая щёлка.
+        fun wedge(hole: Boolean) = BooleanArray(side * side) { val x = it % side; val y = it / side; val half = (90 - x) * .18f; val off = abs(y - 50).toFloat()
+            x in 10..92 && off in half..half + 3f || x in 8..10 && off <= half + 3 && !(hole && off < 3) || x in 20..60 && (y == 90 || y == 93) || (x == 20 || x == 60) && y in 90..93 }
+        for (hole in listOf(false, true)) {
+            val rings = FloodFill(side, side, wedge(hole)).fill(30, 50, 5, open = true).rings!!
+            for (x in listOf(30f, 60f, 75f, 82f)) assertTrue("щель $hole, x $x", InkGeometry.within(rings, x, 50.5f))
+            assertTrue("снаружи пусто", !InkGeometry.within(rings, 97f, 50f) && !InkGeometry.within(rings, 60f, 70f) && !InkGeometry.within(rings, 2f, 50f))
+            assertTrue("чужая щёлка пуста", !InkGeometry.within(rings, 40f, 91.5f))
+        }
+    }
+
     @Test fun islandsStayEmptyAndPageEdgeIsAWall() {
         val island = frame(0).also { m -> for (y in 45..55) for (x in 45..55) m[y * side + x] = true }
         val rings = FloodFill(side, side, island).fill(30, 30, 0, open = true).rings!!

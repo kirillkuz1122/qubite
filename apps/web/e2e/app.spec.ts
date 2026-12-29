@@ -152,3 +152,29 @@ test('на странице нет горизонтальной прокрутк
     expect(wide, path).toBeLessThanOrEqual(0);
   }
 });
+
+test('на невысоком широком экране боковая панель прокручивается, а низ с колокольчиком виден', async ({
+  page,
+}) => {
+  test.skip(isPhone(page), 'на телефоне боковой панели нет');
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto('/today');
+  const foot = page.locator('.side-foot');
+  await expect(foot).toBeVisible();
+  const footBox = await foot.boundingBox();
+  expect(footBox).not.toBeNull();
+  expect(footBox!.y + footBox!.height).toBeLessThanOrEqual(640);
+  await expect(foot.getByRole('button', { name: /Уведомления/ })).toBeVisible();
+
+  const scroll = page.locator('.side-scroll');
+  const scrollable = await scroll.evaluate((el) => el.scrollHeight > el.clientHeight);
+  expect(scrollable).toBe(true);
+  await scroll.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const last = scroll.getByRole('button', { name: 'Настройки' });
+  await expect(last).toBeVisible();
+  const lastBox = await last.boundingBox();
+  expect(lastBox).not.toBeNull();
+  expect(lastBox!.y + lastBox!.height).toBeLessThanOrEqual(footBox!.y + 1);
+});
