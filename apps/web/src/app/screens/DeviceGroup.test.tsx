@@ -79,6 +79,13 @@ it('обновляет приложение одной кнопкой и пок�
     'href',
     expect.stringMatching(/android-v0\.2\.30\/qubite-0\.2\.30-arm64-v8a\.apk$/),
   );
+  // чужие уведомления уже идут во «Входящие» — файл той же сборки, иначе они пропали бы
+  state.phone = { apps: 2, allowed: true };
+  change({ ...quiet, latest: '0.2.30', step: 'found' });
+  expect(screen.getByRole('link', { name: /Скачать файлом/ })).toHaveAttribute(
+    'href',
+    expect.stringMatching(/qubite-0\.2\.30-arm64-v8a-full\.apk$/),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Обновить' }));
   expect(bridge.installUpdate).toHaveBeenCalled();
 

@@ -51,11 +51,21 @@ const whatNow = ({ version, latest, step, part, ready, problem }: AppUpdate): st
   }
 };
 
-const apkOf = (version: string) =>
-  `https://github.com/kirillkuz1122/qubite/releases/download/android-v${version}/qubite-${version}-arm64-v8a.apk`;
+/** Файл выпуска. Уведомления других приложений читает только сборка `full`: без неё они пропали бы. */
+const apkOf = (version: string, full: boolean) =>
+  `https://github.com/kirillkuz1122/qubite/releases/download/android-v${version}/qubite-${version}-arm64-v8a${full ? '-full' : ''}.apk`;
 
 /** Новая версия одной кнопкой: приложение само скачает и поставит её, на GitHub ходить не нужно. */
-function AppVersion({ app, now }: { app: QubiteAndroid; now: AppUpdate }) {
+function AppVersion({
+  app,
+  now,
+  full,
+}: {
+  app: QubiteAndroid;
+  now: AppUpdate;
+  /** Стоит сборка, которая читает чужие уведомления, и человек этим пользуется. */
+  full: boolean;
+}) {
   const busy = now.step === 'asking' || now.step === 'loading' || now.step === 'installing';
   return (
     <div className="set" data-obj="set-app">
@@ -63,7 +73,7 @@ function AppVersion({ app, now }: { app: QubiteAndroid; now: AppUpdate }) {
         Приложение Qubite<small>{whatNow(now)}</small>
         {/* До 0.2.50 кнопка на Xiaomi не срабатывает: там выручает обычное скачивание в браузере. */}
         {now.latest && now.ready === undefined && (
-          <a className="set-file" href={apkOf(now.latest)} target="_blank" rel="noreferrer">
+          <a className="set-file" href={apkOf(now.latest, full)} target="_blank" rel="noreferrer">
             Не ставится? Скачать файлом
           </a>
         )}
@@ -93,7 +103,7 @@ export function DeviceGroup() {
     <>
       <SecHead text={phone ? 'ТЕЛЕФОН' : 'ПЛАНШЕТ'} label={phone ? 'Телефон' : 'Планшет'} />
       <div className="group panel">
-        {device.app && <AppVersion app={app} now={device.app} />}
+        {device.app && <AppVersion app={app} now={device.app} full={apps > 0 && allowed} />}
         <div className="set" data-obj="set-notices">
           <span className="lbl">
             Уведомления Qubite<small>{NOTICES[device.notices]}</small>
