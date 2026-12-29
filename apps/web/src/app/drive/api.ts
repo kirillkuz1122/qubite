@@ -154,6 +154,17 @@ export function useDriveItem(id: string | null) {
     queryKey: [...key, 'item', id],
     enabled: ready && id !== null,
     queryFn: () => must(api.GET('/api/v1/drive/items/{id}', { params: { path: { id: id! } } })),
+    // Если файл вне первой страницы списка и ещё обрабатывается — опрашиваем его напрямую.
+    refetchInterval: (query) => {
+      const item = query.state.data?.item;
+      if (!item) return false;
+      if (item.preview === 'wait') return PREVIEW_WAIT;
+      if (item.light === 'wait') {
+        const step = Math.max(0, query.state.dataUpdateCount - 1);
+        return Math.min(LIGHT_WAIT * 2 ** step, LIGHT_WAIT_MAX);
+      }
+      return false;
+    },
     retry: false,
   });
 }

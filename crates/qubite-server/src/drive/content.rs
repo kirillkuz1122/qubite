@@ -217,12 +217,6 @@ pub(super) async fn send(
         Err(size) => return Ok(unsatisfiable(size)),
     };
     let length = opened.range.end - opened.range.start;
-    let content_range = format!(
-        "bytes {}-{}/{}",
-        opened.range.start,
-        opened.range.end - 1,
-        opened.size
-    );
     let mut out = HeaderMap::new();
     set_header(&mut out, header::CONTENT_TYPE, &content_type);
     set_header(&mut out, header::CONTENT_LENGTH, &length.to_string());
@@ -233,7 +227,13 @@ pub(super) async fn send(
         set_header(&mut out, header::CONTENT_DISPOSITION, &disposition);
     }
     safety(&mut out, csp);
-    if status == StatusCode::PARTIAL_CONTENT {
+    if status == StatusCode::PARTIAL_CONTENT && opened.range.end > opened.range.start {
+        let content_range = format!(
+            "bytes {}-{}/{}",
+            opened.range.start,
+            opened.range.end - 1,
+            opened.size
+        );
         set_header(&mut out, header::CONTENT_RANGE, &content_range);
     }
     Ok(reply(status, out, opened.body))

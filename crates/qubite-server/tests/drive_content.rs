@@ -564,6 +564,19 @@ async fn inline_and_attachment_types() {
 }
 
 #[tokio::test]
+async fn empty_file_returns_ok_without_content_range() {
+    let setup = Setup::new().await;
+    let (id, _) = setup.file("пусто.txt", "text/plain", b"").await;
+    let reply = setup
+        .get(&format!("/api/v1/drive/items/{id}/content"), &[])
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert!(reply.body.is_empty());
+    assert_eq!(reply.header("content-length"), Some("0"));
+    assert_eq!(reply.header("content-range"), None);
+}
+
+#[tokio::test]
 async fn small_picture_comes_from_cache() {
     let setup = Setup::new().await;
     let original = format!("jpeg-{}", Uuid::now_v7()).into_bytes();
