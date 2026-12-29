@@ -1,0 +1,107 @@
+/* DRIVE-001 (T12): окно «Поделиться». Только токены --q-* и шкала отступов 4·8·12·16·24·32. */
+
+/* Тост «Ссылка скопирована» показывается поверх открытого окна «Поделиться». */
+body:has(.drive-share) .q-toast-wrap {
+  z-index: 81;
+}
+
+.drive-share {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.drive-share-form {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  width: 100%;
+  min-width: 0;
+}
+.drive-share-form > div {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.drive-share-form .q-field {
+  width: 100%;
+}
+.drive-share-form p {
+  margin: 0;
+}
+.drive-share-switch {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+}
+.drive-share-switch span {
+  display: grid;
+  min-width: 0;
+  font-size: 14px;
+}
+.drive-share-switch small {
+  font-size: 13px;
+  color: var(--q-dim);
+}
+.drive-share-list {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.drive-share-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--q-dim);
+}
+.drive-share-links {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.drive-share-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+}
+.drive-share-link-info {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+}
+.drive-share-link-item {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.drive-share-link-info small {
+  display: block;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--q-dim);
+}
+.drive-share-link-info .drive-share-link-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.drive-share-link-actions {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}

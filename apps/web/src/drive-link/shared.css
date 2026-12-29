@@ -1,0 +1,264 @@
+/* «Диск» (DRIVE-001): страница гостя по ссылке /d/{token} — без меню Qubite. */
+.drive-shared {
+  max-width: 1180px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 24px clamp(16px, 4vw, 40px) 32px;
+  min-width: 0;
+}
+.drive-shared-door {
+  display: grid;
+  gap: 24px;
+  align-content: center;
+  justify-items: center;
+}
+.drive-shared-logo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.drive-shared-head {
+  display: grid;
+  gap: 24px;
+  margin-bottom: 24px;
+  min-width: 0;
+}
+.drive-shared-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.drive-shared-action.q-btn {
+  flex: none;
+  text-decoration: none;
+}
+.drive-shared-title {
+  min-width: 0;
+}
+.drive-shared-name {
+  margin: 0;
+  color: var(--q-ink);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 899px) {
+  .drive-shared-name {
+    font-size: 18px;
+    line-height: 1.5;
+  }
+}
+.drive-shared-meta {
+  margin: 4px 0 0;
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* путь по папкам */
+/* первое слово пути стоит вровень со списком: отступ его кнопки выносим за край */
+.drive-shared-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  margin: -12px 0 8px -6px;
+}
+.drive-shared-crumb.q-btn {
+  flex: 0 1 auto;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 6px;
+  overflow: hidden;
+  color: var(--q-mute);
+  line-height: 44px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-shared-crumb-current {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  color: var(--q-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-shared-crumb-sep {
+  flex: none;
+  color: var(--q-dim);
+}
+
+/* дверь: пароль, загрузка, ошибка */
+.drive-shared-form {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  width: min(360px, 100%);
+}
+.drive-shared-form .q-field {
+  width: 100%;
+}
+.drive-shared-form p {
+  margin: 0;
+  color: var(--q-ink);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.drive-shared-state {
+  margin: 0;
+  color: var(--q-mute);
+  font-size: 15px;
+  line-height: 1.55;
+  text-align: center;
+}
+.drive-shared-error {
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  width: min(420px, 100%);
+}
+.drive-shared-error .q-note {
+  width: 100%;
+}
+.drive-shared-gone {
+  width: 100%;
+}
+
+/* файл на странице */
+.drive-shared-file {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.drive-shared-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 75dvh;
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+  object-fit: contain;
+}
+.drive-shared-video {
+  display: block;
+  max-width: 100%;
+  max-height: 75dvh;
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-bg-2);
+}
+.drive-shared-audio {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  width: min(480px, 100%);
+  padding-top: 24px;
+  color: var(--q-mute);
+}
+/* без высоты Firefox отводит проигрывателю место, как под видео */
+.drive-shared-audio audio {
+  width: 100%;
+  height: 40px;
+}
+.drive-shared-pdf {
+  display: block;
+  width: 100%;
+  height: 75dvh;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+}
+.drive-shared-pdf-page {
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
+}
+.drive-shared-pdf-page img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+}
+.drive-shared-text {
+  width: 100%;
+  min-width: 0;
+  max-height: 75dvh;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+  color: var(--q-ink);
+  font: 400 14px/1.55 var(--q-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.drive-shared-caption {
+  margin: 0;
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+}
+.drive-shared-wait {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+}
+.drive-shared-wait p {
+  margin: 0;
+}
+.drive-shared-wait .q-note {
+  max-width: 420px;
+  text-align: left;
+}
+.drive-shared-other {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 32px 16px;
+  color: var(--q-mute);
+  text-align: center;
+}
+.drive-shared-other p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* догрузка списка */
+.drive-shared-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+.drive-shared-more-error {
+  margin-top: 16px;
+}
+.drive-shared-file-note {
+  margin-bottom: 12px;
+}

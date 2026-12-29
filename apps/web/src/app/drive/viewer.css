@@ -1,0 +1,289 @@
+/* DRIVE-001: просмотр файла поверх списка. Только токены --q-* и шкала отступов (4·8·12·16·24·32). */
+.drive-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  overflow: hidden;
+  background: var(--q-bg-2);
+  color: var(--q-ink);
+  outline: none;
+}
+.drive-viewer-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 56px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--q-line);
+  background: var(--q-bg-2);
+  transition: opacity 0.2s;
+}
+@media (min-width: 900px) {
+  .drive-viewer-bar {
+    gap: 8px 12px;
+    padding: 8px 16px;
+  }
+}
+.drive-viewer-bar[data-hidden] {
+  opacity: 0;
+  pointer-events: none;
+}
+.drive-viewer-title {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  min-width: 0;
+}
+.drive-viewer-name {
+  display: -webkit-box;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.drive-viewer-count {
+  flex: none;
+  color: var(--q-dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.drive-viewer-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.drive-viewer-download.q-btn {
+  text-decoration: none;
+}
+.drive-viewer-download-icon {
+  display: none;
+}
+.drive-viewer-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.drive-viewer-stage[data-zoomed] {
+  cursor: grab;
+}
+.drive-viewer-slide {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.drive-viewer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  /* Картинка и видео вписаны в область ниже панели, чтобы она не закрывала край. */
+  padding-top: var(--drive-bar, 64px);
+}
+.drive-viewer-body-pad {
+  padding: calc(var(--drive-bar, 64px) + 8px) 16px 24px;
+}
+@media (max-width: 400px) {
+  .drive-viewer-title {
+    flex-basis: 48px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .drive-viewer-name {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .drive-viewer-download-dot,
+  .drive-viewer-download-label {
+    display: none;
+  }
+  .drive-viewer-download-icon {
+    display: inline-flex;
+  }
+}
+@media (min-width: 900px) {
+  .drive-viewer-body-pad {
+    padding: calc(var(--drive-bar, 64px) + 8px) 40px 32px;
+  }
+}
+.drive-viewer-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+}
+.drive-viewer-stage[data-zoomed] .drive-viewer-image {
+  cursor: grabbing;
+}
+.drive-viewer-text {
+  width: min(680px, 100%);
+  max-height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+  color: var(--q-ink);
+  font: 400 14px/1.6 var(--q-text);
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  touch-action: pan-y;
+  user-select: text;
+}
+.drive-viewer-video {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: calc(var(--q-round) * 8px);
+  background: var(--q-bg-2);
+  touch-action: auto;
+  user-select: auto;
+}
+.drive-viewer-audio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  color: var(--q-ink);
+}
+/* без высоты Firefox отводит проигрывателю место, как под видео */
+.drive-viewer-audio audio {
+  width: min(420px, 100%);
+  height: 40px;
+  touch-action: auto;
+  user-select: auto;
+}
+.drive-viewer-pdf {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: calc(var(--q-round) * 8px);
+  background: var(--q-panel);
+  touch-action: auto;
+  user-select: auto;
+}
+.drive-viewer-pdf-phone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.drive-viewer-pdf-page {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  width: 100%;
+  min-height: 0;
+}
+.drive-viewer-pdf-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.drive-viewer-open.q-btn {
+  flex: none;
+  text-decoration: none;
+}
+.drive-viewer-other {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 420px;
+  color: var(--q-mute);
+  text-align: center;
+}
+.drive-viewer-other .q-ico {
+  color: var(--q-ink);
+}
+.drive-viewer-other-name {
+  margin: 0;
+  color: var(--q-ink);
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.drive-viewer-other-size {
+  margin: 0;
+  color: var(--q-mute);
+  font-size: 13px;
+}
+.drive-viewer-wait {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 420px;
+  color: var(--q-mute);
+  font-size: 14px;
+  text-align: center;
+}
+.drive-viewer-wait p {
+  margin: 0;
+}
+.drive-viewer-note {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 1;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 8px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 10px);
+  background: var(--q-panel);
+  color: var(--q-ink);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drive-viewer-bar {
+    transition: none;
+  }
+}
+html[data-motion='less'] .drive-viewer-bar {
+  transition: none;
+}

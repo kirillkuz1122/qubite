@@ -125,6 +125,18 @@ const sectionRoutes = [
     path: '/ink/$id',
     component: () => null,
   }),
+  // «Диск» (DRIVE-001): папку, файл и общие списки рисует раздел по адресу
+  createRoute({
+    getParentRoute: () => appRoute,
+    path: '/drive',
+    component: () => null,
+    validateSearch: optional('view', 'q'),
+  }),
+  createRoute({
+    getParentRoute: () => appRoute,
+    path: '/drive/$id',
+    component: () => null,
+  }),
   // CAL-001b: экран и пункт навигации подключены в AppShell.
   createRoute({
     getParentRoute: () => appRoute,
@@ -196,6 +208,14 @@ const sharedInkRoute = createRoute({
   component: lazyRouteComponent(() => import('./ink-link/SharedInk'), 'SharedInk'),
 });
 
+/** Файл или папка «Диска», открытые по ссылке (DRIVE-001): вход не нужен. */
+const sharedDriveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/d/$token',
+  component: lazyRouteComponent(() => import('./drive-link/SharedDrive'), 'SharedDrive'),
+  validateSearch: optional('folder', 'file'),
+});
+
 /**
  * Qubite Auth (AUTH-005, D-034): одна рамка на вход, регистрацию, письма,
  * «разрешить вход приложению» и юридические страницы. В production это поддомен
@@ -250,6 +270,7 @@ export const router = createRouter({
     designRoute,
     labEditorRoute,
     sharedInkRoute,
+    sharedDriveRoute,
     consoleRoute,
     consoleTabRoute,
   ]),

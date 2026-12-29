@@ -1,0 +1,63 @@
+# Служба превью и лёгких копий «Диска» (`qubite drive-media`): картинки, PDF, даты съёмки и
+# лёгкие копии видео. Отдельно от `qubite serve`, чтобы тяжёлые vips и ffmpeg не задевали сервер.
+#
+# Настройки: /etc/qubite/pi.env — база, QUBITE_DATA_DIR, QUBITE_DRIVE_STORAGE_URL,
+# QUBITE_DRIVE_STORAGE_SECRET и прочее. `.env` владельца службе не нужен: QUBITE_DOTENV=0
+# запрещает его читать, а файлы секретов в /etc/qubite ей не видны (InaccessiblePaths).
+[Unit]
+Description=Qubite: превью и лёгкие копии «Диска»
+After=network-online.target postgresql.service qubite-serve.service qubite-drive-tunnel.service
+Wants=network-online.target qubite-drive-tunnel.service
+
+[Service]
+Type=simple
+User=qubite
+Group=qubite
+Environment=QUBITE_DOTENV=0
+EnvironmentFile=/etc/qubite/pi.env
+ExecStart=/opt/qubite/current/bin/qubite drive-media
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+# Не в qubite.slice: там общий жёсткий предел 900 МБ, а службе превью нужно до 2 ГБ.
+# Ниже всех по приоритету: уступает и серверу, и владельцу, при нехватке памяти уходит первым.
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=150%
+MemoryMax=2G
+OOMScoreAdjust=500
+
+# Сеть только своя машина: база на 127.0.0.1, туннель на 127.0.0.1:18089 и собственный
+# временный HTTP-сервер для ffmpeg на 127.0.0.1. Наружу программам выхода нет.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+# Изоляция: чужие файлы разбирают vips, ffmpeg и pdftoppm, поэтому им не видны секреты
+# владельца и писать они могут только в кэш «Диска». /var/lib/qubite/drive создаёт systemd
+# (StateDirectory) с владельцем qubite и делает его единственной записываемой папкой.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+InaccessiblePaths=-/etc/qubite/pi.env -/etc/qubite/qubite.env -/etc/qubite/.env
+StateDirectory=qubite/drive
+StateDirectoryMode=0750
+ReadWritePaths=-/var/lib/qubite/drive
+UMask=0077
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
