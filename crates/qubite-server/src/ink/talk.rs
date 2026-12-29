@@ -3,10 +3,13 @@
 //! у него они самые свежие. Ответ идёт потоком: первые слова видны сразу.
 //!
 //! Сам агент здесь ничего не меняет. Попросили поставить дело или написать на листе — он
-//! кончает ответ служебной строкой ([`ERRAND`], [`TO_SHEET`]), и выполняет её устройство:
-//! поручение уходит главному агенту Qubite (его действия видны в ленте и откатываются),
-//! текст, схема, таблица и график ([`SCHEME`], [`TABLE`], [`GRAPH`]) ложатся на лист одним
-//! шагом отмены, а рисунок ([`PICTURE`]) рисует [`super::draw`], пока человек смотрит.
+//! кончает ответ служебными строками ([`ERRAND`], [`TO_SHEET`], [`ACTS`]), и выполняет их
+//! устройство: поручение уходит главному агенту Qubite (его действия видны в ленте и
+//! откатываются), а дела на листе идут по порядку и отменяются одним шагом. Рисунок рисует
+//! [`super::draw`], пока человек смотрит.
+//!
+//! Дело бывает и в несколько кругов: устройство посчитало программу или показало, что вышло на
+//! листе, и присылает это в [`InkTalk::steps`] — агент продолжает тот же ответ (D-1230).
 
 use std::convert::Infallible;
 
@@ -47,13 +50,25 @@ pub const MAX_BODY: usize = qubite_ai::MAX_IMAGE_BYTES / 3 * 4 + 1024 * 1024;
 const ERRAND: &str = "@агент";
 /// После неё — то, что написать на листе.
 const TO_SHEET: &str = "@лист";
-/// Нарисовать на листе; после имени — название, ниже — запись рисунка.
-const SCHEME: &str = "@схема";
-const TABLE: &str = "@таблица";
-const GRAPH: &str = "@график";
-const PICTURE: &str = "@рисунок";
-/// Рисунков за один ответ.
-const MAX_DRAWINGS: usize = 6;
+/// Дела на листе; после имени — название, ниже — запись.
+const ACTS: [(&str, InkActKind); 9] = [
+    ("@схема", InkActKind::Scheme),
+    ("@таблица", InkActKind::Table),
+    ("@график", InkActKind::Graph),
+    ("@рисунок", InkActKind::Picture),
+    ("@выдели", InkActKind::Mark),
+    ("@новый лист", InkActKind::Sheet),
+    ("@сотри", InkActKind::Erase),
+    ("@код", InkActKind::Code),
+    ("@посмотри", InkActKind::Look),
+];
+/// Дел за один ответ и рисунков среди них.
+const MAX_ACTS: usize = 12;
+const MAX_PICTURES: usize = 3;
+/// Кругов в одном ответе и знаков в каждом: что он сказал и что из этого вышло.
+const MAX_STEPS: usize = 4;
+const MAX_SAID: usize = 6_000;
+const MAX_GOT: usize = 4_000;
 /// Вместо ответа: задача трудная, нужно время ([`InkPace::Auto`]).
 const THINK: &str = "@думать";
 
@@ -94,10 +109,13 @@ const PROMPT: &str = "Ты — Нейт, помощник Qubite, и живёш�
 «@лист», а под ней — только то, что должно появиться: короткими строками, до 60 знаков, \
 заголовок — с «# ». Ляжет это на открытый лист, под написанным.";
 
-/// Что добавляется, когда приложение умеет рисовать за ним ([`InkTalk::draws`]).
-const DRAWS: &str = "Ещё ты рисуешь на листе. Просят «нарисуй», «схему», «визуализацию», «таблицу», \
-«график», «покажи наглядно» — не описывай рисунок словами и не спрашивай разрешения, а рисуй. Одной \
-фразой скажи, что рисуешь, и дальше одна или несколько таких частей, каждая с новой строки:\n\
+/// Что добавляется, когда приложение умеет делать за ним ([`InkTalk::acts`]).
+const ACTING: &str = "Ещё у тебя есть руки: ты сам пишешь и рисуешь на листе. Просят «нарисуй», «схему», \
+«визуализацию», «таблицу», «график», «покажи наглядно», «выдели главное», «сделай конспект» — не \
+описывай словами и не спрашивай разрешения, а делай. Одной фразой скажи, что делаешь, и дальше \
+служебные части, каждая с новой строки. Их может быть несколько, в любом порядке: делаются по \
+очереди. Просят большое — конспект, плакат, разбор темы — сделай целиком: текст через «@лист», \
+рисунок или схема, таблица, одно за другим.\n\
 «@рисунок Название», а под ней две-пять строк — что на нём должно быть: предметы и как они стоят, \
 направления и углы, подписи, числа и буквы из тетради. Это для чертежей по физике и геометрии, \
 строения, опытов, приборов, карт, открыток, зверей — всего, что рисуют карандашом. Рисовать будет \
@@ -107,7 +125,23 @@ const DRAWS: &str = "Ещё ты рисуешь на листе. Просят «
 действий;\n\
 «@таблица Название», а под ней строки «| … | … |», первая — заголовки. До 5 столбцов и 10 строк. Это \
 для сравнения и правил;\n\
-«@график y = 2x + 1» — формула, несколько — через «;».";
+«@график y = 2x + 1» — формула, несколько — через «;»;\n\
+«@новый лист» — дальше пишешь и рисуешь на чистом листе;\n\
+«@выдели», а под ней слова с листа — точно как написано, каждое место с новой строки: по ним \
+пройдёт маркер. Можно «@выдели зелёным», «голубым», «розовым». Выделяй немного: главное, а не всё \
+подряд;\n\
+«@сотри Название» — убрать то, что ты сам нарисовал раньше, например чтобы нарисовать заново. \
+Написанное человеком ты не стираешь;\n\
+«@код», а под ней программа на JavaScript — когда точный ответ надёжнее посчитать: перебор, длинная \
+сумма, моделирование. Печатай через print(…): напечатанное вернётся к тебе, и ты продолжишь ответ. \
+До этого ответа не называй;\n\
+«@посмотри» — последней строкой, если важно увидеть, что вышло: тебе пришлют картинку листа. Нужно \
+это редко.";
+
+/// Агент продолжает: устройство сделало, что он просил, и рассказало, что вышло.
+const GOES_ON: &str = "Сейчас ты продолжаешь свой же ответ: в блоках ink.steps — что ты уже сказал и \
+сделал и что из этого вышло. Человек это видит, поэтому не повторяйся и не здоровайся. Не вышло — \
+сделай иначе; всё готово — закончи одной-двумя фразами без служебных строк.";
 
 /// Что сделать. Кнопка в панели — готовая просьба; словами — [`InkWant::Talk`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
@@ -200,30 +234,76 @@ pub struct InkTalk {
     history: Vec<InkAskTurn>,
     #[serde(default)]
     pace: InkPace,
-    /// Приложение умеет рисовать за ним: схемы, таблицы, графики и рисунки (с 0.9).
+    /// Приложение умеет делать за ним дела на листе: [`InkAct`] (с 0.9).
     #[serde(default)]
-    draws: bool,
+    acts: bool,
+    /// Что он уже сделал в этом ответе, по порядку: тогда он продолжает его.
+    #[serde(default)]
+    steps: Vec<InkStep>,
 }
 
-/// Что нарисовать.
+/// Один круг его работы.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InkStep {
+    /// Его слова вместе со служебными строками.
+    said: String,
+    /// Что вышло: напечатанное программой, какие дела сделаны, а какие нет.
+    got: String,
+}
+
+impl InkStep {
+    fn told(&self) -> Untrusted {
+        let text = format!("Ты сказал:\n{}\n\nЧто вышло:\n{}", self.said, self.got);
+        Untrusted::new("ink.steps", text)
+    }
+}
+
+/// Дело на листе.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum InkDrawKind {
+pub enum InkActKind {
+    /// Написать почерком.
+    Write,
     Scheme,
     Table,
     Graph,
     /// Его программа приходит следом, событиями `code`.
     Picture,
+    /// Провести маркером по словам на листе.
+    Mark,
+    /// Дальше — на новом листе.
+    Sheet,
+    /// Убрать нарисованное им раньше.
+    Erase,
+    /// Посчитать программой и вернуться с напечатанным.
+    Code,
+    /// Вернуться с картинкой листа.
+    Look,
 }
 
-/// Рисунок на лист: разбирает и раскладывает его устройство.
+/// Дело: разбирает и выполняет его устройство.
 #[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
-pub struct InkDraw {
-    kind: InkDrawKind,
+pub struct InkAct {
+    kind: InkActKind,
+    /// Название рисунка; у маркера — цвет словом.
     title: String,
-    /// Схема — Mermaid (`flowchart`), таблица — строки Markdown, график — формулы через «;»,
-    /// рисунок — что на нём должно быть.
+    /// Текст — строками, заголовок с «# »; схема — Mermaid (`flowchart`), таблица — строки
+    /// Markdown, график — формулы через «;», рисунок — что на нём должно быть, маркер — слова с
+    /// листа по одному месту на строку, код — программа.
     body: String,
+}
+
+impl InkAct {
+    /// Есть что делать.
+    fn ready(&self) -> bool {
+        match self.kind {
+            InkActKind::Sheet | InkActKind::Erase | InkActKind::Look => true,
+            // Рисунку хватает и названия.
+            InkActKind::Picture => !(self.title.is_empty() && self.body.is_empty()),
+            _ => !self.body.is_empty(),
+        }
+    }
 }
 
 /// Последнее событие потока, `done`: ответ целиком.
@@ -233,10 +313,10 @@ pub struct InkTalked {
     text: String,
     /// Поручение главному агенту Qubite — отправить в `POST /api/v1/agent/chat`.
     errand: Option<String>,
-    /// Попросили написать на листе — вот это.
+    /// Попросили написать на листе — вот это. Кто умеет дела, получает их в `acts`.
     to_sheet: Option<String>,
-    /// Попросили нарисовать — вот эти рисунки, по порядку.
-    draw: Vec<InkDraw>,
+    /// Что сделать на листе, по порядку.
+    acts: Vec<InkAct>,
     cost_usd_micros: i64,
 }
 
@@ -250,10 +330,10 @@ fn visible(text: &str) -> &str {
             start.starts_with(name)
                 || !line.ends_with('\n') && !start.is_empty() && name.starts_with(start)
         };
-        if [ERRAND, TO_SHEET, SCHEME, TABLE, GRAPH, PICTURE, THINK]
+        let mut names = [ERRAND, TO_SHEET, THINK]
             .into_iter()
-            .any(command)
-        {
+            .chain(ACTS.map(|(name, _)| name));
+        if names.any(command) {
             break;
         }
         at += line.len();
@@ -284,79 +364,81 @@ fn draws_scheme(line: &str) -> bool {
         || names.iter().any(|name| line.starts_with(name))
 }
 
-/// Что сейчас разбирается после служебной строки.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Part {
-    /// Слова: модель сказала что-то ещё после дела.
-    Said,
-    Sheet,
-    Draw(InkDrawKind),
+/// Чья это строка под служебной: её дела или уже просто слова.
+fn belongs(act: &InkAct, line: &str) -> bool {
+    let start = line.trim();
+    match act.kind {
+        InkActKind::Write | InkActKind::Picture => true,
+        InkActKind::Scheme => draws_scheme(line),
+        InkActKind::Table => start.starts_with(['|', '`']),
+        // Формула — в самой строке, а не там — в следующей.
+        InkActKind::Graph => act.body.trim().is_empty(),
+        InkActKind::Mark => !start.is_empty() || act.body.is_empty(),
+        // Программа — до закрывающей ограды.
+        InkActKind::Code => act.body.matches("```").count() < 2,
+        InkActKind::Sheet | InkActKind::Erase | InkActKind::Look => false,
+    }
 }
 
-/// Ответ целиком: что показать и что сделать.
-fn talked(text: &str, cost: i64) -> InkTalked {
+/// Ответ целиком: что показать и что сделать. [`acts`] — приложение умеет дела на листе.
+fn talked(text: &str, cost: i64, acts: bool) -> InkTalked {
     let shown = visible(text);
-    let (mut errand, mut sheet, mut said) = (None, String::new(), String::new());
-    let mut draw: Vec<InkDraw> = Vec::new();
-    let mut part = Part::Said;
+    let (mut errand, mut said) = (None, String::new());
+    let mut all: Vec<InkAct> = Vec::new();
+    // Строки под последним делом — ещё его.
+    let mut open = false;
     for line in text[shown.len()..].lines() {
         let after = |name: &str| line.trim().strip_prefix(name);
-        let drawing = [
-            (SCHEME, InkDrawKind::Scheme),
-            (TABLE, InkDrawKind::Table),
-            (GRAPH, InkDrawKind::Graph),
-            (PICTURE, InkDrawKind::Picture),
-        ]
-        .into_iter()
-        .find_map(|(name, kind)| after(name).map(|rest| (kind, rest)));
+        let act = ACTS
+            .iter()
+            .chain(&[(TO_SHEET, InkActKind::Write)])
+            .find_map(|&(name, kind)| after(name).map(|rest| (kind, rest)));
         if let Some(rest) = after(ERRAND) {
-            part = Part::Said;
+            open = false;
             let rest = rest.trim_matches([' ', ':', '—', '-']);
             errand = errand.or_else(|| (!rest.is_empty()).then(|| rest.to_owned()));
-        } else if let Some(rest) = after(TO_SHEET) {
-            part = Part::Sheet;
-            sheet.push_str(rest.trim_matches([' ', ':']));
-        } else if let Some((kind, rest)) = drawing {
-            part = Part::Draw(kind);
+        } else if let Some((kind, rest)) = act {
+            open = true;
             let rest = rest.trim_matches([' ', ':']).to_owned();
-            // У графика формула — в самой строке, названия у него нет.
+            // У графика и письма названия нет: в строке — уже сама формула или текст.
             let (title, body) = match kind {
-                InkDrawKind::Graph => (String::new(), rest),
+                InkActKind::Graph | InkActKind::Write => (String::new(), rest),
+                InkActKind::Code => (String::new(), String::new()),
                 _ => (rest, String::new()),
             };
-            draw.push(InkDraw { kind, title, body });
+            all.push(InkAct { kind, title, body });
         } else {
-            let whose = match part {
-                Part::Draw(InkDrawKind::Scheme) if draws_scheme(line) => part,
-                Part::Draw(InkDrawKind::Table) if line.trim().starts_with(['|', '`']) => part,
-                Part::Draw(InkDrawKind::Graph)
-                    if draw.last().is_some_and(|d| d.body.is_empty()) =>
-                {
-                    part
-                }
-                Part::Draw(InkDrawKind::Picture) => part,
-                Part::Draw(_) => Part::Said,
-                other => other,
-            };
-            let to = match whose {
-                Part::Said => &mut said,
-                Part::Sheet => &mut sheet,
-                Part::Draw(_) => &mut draw.last_mut().expect("рисунок только что начат").body,
+            open = open && all.last().is_some_and(|act| belongs(act, line));
+            let to = match all.last_mut() {
+                Some(act) if open => &mut act.body,
+                _ => &mut said,
             };
             to.push('\n');
             to.push_str(line);
         }
     }
-    // Рисунку хватает и названия.
-    draw.retain(|one| match one.kind {
-        InkDrawKind::Picture => !(one.title.is_empty() && one.body.trim().is_empty()),
-        _ => !one.body.trim().is_empty(),
-    });
-    draw.truncate(MAX_DRAWINGS);
-    for one in &mut draw {
-        one.body = one.body.trim().to_owned();
+    for act in &mut all {
+        if act.kind == InkActKind::Code {
+            let code = act
+                .body
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("```"));
+            act.body = code.collect::<Vec<_>>().join("\n");
+        }
+        act.body = act.body.trim().to_owned();
     }
-    let sheet = sheet.trim();
+    let mut pictures = 0;
+    all.retain(|act| {
+        pictures += usize::from(act.kind == InkActKind::Picture);
+        act.ready() && (act.kind != InkActKind::Picture || pictures <= MAX_PICTURES)
+    });
+    all.truncate(MAX_ACTS);
+    let mut to_sheet = None;
+    if !acts {
+        let write = all.drain(..).filter(|act| act.kind == InkActKind::Write);
+        let sheet = write.map(|act| act.body).collect::<Vec<_>>().join("\n");
+        to_sheet = (!sheet.is_empty()).then_some(sheet);
+    }
     let mut text = shown.trim_start().to_owned();
     // Пояснение под таблицей — тоже ответ.
     if !said.trim().is_empty() {
@@ -365,8 +447,8 @@ fn talked(text: &str, cost: i64) -> InkTalked {
     InkTalked {
         text,
         errand,
-        to_sheet: (!sheet.is_empty()).then(|| sheet.to_owned()),
-        draw,
+        to_sheet,
+        acts: all,
         cost_usd_micros: cost,
     }
 }
@@ -378,9 +460,10 @@ pub(super) fn event(name: &str, data: &impl Serialize) -> Event {
         .unwrap_or_else(|_| Event::default().event("error").data("{}"))
 }
 
-/// Тетрадь и прошлые реплики, сколько влезет в [`ROOM`]: разговор важнее с конца, поэтому
-/// старые реплики уступают первыми, а у тетради отрезается хвост.
-fn fit(notes: &str, history: &[InkAskTurn]) -> Vec<Untrusted> {
+/// Тетрадь и прошлые реплики, сколько влезет в [`ROOM`] вместе с [`steps`] — уже сделанным в этом
+/// ответе: разговор важнее с конца, поэтому старые реплики уступают первыми, а у тетради
+/// отрезается хвост.
+fn fit(notes: &str, history: &[InkAskTurn], steps: usize) -> Vec<Untrusted> {
     let mut past = Vec::new();
     let mut left = ROOM_FOR_PAST;
     for turn in history.iter().rev().map(InkAskTurn::told) {
@@ -390,7 +473,7 @@ fn fit(notes: &str, history: &[InkAskTurn]) -> Vec<Untrusted> {
         left -= turn.text.len();
         past.push(turn);
     }
-    let room = ROOM - (ROOM_FOR_PAST - left);
+    let room = ROOM - steps - (ROOM_FOR_PAST - left);
     let mut all = Vec::new();
     if !notes.is_empty() {
         let mut end = notes.len().min(room);
@@ -458,6 +541,10 @@ pub async fn talk(
     if input.history.len() > MAX_HISTORY || input.history.iter().any(InkAskTurn::too_long) {
         return Err(invalid("Прошлых реплик — до 8"));
     }
+    let heavy = |step: &InkStep| long(&step.said, MAX_SAID) || long(&step.got, MAX_GOT);
+    if input.steps.len() > MAX_STEPS || input.steps.iter().any(heavy) {
+        return Err(invalid("Кругов в одном ответе — до 4"));
+    }
     let mut images = Vec::new();
     if !input.image.is_empty() {
         let data = decode(&input.image, qubite_ai::MAX_IMAGE_BYTES, "Картинка")?;
@@ -469,7 +556,9 @@ pub async fn talk(
         });
     }
 
-    let mut untrusted = fit(input.notes.trim(), &input.history);
+    let steps: Vec<_> = input.steps.iter().map(InkStep::told).collect();
+    let weight = steps.iter().map(|step| step.text.len()).sum();
+    let mut untrusted = fit(input.notes.trim(), &input.history, weight);
     if !images.is_empty() {
         let what = if input.cut {
             "На картинке — кусок листа, который он обвёл."
@@ -479,11 +568,14 @@ pub async fn talk(
         untrusted.push(Untrusted::new("ink.picture", what));
     }
     untrusted.push(Untrusted::new("owner", question));
+    let goes_on = !steps.is_empty();
+    untrusted.extend(steps);
     let auto = input.pace == InkPace::Auto;
     let prompt = move |auto: bool| {
-        let draws = if input.draws { DRAWS } else { "" };
+        let acts = if input.acts { ACTING } else { "" };
         let own = if auto { AUTO } else { "" };
-        format!("{PROMPT}\n{draws}\n{own}\n{}", input.want.prompt())
+        let on = if goes_on { GOES_ON } else { "" };
+        format!("{PROMPT}\n{acts}\n{own}\n{}\n{on}", input.want.prompt())
     };
     let question = question.to_owned();
     let mut request = AiRequest {
@@ -510,7 +602,7 @@ pub async fn talk(
             reply = speak(&state.ai, &auth, request, &images, &events).await;
         }
         let said = match reply {
-            Ok(reply) => talked(&reply.text, reply.cost_usd),
+            Ok(reply) => talked(&reply.text, reply.cost_usd, input.acts),
             Err(error) => {
                 let _ = events.send(event("error", &ApiError::from(error).body()));
                 return;
@@ -518,7 +610,7 @@ pub async fn talk(
         };
         let _ = events.send(event("done", &said));
         // Слова уже у человека; рисунок появляется под пером, пока его придумывают.
-        let pictures = said.draw.iter().filter(|d| d.kind == InkDrawKind::Picture);
+        let pictures = said.acts.iter().filter(|a| a.kind == InkActKind::Picture);
         for (n, one) in pictures.enumerate() {
             let what = (one.title.as_str(), one.body.as_str(), question.as_str());
             draw(&state, &auth, input.request_id, n, what, &events).await;
@@ -561,97 +653,112 @@ mod tests {
         };
         let history: Vec<_> = (0..8).map(turn).collect();
         let notes = "ж".repeat(MAX_NOTES);
-        let all = fit(&notes, &history);
+        let all = fit(&notes, &history, 0);
         let bytes: usize = all.iter().map(|part| part.text.len()).sum();
         assert!(bytes <= ROOM, "{bytes}");
         // Уступили старые реплики, а порядок прежний: последняя — в конце.
         assert!(all.len() > 3 && all.len() < 9, "{}", all.len());
         assert!(all.last().unwrap().text.contains("вопрос 7"));
+        // Сделанное в этом ответе важнее тетради: место ему — за её счёт.
+        let steps = MAX_STEPS * (MAX_SAID + MAX_GOT) * 2;
+        let all = fit(&notes, &history, steps);
+        assert!(all.iter().map(|part| part.text.len()).sum::<usize>() <= ROOM - steps);
         // Короткий разговор уходит целиком.
-        assert_eq!(fit("лист 1", &history[..2]).len(), 3);
-        assert!(fit("", &[]).is_empty());
+        assert_eq!(fit("лист 1", &history[..2], 0).len(), 3);
+        assert!(fit("", &[], 0).is_empty());
+    }
+
+    /// Вид дел по порядку, их названия и записи.
+    fn done(text: &str) -> Vec<(InkActKind, String, String)> {
+        let acts = talked(text, 0, true).acts.into_iter();
+        acts.map(|act| (act.kind, act.title, act.body)).collect()
     }
 
     #[test]
     fn answer_ends_with_what_to_do() {
-        let plain = talked("**Ответ:** 6 Н\n", 7);
+        let plain = talked("**Ответ:** 6 Н\n", 7, false);
         assert_eq!(
             (plain.text.as_str(), plain.errand, plain.to_sheet),
             ("**Ответ:** 6 Н", None, None)
         );
-        let errand = talked("Передаю.\n@агент: поставь дело «№ 5» на завтра\n", 0);
+        let errand = talked("Передаю.\n@агент: поставь дело «№ 5» на завтра\n", 0, false);
         assert_eq!(errand.text, "Передаю.");
         assert_eq!(
             errand.errand.as_deref(),
             Some("поставь дело «№ 5» на завтра")
         );
-        let both = talked(
-            "Пишу.\n@лист\n# Мощность\nN = A / t\n\n@агент напомни повторить",
-            0,
-        );
+        let said = "Пишу.\n@лист\n# Мощность\nN = A / t\n\n@агент напомни повторить";
+        let both = talked(said, 0, false);
         assert_eq!(both.text, "Пишу.");
         assert_eq!(both.to_sheet.as_deref(), Some("# Мощность\nN = A / t"));
         assert_eq!(both.errand.as_deref(), Some("напомни повторить"));
-        assert!(talked("Пишу.\n@лист\n", 0).to_sheet.is_none());
+        assert!(both.acts.is_empty());
+        assert!(talked("Пишу.\n@лист\n", 0, false).to_sheet.is_none());
+        // Кто умеет дела, получает письмо среди них: тогда оно ложится по порядку с рисунками.
+        assert!(talked(said, 0, true).to_sheet.is_none());
+        let sheet = "# Мощность\nN = A / t".to_owned();
+        assert_eq!(done(said), [(InkActKind::Write, String::new(), sheet)]);
     }
 
     #[test]
     fn drawings_are_taken_apart() {
-        let reply = talked(
-            "Рисую схему и таблицу.\n\n@схема Разряды\n```mermaid\nflowchart TD\nA[Имя] --> B{Какой?}\n\
+        let text = "Рисую схему и таблицу.\n\n@схема Разряды\n```mermaid\nflowchart TD\nA[Имя] --> B{Какой?}\n\
              B -->|чей?| C[Мамин]\n```\n\nИ таблицу:\n@таблица Окончания\n| Падеж | Какой? |\n|---|---|\n\
-             | И. п. | синий |\n\nПроверяй вопросом.\n@график y = 2x; y = x²",
-            0,
-        );
+             | И. п. | синий |\n\nПроверяй вопросом.\n@график y = 2x; y = x²";
         assert_eq!(
-            reply.text,
+            talked(text, 0, true).text,
             "Рисую схему и таблицу.\n\nИ таблицу:\n\nПроверяй вопросом."
         );
-        let kinds: Vec<_> = reply
-            .draw
-            .iter()
-            .map(|d| (d.kind, d.title.as_str()))
-            .collect();
+        let all = done(text);
+        let named: Vec<_> = all.iter().map(|act| (act.0, act.1.as_str())).collect();
         assert_eq!(
-            kinds,
+            named,
             [
-                (InkDrawKind::Scheme, "Разряды"),
-                (InkDrawKind::Table, "Окончания"),
-                (InkDrawKind::Graph, "")
+                (InkActKind::Scheme, "Разряды"),
+                (InkActKind::Table, "Окончания"),
+                (InkActKind::Graph, "")
             ]
         );
-        assert!(reply.draw[0].body.contains("B -->|чей?| C[Мамин]"));
-        assert!(!reply.draw[0].body.contains("таблицу"));
-        assert_eq!(
-            reply.draw[1].body,
-            "| Падеж | Какой? |\n|---|---|\n| И. п. | синий |"
-        );
-        assert_eq!(reply.draw[2].body, "y = 2x; y = x²");
+        assert!(all[0].2.contains("B -->|чей?| C[Мамин]") && !all[0].2.contains("таблицу"));
+        assert_eq!(all[1].2, "| Падеж | Какой? |\n|---|---|\n| И. п. | синий |");
+        assert_eq!(all[2].2, "y = 2x; y = x²");
         // Формула — строкой ниже; пустой рисунок не рисуем.
         assert_eq!(
-            talked("Вот.\n@график\ny = 1/x\nЭто гипербола.", 0).draw[0].body,
+            done("Вот.\n@график\ny = 1/x\nЭто гипербола.")[0].2,
             "y = 1/x"
         );
-        assert!(talked("Вот.\n@схема Пусто\n", 0).draw.is_empty());
+        assert!(done("Вот.\n@схема Пусто\n").is_empty());
         assert_eq!(visible("Рисую.\n@схе"), "Рисую.");
-        let cat = talked(
-            "Рисую.\n@рисунок Кот\nСидит, хвост вправо.\n\nСмотрит на луну.\n@схема Луна\nA --> B",
-            0,
-        );
-        assert_eq!(cat.text, "Рисую.");
+        let cat =
+            "Рисую.\n@рисунок Кот\nСидит, хвост вправо.\n\nСмотрит на луну.\n@схема Луна\nA --> B";
+        assert_eq!(talked(cat, 0, true).text, "Рисую.");
+        let (kind, title, body) = &done(cat)[0];
+        assert_eq!((*kind, title.as_str()), (InkActKind::Picture, "Кот"));
+        assert_eq!(body, "Сидит, хвост вправо.\n\nСмотрит на луну.");
+        assert_eq!(done(cat)[1].1, "Луна");
+        assert_eq!(done("Рисую.\n@рисунок Кот").len(), 1);
+    }
+
+    #[test]
+    fn acts_go_in_order() {
+        let text = "Делаю.\n@новый лист\n@лист\n# Рычаг\nF₁l₁ = F₂l₂\n@рисунок Рычаг\nОпора слева.\n\
+             @выдели зелёным\nF₁l₁ = F₂l₂\nмомент силы\n\nДальше — задача.\n@сотри Кот\n@посмотри";
+        assert_eq!(talked(text, 0, true).text, "Делаю.\n\nДальше — задача.");
+        let all = done(text);
+        let kinds: Vec<_> = all.iter().map(|act| act.0).collect();
+        use InkActKind::*;
+        assert_eq!(kinds, [Sheet, Write, Picture, Mark, Erase, Look]);
         assert_eq!(
-            (
-                cat.draw[0].kind,
-                cat.draw[0].title.as_str(),
-                cat.draw[0].body.as_str()
-            ),
-            (
-                InkDrawKind::Picture,
-                "Кот",
-                "Сидит, хвост вправо.\n\nСмотрит на луну."
-            )
+            (all[3].1.as_str(), all[3].2.as_str()),
+            ("зелёным", "F₁l₁ = F₂l₂\nмомент силы")
         );
-        assert_eq!(cat.draw[1].title, "Луна");
-        assert_eq!(talked("Рисую.\n@рисунок Кот", 0).draw.len(), 1);
+        assert_eq!(all[4].1, "Кот");
+        // Программа — без ограды, а слова после неё — ответ.
+        let code = "Считаю.\n@код\n```js\nlet s = 0;\n\nprint(s);\n```\nСейчас узнаем.";
+        assert_eq!(done(code)[0].2, "let s = 0;\n\nprint(s);");
+        assert_eq!(talked(code, 0, true).text, "Считаю.\n\nСейчас узнаем.");
+        // Рисунков не больше трёх: каждый — отдельный вызов модели.
+        let many = format!("Рисую.{}", "\n@рисунок Кот\nСидит.".repeat(5));
+        assert_eq!(done(&many).len(), MAX_PICTURES);
     }
 }

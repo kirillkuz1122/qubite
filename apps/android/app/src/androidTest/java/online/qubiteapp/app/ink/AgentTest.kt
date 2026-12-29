@@ -11,6 +11,7 @@ import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Scheme
 import online.qubiteapp.app.ink.model.Table
@@ -90,6 +91,22 @@ class AgentTest : ServerTest() {
             assertEquals("не поместилось — новый лист", 3, on { it.doc.pages.size }); assertTrue("своё не тронуто", on { it.doc.pages[2].items.size } == 1)
             press("Что здесь что"); pause(900); shot("n10-pokazal")
             press("Отменить"); until("одним шагом, вместе с листом") { all().size == had + 1 && on { it.doc.pages.size } == 2 }
+        }
+        store.forget(id)
+    }
+
+    /** Несколько дел и два круга: посчитал программой и ответил, провёл маркером по словам, написал на листе. */
+    @Test fun neitCountsMarksAndWrites() {
+        assumeTrue("нет сервера рядом", server())
+        enter(Person("kirill@qubite.test")); val store = InkStore.of(app); val id = book(store)
+        edit(id) {
+            val had = items.size
+            press("Нейт, агент в тетради"); ask("посчитай программой сумму от 1 до 100"); assertNotNull(heard("Посчитал: 5050")); assertNotNull("продолжил сам", heard("Вышло 5050."))
+            ask("выдели главное"); until("маркер на листе", 40_000) { items.any { it is InkStroke && it.pen == PenKind.Highlighter } }
+            until("перо ушло", 40_000) { !on { it.view.stage.busy } }; assertNotNull(heard("Выделил: «закон гука")); shot("n11-vydelil")
+            val line = items.filterIsInstance<InkStroke>().single { it.pen == PenKind.Highlighter }; val words = items.filterIsInstance<TextBox>().first(); assertTrue("по словам: ${line.bounds} — ${words.bounds}", line.bounds.touches(words.bounds) && line.bounds.width < 500f)
+            val before = items.size; ask("напиши закон"); assertNotNull(heard("Написал: Закон Гука", 60_000)); until("перо ушло", 40_000) { !on { it.view.stage.busy } }; assertTrue("почерком или печатно", items.size > before)
+            press("Отменить"); press("Отменить"); until("каждый ответ — свой шаг") { items.size == had }
         }
         store.forget(id)
     }

@@ -36,11 +36,17 @@ class Easel private constructor(private val box: JavaScriptIsolate) : AutoClosea
         if (answer == null) { broken = true; close(); return Made(emptyList(), "программа не ответила") }
         return try { JSONObject(answer).let { Made(it.getJSONArray("made").objects().mapNotNull(Shape::of), it.optString("error")) } } catch (error: JSONException) { Made(emptyList(), error.message.orEmpty()) }
     }
+    /** Посчитать программой целиком: что она напечатала и на чём споткнулась. */
+    suspend fun calc(code: String): Pair<String, String> {
+        val answer = try { withTimeoutOrNull(CALC_MS) { box.evaluateJavaScriptAsync("calc(${JSONObject.quote(code)})").await() } } catch (error: JavaScriptException) { return "" to error.message.orEmpty() }
+        return if (answer == null) "" to "программа считала дольше ${CALC_MS / 1000} секунд" else JSONObject(answer).let { it.optString("said") to it.optString("error") }
+    }
     override fun close() = box.close()
 
     companion object {
         private const val TAG = "QubiteEasel"
         private const val LINE_MS = 1_500L
+        private const val CALC_MS = 6_000L
         private const val HEAP = 48L * 1024 * 1024
         private val lock = Mutex()
         /** Процесс песочницы у приложения один и живёт дальше: второй рисунок начинается сразу. */

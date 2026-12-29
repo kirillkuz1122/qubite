@@ -56,6 +56,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.agent.Agent
+import online.qubiteapp.app.ink.agent.Done
+import online.qubiteapp.app.ink.agent.Order.Kind
 import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.hand.HandPanel
@@ -86,7 +88,7 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
     val c = LocalColors.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     var question by remember { mutableStateOf("") }
     var hand by remember { mutableStateOf<HandWriting?>(null) }; var cleared by remember { mutableIntStateOf(0) }
-    val busy = agent.asked != null; val works = busy || agent.drawing != null; val blank = agent.turns.isEmpty() && !busy && agent.problem == null
+    val busy = agent.asked != null; val works = busy || agent.working != null; val blank = agent.turns.isEmpty() && !busy && agent.problem == null
     // Панель на виду — ответ уже не новость.
     LaunchedEffect(agent.fresh) { agent.fresh = false }
     LaunchedEffect(question.isNotEmpty() || hand != null) { agent.heard = question.isNotEmpty() || hand != null }
@@ -141,7 +143,7 @@ private const val SHOW = "Нарисуй это на листе, чтобы бы
 private fun status(agent: Agent, sheet: Int) = when {
     agent.asked != null -> if (agent.words.isEmpty()) "${agent.doing}…" else "Отвечает"
     agent.mood == Mood.Listen -> "Слушает"
-    agent.drawing != null -> "Рисует на листе. Коснись рисунка — появится сразу"
+    agent.working != null -> "Работает на листе. Коснись рисунка — появится сразу"
     agent.cut != null -> "Смотрит на обведённое"
     sheet > 0 -> "Знает всю тетрадь, смотрит на лист $sheet"
     else -> "Знает весь черновик"
@@ -185,10 +187,9 @@ private fun Talk(agent: Agent, modifier: Modifier) {
                 DotIcon(DotIcons.Agent, c.orangeInk); QText(turn.done.ifEmpty { "Передал агенту Qubite, жду его ответа" }, QText.small, if (turn.done.isEmpty()) c.mute else c.ink, Modifier.weight(1f))
                 if (turn.done.isEmpty()) Loader()
             }
-            for (one in turn.drawn) if (one.problem.isEmpty()) Work(DotIcons.Eye, one.order.name, "Показать на листе") { agent.show(one) }
-                else Work(DotIcons.Turn, "Не вышло: ${one.order.name}. ${one.problem.replaceFirstChar(Char::uppercase)}. Коснись — попробую ещё раз", "Нарисовать ещё раз", bad = true) { agent.ask("Нарисуй ещё раз: ${one.order.name}") }
-            if (n == agent.turns.lastIndex) agent.drawing?.takeIf { it.isNotEmpty() }?.let { Work(DotIcons.Ink, it) }
-            if (n == agent.turns.lastIndex && agent.asked == null && agent.drawing == null && turn.answer.isNotEmpty() && turn.drawn.isEmpty()) Row {
+            for (one in turn.did) Work(one, agent)
+            if (n == agent.turns.lastIndex) agent.working?.takeIf { it.isNotEmpty() }?.let { Work(DotIcons.Ink, it, going = true) }
+            if (n == agent.turns.lastIndex && agent.asked == null && agent.working == null && turn.answer.isNotEmpty() && turn.did.isEmpty()) Row {
                 QButton("На лист", { agent.print(turn.answer) }, kind = ButtonKind.Quiet)
                 QButton("Почерком", { agent.write(turn.answer) }, kind = ButtonKind.Quiet)
                 if (turn.want != null) QButton("Глубже", agent::deeper, kind = ButtonKind.Quiet)
@@ -199,13 +200,25 @@ private fun Talk(agent: Agent, modifier: Modifier) {
     }
 }
 
-/** Что он нарисовал на листе: касание — [does]; без него — рисует сейчас. */
+/** Сделанное на листе; коснулись — покажет где, а не вышло — попробует ещё раз. */
 @Composable
-private fun Work(icon: FloatArray, text: String, label: String = "", bad: Boolean = false, does: (() -> Unit)? = null) {
+private fun Work(one: Done, agent: Agent) {
+    val kind = one.order.kind
+    when {
+        kind == Kind.Look || kind == Kind.Sheet && one.ok -> {}
+        kind == Kind.Code -> Work(DotIcons.Graph, if (one.note.isNotEmpty()) "Посчитал: ${one.note.lineSequence().first().take(80)}" else "Программа не вышла: ${one.problem}", bad = !one.ok)
+        !one.ok -> Work(DotIcons.Turn, "Не вышло: ${one.order.name}. ${one.problem.replaceFirstChar(Char::uppercase)}", "Попробовать ещё раз", bad = true) { agent.ask("Не вышло «${one.order.name}»: ${one.problem}. Попробуй ещё раз") }
+        else -> Work(when (kind) { Kind.Erase -> DotIcons.Eraser; Kind.Mark -> DotIcons.Highlighter; Kind.Write -> DotIcons.Ink; else -> DotIcons.Eye }, when (kind) { Kind.Erase -> "Стёр: "; Kind.Mark -> "Выделил: "; Kind.Write -> "Написал: "; else -> "" } + one.order.name, "Показать на листе") { agent.show(one) }
+    }
+}
+
+/** Строка о деле: касание — [does]; [going] — делает прямо сейчас. */
+@Composable
+private fun Work(icon: FloatArray, text: String, label: String = "", bad: Boolean = false, going: Boolean = false, does: (() -> Unit)? = null) {
     val c = LocalColors.current
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.panel2).then(if (does == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = does)).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        DotIcon(icon, if (bad) c.redInk else c.orangeInk); QText(text, QText.small, if (does == null) c.mute else c.ink, Modifier.weight(1f))
-        if (does == null) Loader()
+        DotIcon(icon, if (bad) c.redInk else c.orangeInk); QText(text, QText.small, if (going) c.mute else c.ink, Modifier.weight(1f))
+        if (going) Loader()
     }
 }
 

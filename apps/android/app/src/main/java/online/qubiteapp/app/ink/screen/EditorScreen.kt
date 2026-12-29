@@ -316,7 +316,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     Guided(coach?.point, menus, Modifier.fillMaxSize().background(c.bg2)) {
         val wide = maxWidth >= 900.dp
         // На телефоне панель закрывает лист, а смотреть, как он рисует, надо на листе.
-        agent.onDraw = { if (!wide) side.close() }
+        agent.onWork = { if (!wide) side.close() }
         val screenWidth = maxWidth; val screenHeight = maxHeight
         AndroidView({ view }, Modifier.fillMaxSize())
         // Лист отъезжает от боковой панели вместе с ней; на телефоне она закрывает лист целиком — двигать незачем.

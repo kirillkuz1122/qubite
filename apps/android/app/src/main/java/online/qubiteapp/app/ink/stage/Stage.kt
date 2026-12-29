@@ -42,6 +42,9 @@ class Stage(private val view: InkView) {
     /** Нарисовано, но лист об этом ещё не знает: отдаём пачками, чтобы не перерисовывать плитки на каждую черту. */
     private val ready = ArrayList<Job>()
     private var given = 0L
+    /** Стёртое: доля, на которую уже растаяло. */
+    private val melting = ArrayList<Pair<DocPage, InkItem>>()
+    private var melted = 0f
     /** Человек коснулся рисунка: дальше без показа. */
     private var hurry = false
     /** Лист едет за пером, пока человек сам за него не взялся. */
@@ -92,6 +95,10 @@ class Stage(private val view: InkView) {
         for (item in items) queue += Job(page, item, area, long(item))
         if (hurry) rush() else wake()
     }
+    /** Убрать с листа своё, нарисованное раньше: тает на глазах. */
+    fun take(page: DocPage, items: List<InkItem>) { if (act?.put(page, emptyList(), items.mapTo(HashSet()) { it.id }) == true) { melting += items.map { page to it }; melted = 0f; wake() } }
+    /** Всё, что было в очереди, уже на листе. */
+    val still get() = idle && ready.isEmpty()
     /** Больше ничего не будет: дорисовать, что есть, и уйти. */
     fun end() { going = false; wake() }
     /** Дорисовать всё, что известно, сразу. */
@@ -144,9 +151,10 @@ class Stage(private val view: InkView) {
 
     /** Зовётся в начале кадра, до плиток: готовое успевает попасть на лист. false — на сцене пусто. */
     fun advance(): Boolean {
-        if (act == null && stylus.gone && ripple.gone) { last = 0; speed = 1f; return false }
+        if (act == null && stylus.gone && ripple.gone && melting.isEmpty()) { last = 0; speed = 1f; return false }
         // Кадр бывает долгим: рисунок всё равно идёт по часам, но после паузы не перескакивает.
         val time = System.nanoTime(); val dt = if (last == 0L) 0f else ((time - last) / 1e6f).coerceAtMost(LONGEST_MS); last = time; clock += dt
+        if (melting.isNotEmpty()) { melted += dt / MELT_MS; if (melted >= 1) melting.clear() }
         val left = (now?.let { it.long - spent } ?: 0f) + queue.sumOf { it.long + 45.0 }.toFloat()
         speed = Tempo.ease(speed, Tempo.speed(left, going), dt)
         var budget = dt * speed
@@ -188,6 +196,7 @@ class Stage(private val view: InkView) {
     /** Недорисованное и волны под пером. */
     fun draw(canvas: Canvas) {
         place?.takeIf { !ripple.gone }?.let { (page, area) -> view.onPaper(canvas, page) { ripple.draw(canvas, area, tip.first, tip.second, clock, if (blank) 330f else 150f, view.isDark(page)) } }
+        if (melting.isNotEmpty()) canvas.saveLayerAlpha(null, (255 * (1 - melted)).toInt().coerceIn(0, 255)).let { saved -> for ((page, item) in melting) view.onPaper(canvas, page) { view.painter.draw(canvas, item, view.scale, view.isDark(page)) }; canvas.restoreToCount(saved) }
         for (job in ready) view.onPaper(canvas, job.page) { view.painter.draw(canvas, job.item, view.scale, view.isDark(job.page)) }
         now?.takeIf { spent > 0 }?.let { job -> view.onPaper(canvas, job.page) { part(canvas, job.item, (spent / job.long).coerceIn(0f, 1f), view.isDark(job.page)) } }
     }
@@ -212,5 +221,5 @@ class Stage(private val view: InkView) {
     }
     private fun framed(canvas: Canvas, f: Frame) { canvas.translate(f.cx, f.cy); canvas.rotate(Math.toDegrees(f.angle.toDouble()).toFloat()); canvas.translate(-f.width / 2, -f.height / 2) }
 
-    private companion object { const val GIVE_NS = 180_000_000L; const val LONGEST_MS = 250f }
+    private companion object { const val GIVE_NS = 180_000_000L; const val LONGEST_MS = 250f; const val MELT_MS = 320f }
 }
