@@ -42,8 +42,8 @@ pub fn preview_zip(bytes: &[u8]) -> Option<DocPreview> {
     }
 
     // 1. Встроенная миниатюра Word / PowerPoint / Excel / LibreOffice.
-    // Держим общий бюджет распаковки миниатюр на весь архив, чтобы тысячи одноимённых
-    // битых записей в ZIP не могли занять гигабайты памяти и CPU.
+    // Ограничиваем и число попыток (до 2), и бюджет сжатых + распакованных байт на весь архив,
+    // чтобы битые или перекрывающиеся записи ZIP не могли занять CPU/память.
     const THUMBS: &[&str] = &[
         "docprops/thumbnail.jpeg",
         "docprops/thumbnail.jpg",
@@ -53,28 +53,34 @@ pub fn preview_zip(bytes: &[u8]) -> Option<DocPreview> {
         "thumbnails/thumbnail.jpg",
     ];
     let mut thumb_budget = MAX_THUMB_UNPACK;
+    let mut comp_budget = MAX_THUMB_UNPACK;
+    let mut thumb_tries = 0usize;
     let mut seen_offsets = std::collections::HashSet::new();
     for entry in &entries {
-        if thumb_budget == 0 {
+        if thumb_budget == 0 || comp_budget == 0 || thumb_tries >= 2 {
             break;
         }
         let low = entry.name.to_ascii_lowercase();
         if THUMBS.contains(&low.as_str())
+            && entry.comp_size <= comp_budget
             && seen_offsets.insert(entry.local_offset)
-            && let Some(data) = read_entry(bytes, entry, thumb_budget)
         {
-            thumb_budget = thumb_budget.saturating_sub(data.len().max(1));
-            if data.starts_with(&[0xff, 0xd8, 0xff]) {
-                return Some(DocPreview::Image {
-                    ext: ".jpg",
-                    bytes: data,
-                });
-            }
-            if data.starts_with(b"\x89PNG\r\n\x1a\n") {
-                return Some(DocPreview::Image {
-                    ext: ".png",
-                    bytes: data,
-                });
+            thumb_tries += 1;
+            comp_budget = comp_budget.saturating_sub(entry.comp_size.max(1));
+            if let Some(data) = read_entry(bytes, entry, thumb_budget) {
+                thumb_budget = thumb_budget.saturating_sub(data.len().max(1));
+                if data.starts_with(&[0xff, 0xd8, 0xff]) {
+                    return Some(DocPreview::Image {
+                        ext: ".jpg",
+                        bytes: data,
+                    });
+                }
+                if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    return Some(DocPreview::Image {
+                        ext: ".png",
+                        bytes: data,
+                    });
+                }
             }
         }
     }
@@ -335,6 +341,8 @@ fn strip_rtf(input: &str) -> String {
                         || rest.starts_with("\\colortbl")
                         || rest.starts_with("\\stylesheet")
                         || rest.starts_with("\\info")
+                        || rest.starts_with("\\pict")
+                        || rest.starts_with("\\object")
                         || rest.starts_with("\\*")
                     {
                         skip_depth = Some(depth);
@@ -986,12 +994,18 @@ fn read_entry(bytes: &[u8], entry: &ZipEntry, limit: usize) -> Option<Vec<u8>> {
     }
 }
 
-/// Распаковка сырого потока DEFLATE (RFC 1951) с жёстким пределом `limit` байт.
+/// Распаковка сырого потока DEFLATE (RFC 1951) с жёстким пределом `limit` байт и числа блоков.
 fn inflate_raw_prefix(data: &[u8], limit: usize) -> Option<Vec<u8>> {
+    const MAX_DEFLATE_BLOCKS: usize = 4096;
     let mut reader = BitReader::new(data);
     let mut out = Vec::with_capacity(limit.min(8192));
+    let mut blocks = 0usize;
 
     loop {
+        blocks += 1;
+        if blocks > MAX_DEFLATE_BLOCKS {
+            return None;
+        }
         let bfinal = reader.read_bits(1)?;
         let btype = reader.read_bits(2)?;
         match btype {
@@ -1340,6 +1354,17 @@ mod tests {
         };
         assert!(rtf_cp1251.contains(">RTF<"));
         assert!(rtf_cp1251.contains("Привет"));
+
+        // Встроенная картинка `{\pict ...}` пропускается и не вытесняет текст документа.
+        let rtf_with_pict = format!(
+            "{{\\rtf1\\ansi {{\\pict\\pngblip {}}}Visible document body}}",
+            "89504e47".repeat(600)
+        );
+        let Some(DocPreview::Svg(rtf_body)) = preview_text(rtf_with_pict.as_bytes()) else {
+            panic!("expected rtf body after pict");
+        };
+        assert!(rtf_body.contains("Visible document body"));
+        assert!(!rtf_body.contains("89504e47"));
 
         assert!(preview_text(b"\x00\x01\x02\x03binary").is_none());
     }

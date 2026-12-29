@@ -978,7 +978,9 @@ async fn finish_upload(state: &AppState, id: Uuid) -> Result<(), ApiError> {
     }
     sqlx::query(
         "INSERT INTO drive_blobs (sha256, size, look) VALUES ($1, $2, $3) \
-         ON CONFLICT (sha256) DO NOTHING",
+         ON CONFLICT (sha256) DO UPDATE \
+         SET look = 'wait', look_tries = 0, look_error = NULL \
+         WHERE drive_blobs.look = 'none' AND EXCLUDED.look = 'wait'",
     )
     .bind(actual.0.as_slice())
     .bind(row.size)
