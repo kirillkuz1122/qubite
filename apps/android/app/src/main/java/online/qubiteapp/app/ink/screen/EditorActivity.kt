@@ -212,7 +212,7 @@ class EditorActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (!::view.isInitialized || topic != null) return
-        view.tape = if (InkSettings.of(this).tapes) GestureTape(application as QubiteApp, resources.displayMetrics.density) else null
+        view.record = if (InkSettings.of(this).tapes) GestureTape(application as QubiteApp, resources.displayMetrics.density) else null
         live.start()
         // Сколько комментариев ждут ответа — видно на кнопке; нет сети — кнопка просто без числа.
         if (store[doc.id]?.created == true) lifecycleScope.launch { comments.load() }
@@ -221,7 +221,7 @@ class EditorActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!::view.isInitialized) return
-        view.finish(); view.tape?.flush()
+        view.finish(); view.record?.flush()
         live.stop()
         if (topic != null) return
         val saved = doc.flush(); val id = doc.id
