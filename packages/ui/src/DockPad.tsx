@@ -184,9 +184,18 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
         if (editing.current) {
           if (press.from === null) stop();
           else carry();
+        } else if (live.current.open) {
+          const grid = host!.querySelector<HTMLElement>('.q-pad-grid');
+          const scrolls =
+            !!grid &&
+            grid.scrollHeight > grid.clientHeight + 1 &&
+            press.button.hasAttribute('data-pad');
+          // Плитки не помещаются по высоте — отдаём палец прокрутке браузера.
+          if (scrolls) stop();
+          else slide();
         }
-        // Панель уже открыта — палец просто ведут по плиткам. Вбок от дока — тащат его подсветку.
-        else if (live.current.open || (live.current.enabled && dy <= -PULL)) slide();
+        // Панель закрыта: вверх — открыть её, вбок — тащить подсветку дока.
+        else if (live.current.enabled && dy <= -PULL) slide();
         else if (Math.abs(dx) > -dy) stop();
       }
       if (press?.mode === 'carry') {
