@@ -535,11 +535,28 @@ pub async fn call(
     reason: Option<&str>,
     batch: Option<Uuid>,
 ) -> Result<Outcome> {
+    call_with_drive(pool, who, tool, arguments, reason, batch, None).await
+}
+
+/// То же, что [`call`], но с доступом к хранилищу «Диска» для чтения файлов (`drive.read`).
+pub async fn call_with_drive(
+    pool: &PgPool,
+    who: &Who,
+    tool: &str,
+    arguments: Value,
+    reason: Option<&str>,
+    batch: Option<Uuid>,
+    blobs: Option<&dyn crate::drive::BlobReader>,
+) -> Result<Outcome> {
     if matches!(
         tool,
         crate::opportunities::SUGGEST_TOOL | crate::opportunities::ADD_TOOL
     ) {
         let action = crate::opportunities::write(pool, who, tool, arguments, reason, batch).await?;
+        return Ok(Outcome::Done(Box::new(action)));
+    }
+    if crate::drive::is_write_tool(tool) {
+        let action = crate::drive::write(pool, who, tool, arguments, reason, batch).await?;
         return Ok(Outcome::Done(Box::new(action)));
     }
     if tool == crate::digest::TOOL {
@@ -566,6 +583,11 @@ pub async fn call(
     let mut pooled = pool.acquire().await?;
     let conn = &mut *pooled;
     let (summary, steps) = match tool {
+        tool if crate::drive::is_read_tool(tool) => {
+            return Ok(Outcome::Read(
+                crate::drive::read(conn, who, tool, arguments, blobs).await?,
+            ));
+        }
         "task.get" => {
             let TaskRef { task_id } = args(tool, arguments)?;
             can_read(conn, who, qubite_planner::MODULE).await?;
