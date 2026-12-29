@@ -38,7 +38,7 @@ object Count {
 
     /** 0,1 + 0,2 — это 0,3, а не 0,30000000000000004. */
     private fun round(v: Double) = java.math.BigDecimal(v).round(java.math.MathContext(12)).toDouble()
-    private const val SIGNS = "+-−–·×*:/÷^√²³⁴⁵⁶⁷⁸⁹()"
+    private const val SIGNS = "+-−–·×*:/÷^√⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ()"
     private val NUMBER = Regex("""[-−]?\d+([.,]\d+)?""")
     private val GIVEN = Regex("""(\p{L}[₀-₉0-9]?)\s*=\s*([-−]?\s?\d+(?:[.,]\d+)?)""")
 }

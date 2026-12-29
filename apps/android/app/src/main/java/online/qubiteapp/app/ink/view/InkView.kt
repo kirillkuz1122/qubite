@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.dev.GestureTape
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.engine.Brushes.point
 import online.qubiteapp.app.ink.engine.FloodFill
@@ -147,8 +148,28 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var swipe = Swipe.No
     /** Сколько места справа занимает боковая панель, px: лист отъезжает от неё. */
     var rightInset = 0f
-        set(value) { if (field != value) { field = value; if (fitted) { constrain(); settle() }; postInvalidateOnAnimation() } }
+        set(value) {
+            if (field == value) return
+            if (field == 0f) loose = scale
+            field = value
+            if (fitted) { beside(); constrain(); settle() }
+            if (value == 0f) loose = 0f
+            postInvalidateOnAnimation()
+        }
     private val room get() = width - rightInset
+    /** Каким был масштаб до панели; 0 — её нет или с тех пор масштаб меняли сами. */
+    private var loose = 0f
+    /** Лист был виден по ширине целиком — таким он и останется рядом с панелью, а уйдёт она — вернётся прежний размер. */
+    private fun beside() {
+        val pads = dp(16f) * 2
+        if (loose == 0f || doc.canvas || loupe || doc.widest * loose + pads > width) return
+        val next = minOf(loose, (room - pads) / doc.widest)
+        if (next <= 0 || abs(next - scale) < 1e-4f) return
+        val k = next / scale; val middle = (height + topInset) / 2f
+        ty = middle - (middle - ty) * k; scale = next
+        zooming = true; removeCallbacks(rested); postDelayed(rested, REST_MS)
+    }
+    private val rested = Runnable { calm() }
     /** Лупу сдвинули пальцем. */
     var onSlide: () -> Unit = {}
     /** Место листа, которое сейчас в лупе. */
@@ -461,6 +482,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 ty = (height + topInset) / 2f - content.cy * scale
             } else { tx = dp(24f); ty = topInset + dp(24f) }
         } else { tx = room / 2f; ty = topInset + dp(16f) }
+        if (rightInset > 0) { loose = scale; beside(); constrain() }
         settle()
         aimed?.let { aimed = null; it() }
     }
@@ -752,8 +774,17 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun isPen(e: MotionEvent, i: Int) = e.getToolType(i).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
     private fun isMouse(e: MotionEvent, i: Int) = e.getToolType(i) == MotionEvent.TOOL_TYPE_MOUSE
 
+    /** Запись касаний для разработки; null — выключена. */
+    var tape: GestureTape? = null
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        handle(e)
+        tape?.touch(e)
+        return true
+    }
+
+    private fun handle(e: MotionEvent) {
         val i = e.actionIndex
         gazeAt(e)
         when (e.actionMasked) {
@@ -789,7 +820,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             // Жест тремя пальцами планшет иногда забирает себе (снимок экрана): что успели, то и сделали. А ладонь под пером он убирает сам.
             MotionEvent.ACTION_CANCEL -> { if (trio.on && !trio.careful) unpinch(); trio.start(careful = false); abort(); stopFingers() }
         }
-        return true
     }
 
     /** Когда нажали кнопку пера над экраном; 0 — не нажимали или пером уже коснулись. */
@@ -797,7 +827,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (isPen(event, 0)) {
-            proximity.hovered(event.eventTime); gazeAt(event)
+            proximity.hovered(event.eventTime); gazeAt(event); tape?.hover(event)
             hover = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else event.x to event.y
             if (settings.tool.traces) postInvalidateOnAnimation()
             val down = event.buttonState and PEN_BUTTONS != 0
@@ -930,7 +960,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val next = (scale * span / oldSpan).coerceIn(minScale, maxScale)
             val k = next / scale
             tx = focusX - (oldX - tx) * k; ty = focusY - (oldY - ty) * k
-            scale = next
+            scale = next; loose = 0f
             zooming = true
             if (abs(k - 1) > .02f) tapMoved = true
         } else { tx += focusX - oldX; ty += focusY - oldY }
@@ -959,6 +989,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         pinched = true; tapMoved = true
         // Рядом перо, а копировать или вставлять нечего — скорее всего, это легла ладонь: молчим.
         if (doc.closed || careful && held(pull > 0).isEmpty()) return
+        tape?.said(if (pull > 0) "paste" else "copy")
         if (pull > 0) paste(trio.x, trio.y) else copyOut()
     }
 
@@ -1754,6 +1785,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val TAP_MS = 280L
         /** Три пальца легли за это время — это жест, а не ладонь. */
         const val TOGETHER_MS = 600L
+        /** Панель приехала: через столько лист рисуется начисто в новом размере. */
+        const val REST_MS = 150L
         /** Пятно касания больше этого, dp, — ладонь, а не палец. */
         const val PALM = 130f
         /** Больше предметов под пальцами не рисуем. */

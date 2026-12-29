@@ -33,8 +33,8 @@ import org.json.JSONObject
  * установку. Подпись проверяет Android: чужой APK поверх Qubite не встанет.
  */
 object Updates {
-    /** [number] — номер сборки: последнее число метки `android-v0.2.N`. */
-    class Update(val name: String, val number: Int, val url: String, val size: Long, val sha256: String?)
+    /** [number] — номер сборки: последнее число метки `android-v0.2.N`. [full] — сборка, которая читает уведомления ([PhoneInbox]). */
+    class Update(val name: String, val number: Int, val url: String, val size: Long, val sha256: String?, val full: Boolean = false)
     enum class Step { Quiet, Asking, Fresh, Found, Loading, Installing }
     /** [part] — доля скачанного, [problem] — почему не вышло. */
     data class State(val step: Step = Step.Quiet, val update: Update? = null, val part: Float = 0f, val problem: String? = null) {
@@ -46,6 +46,7 @@ object Updates {
 
     private const val TAG = "QubiteUpdate"
     private const val PREFIX = "android-v"
+    private const val FULL = "-full"
     /** Само проверяется не чаще. */
     private const val OFTEN = 3 * 3_600_000L
     private val now = MutableStateFlow(State())
@@ -60,21 +61,36 @@ object Updates {
         if (asked) now.value = State(Step.Asking)
         now.value = withContext(Dispatchers.IO) {
             try {
-                val list = http.newCall(Request.Builder().url(RELEASES).build()).execute().use { if (it.isSuccessful) JSONArray(it.body.string()) else throw IOException("GitHub ответил ${it.code}") }
+                val list = releases()
                 prefs(context).edit().putLong("asked", System.currentTimeMillis()).apply()
-                newest(list)?.takeIf { it.number > BuildConfig.VERSION_CODE }?.let { State(Step.Found, it) } ?: if (asked) State(Step.Fresh) else before
+                newest(list, PhoneInbox.able(context))?.takeIf { it.number > BuildConfig.VERSION_CODE }?.let { State(Step.Found, it) } ?: if (asked) State(Step.Fresh) else before
             } catch (error: IOException) { Log.i(TAG, "не проверено: ${error.message}"); if (asked) State(problem = "Не получилось проверить: нет связи с GitHub") else before }
             catch (error: JSONException) { Log.w(TAG, "непонятный ответ", error); if (asked) State(problem = "Не получилось проверить: непонятный ответ") else before }
         }
     }
 
-    /** Свежий выпуск приложения среди всех выпусков репозитория. */
-    fun newest(list: JSONArray): Update? = list.objects().filter { it.getString("tag_name").startsWith(PREFIX) && !it.optBoolean("draft") }.mapNotNull { release ->
+    private fun releases() = http.newCall(Request.Builder().url(RELEASES).build()).execute().use { if (it.isSuccessful) JSONArray(it.body.string()) else throw IOException("GitHub ответил ${it.code}") }
+
+    /** Свежий выпуск приложения среди всех выпусков репозитория: обычная сборка или полная ([full]), а если такой нет — какая есть. */
+    fun newest(list: JSONArray, full: Boolean = false): Update? = list.objects().filter { it.getString("tag_name").startsWith(PREFIX) && !it.optBoolean("draft") }.mapNotNull { release ->
         val name = release.getString("tag_name").removePrefix(PREFIX); val number = name.substringAfterLast('.').toIntOrNull() ?: return@mapNotNull null
-        release.getJSONArray("assets").objects().firstOrNull { it.getString("name").endsWith(".apk") }?.let {
-            Update(name, number, it.getString("browser_download_url"), it.optLong("size"), it.optString("digest").removePrefix("sha256:").takeIf { sum -> sum.length == 64 })
+        val all = release.getJSONArray("assets").objects().filter { it.getString("name").endsWith(".apk") }
+        (all.firstOrNull { (FULL in it.getString("name")) == full } ?: all.firstOrNull())?.let {
+            Update(name, number, it.getString("browser_download_url"), it.optLong("size"), it.optString("digest").removePrefix("sha256:").takeIf { sum -> sum.length == 64 }, FULL in it.getString("name"))
         }
     }.maxByOrNull { it.number }
+
+    /** Поставить поверх полную сборку — ту, что читает уведомления: самую новую, а новее нет — такую же, как стоит. */
+    suspend fun complete(app: QubiteApp) {
+        if (RELEASES.isEmpty() || now.value.busy) return
+        now.value = State(Step.Asking)
+        now.value = withContext(Dispatchers.IO) {
+            try { newest(releases(), full = true)?.takeIf { it.full && it.number >= BuildConfig.VERSION_CODE }?.let { State(Step.Found, it) } ?: State(problem = "Полной сборки этой версии пока нет") }
+            catch (error: IOException) { Log.i(TAG, "полная сборка: ${error.message}"); State(problem = "Не получилось: нет связи с GitHub") }
+            catch (error: JSONException) { Log.w(TAG, "непонятный ответ", error); State(problem = "Не получилось: непонятный ответ") }
+        }
+        if (now.value.update != null) install(app)
+    }
 
     /** Скачать найденное и поставить. Android закроет приложение и вернёт уже новым; первый раз он спросит разрешение. */
     fun install(app: QubiteApp) {

@@ -184,7 +184,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
         }
     }
     /** Напечатать на листе: под тем, о чём спрашивали. */
-    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, readable(text)) }
+    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, readable(text.lines().filterNot { it.trimStart().startsWith("```") }.joinToString("\n"))) }
 
     // ------------------------------------------------------------ задачи с местом на листе
 

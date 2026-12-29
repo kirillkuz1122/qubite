@@ -44,6 +44,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // Полная сборка читает уведомления планшета, обычная — нет (src/notices/AndroidManifest.xml).
+    if (hasProperty("notices")) sourceSets.getByName("release").manifest.srcFile("src/notices/AndroidManifest.xml")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

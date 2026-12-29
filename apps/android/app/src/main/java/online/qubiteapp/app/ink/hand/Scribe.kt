@@ -273,11 +273,20 @@ class Pages(private val scribe: Scribe, private val head: Scribe, private val he
     /** [place] — место на листе номер n: первый начинается под написанным, остальные — с начала. Ответ — штрихи по листам. */
     fun lay(notes: List<Note>, place: (Int) -> Place): List<List<InkStroke>> {
         val pages = ArrayList<ArrayList<InkStroke>>().apply { add(ArrayList()) }; var at = place(0); var y = at.top
-        fun down() { y += at.step; if (y > at.bottom) { pages.add(ArrayList()); at = place(pages.size - 1); y = at.top } }
+        fun turn() { pages.add(ArrayList()); at = place(pages.size - 1); y = at.top }
+        fun down() { y += at.step; if (y > at.bottom) turn() }
+        fun fits(rows: Int) = y + at.step * (rows - 1) <= at.bottom
+        // Лист дописан почти до конца, и строка на него уже не встанет: начинаем со следующего.
+        if (!fits(1)) turn()
         fun put(row: Scribe.Row, x: Float) { pages.last() += row.strokes.map { it.turned(Turn.move(x, y)) } }
         for ((n, note) in notes.withIndex()) {
             val hand = if (note.kind == Note.Kind.Head) head else scribe; val indent = if (note.kind == Note.Kind.Item) height * 1.8f else if (note.kind == Note.Kind.Formula) height * 3 else 0f
-            if (note.kind == Note.Kind.Head && n > 0) down()
+            if (note.kind == Note.Kind.Head) {
+                if (n > 0 && y > at.top) down()
+                // Заголовок не остаётся внизу листа один: с ним уходят и заголовки под ним, и две строки текста.
+                val heads = notes.drop(n).takeWhile { it.kind == Note.Kind.Head }.size
+                if (pages.last().isNotEmpty() || n == 0) if (!fits(heads * 2 - 1 + if (n + heads < notes.size) 2 else 0)) turn()
+            }
             if (note.kind == Note.Kind.Item) put(scribe.write("–"), at.left)
             var line = ""; val rows = ArrayList<String>(); val room = { at.right - at.left - indent }
             for (word in note.text.split(' ').filter { it.isNotEmpty() }) {

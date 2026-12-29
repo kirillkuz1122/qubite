@@ -117,6 +117,8 @@ internal fun plainMath(text: String): String {
         // `10⁻³` → `10^-3`: показатель со знаком разберёт сама степень.
         val power = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ".indexOf(c)
         if (power >= 0) { if (!up) out.append('^'); out.append("0123456789+-n"[power]); up = true; continue }
+        // Число сразу за показателем — уже не показатель: 2²5 — это 2²·5.
+        if (up && c.isDigit()) out.append('*')
         up = false
         val low = "₀₁₂₃₄₅₆₇₈₉".indexOf(c)
         out.append(when {

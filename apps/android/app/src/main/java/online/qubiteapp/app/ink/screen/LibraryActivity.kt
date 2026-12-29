@@ -67,6 +67,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.BuildConfig
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.InkSettings
@@ -79,6 +80,8 @@ import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
 import online.qubiteapp.app.ink.tour.TourOffer
 import online.qubiteapp.app.ink.tour.TourSheet
+import online.qubiteapp.app.shell.UpdateCard
+import online.qubiteapp.app.shell.Updates
 import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.Chip
@@ -89,6 +92,7 @@ import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.NarrowPitch
+import online.qubiteapp.app.ui.Notice
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
@@ -169,6 +173,9 @@ class LibraryActivity : ComponentActivity() {
         // Обучение предлагаем один раз; дальше оно ждёт за значком и в «Ещё».
         var offer by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { if (!settings.toured) { delay(OFFER_MS); offer = true } }
+        // Рисуют, не заходя на главную, — о новой версии сказать и здесь.
+        val news by Updates.state.collectAsState(); var later by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { Updates.check(applicationContext) }
         fun offered(yes: Boolean) { settings.toured = true; offer = false; tour = yes }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::importPdf) }
 
@@ -209,7 +216,7 @@ class LibraryActivity : ComponentActivity() {
                         sync == InkSync.State.Busy -> "обмениваюсь с компьютером…"
                         sync == InkSync.State.Error -> "часть рисунков ещё не отправлена, попробую снова"
                         else -> "тетради и черновики · видны на компьютере"
-                    },
+                    } + " · версия ${BuildConfig.VERSION_NAME}",
                     QText.small, c.mute, Modifier.padding(top = 8.dp, bottom = 24.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -239,6 +246,7 @@ class LibraryActivity : ComponentActivity() {
             }
 
             Keep(offer) { Bar(Modifier.navigationBarsPadding().padding(16.dp)) { TourOffer({ offered(true) }) { offered(false) } } }
+            Keep(!later && !offer && news.update != null) { Notice({ later = true }) { UpdateCard(news, { Updates.install(application as QubiteApp) }) { later = true } } }
             Keep(tour) { TourSheet(this@LibraryActivity, settings, wide) { tour = false } }
             Keep(adding) { Sheet("Новый рисунок", { adding = false }, wide) {
                 var paper by remember { mutableStateOf(settings.paper) }

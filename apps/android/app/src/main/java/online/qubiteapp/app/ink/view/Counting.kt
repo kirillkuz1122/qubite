@@ -178,10 +178,9 @@ class Counting(private val context: Context, private val view: InkView, private 
         val low = tall.takeLast(2).map { it.bottom }.average().toFloat(); val x = sign.right + high * .35f; val pen = mark.last()
         val hand = withContext(MyHand.shade) { MyHand.hand(context) }
         val place = Place(pen.place.layer, key, born = System.currentTimeMillis(), by = By.Machine)
-        val items = if (answer.any { it.isDigit() && hand.find(it) == null }) print(answer, x, low, high, place) else {
-            val look = Scribe.Look(high / RISE, settings.scribeManner, COLOR, pen.pen, pen.size, settings.scribePress, settings.scribeSmooth)
-            Scribe(hand, look, key.hashCode()).write(answer).strokes.map { it.turned(Turn.move(x, low)).at(place) }
-        }
+        val scribe = Scribe(hand, Scribe.Look(high / RISE, settings.scribeManner, COLOR, pen.pen, pen.size, settings.scribePress, settings.scribeSmooth), key.hashCode())
+        // Не хватает хотя бы одной цифры или буквы единицы — весь ответ печатными: «19,6» вместо «19,6 Н» — другой ответ.
+        val items = if (scribe.missing(answer).isNotEmpty()) print(answer, x, low, high, place) else scribe.write(answer).strokes.map { it.turned(Turn.move(x, low)).at(place) }
         val room = items.map { it.bounds }.reduce(Box::union); val own = (body + mark).mapTo(HashSet()) { it.place.born }
         // За край листа не пишем и на написанное не ложимся: там уже ответил сам человек — рукой или печатными буквами.
         if (!view.fits(page, room) || page.items.any { it.place.group != key && it.place.born !in own && written(it).any(room::touches) }) { done -= key; drop(page, key); return }
@@ -197,7 +196,7 @@ class Counting(private val context: Context, private val view: InkView, private 
         else -> emptyList()
     }
 
-    /** Пока почерк неизвестен — печатными цифрами. */
+    /** Пока почерк неизвестен — печатными знаками. */
     private fun print(answer: String, x: Float, low: Float, high: Float, place: Place): List<InkItem> {
         val size = high * 1.35f; val width = RichText.width(answer, size, size * answer.length); val height = RichText.height(answer, size, width)
         return listOf(TextBox(answer, size, COLOR, Frame(x + width / 2, low - high / 2, width, height), place = place))

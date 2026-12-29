@@ -227,6 +227,21 @@ class ScribeTest {
         assertTrue("движение руки осталось при штрихе", smooth.filter { it.count > 4 }.all { it.raw != null })
     }
 
+    /** Заголовок не остаётся внизу листа без своего текста — и два заголовка подряд тоже. */
+    @Test fun headingGoesWithItsText() {
+        val place = { n: Int -> Pages.Place(50f, 900f, if (n == 0) 100f else 60f, 300f, 40f) }
+        fun rows(text: String) = Pages(scribe(), scribe(), 15f).lay(Note.parse(text), place).map { page -> page.map { ((it.tight.bottom + 15f) / 40f).toInt() }.distinct().size }
+        // На первом листе шесть строк: четыре заняты, заголовку с текстом места уже нет.
+        val body = List(4) { "тело движется" }.joinToString("\n")
+        assertEquals("заголовок ушёл к своему тексту", 2, rows("$body\n# Закон\nсила тока").size)
+        val pages = Pages(scribe(), scribe(), 15f).lay(Note.parse("$body\n# Закон\n## Ома\nсила тока"), place)
+        assertTrue("на первом листе только текст", pages[0].box()!!.bottom < 100f + 3 * 40f + 25f); assertEquals(2, pages.size)
+        assertEquals("последнему заголовку хватает одной строки", 1, rows("тело\n# Закон").size)
+        // Лист дописан до самого низа: первым идёт пустой список, писать начинаем на следующем.
+        val full = Pages(scribe(), scribe(), 15f).lay(Note.parse("сила тока")) { n -> Pages.Place(50f, 900f, if (n == 0) 320f else 60f, 300f, 40f) }
+        assertTrue(full.size == 2 && full[0].isEmpty() && full[1].isNotEmpty())
+    }
+
     @Test fun textFlowsOverLinesAndSheets() {
         val notes = Note.parse("# Закон Ома\nСила тока на участке цепи прямо пропорциональна напряжению\n- первый пункт\n- второй пункт")
         assertEquals(listOf(Note.Kind.Head, Note.Kind.Text, Note.Kind.Item, Note.Kind.Item), notes.map { it.kind })

@@ -390,7 +390,8 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     }
     // Время — как если бы писали подряд: по нему и появляются буквы.
     var clock = System.currentTimeMillis(); val show = ArrayList<InkItem>()
-    val changes = laid.mapIndexed { i, strokes ->
+    val changes = laid.mapIndexedNotNull { i, strokes ->
+        if (strokes.isEmpty()) return@mapIndexedNotNull null
         val page = free[i]; val layer = page.layer
         val ready = strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock, by = By.Machine)) }
         show += ready; page to checkNotNull(page.content).let { it.with(it.items + ready) }
@@ -398,6 +399,6 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     if (show.isEmpty()) return
     select(null)
     doc.edit(changes)
-    if (at >= 0 && !doc.canvas && used != null && used > first.info.height * .7f) showPage(at)
+    if (at >= 0 && !doc.canvas && used != null && used > first.info.height * .7f) showPage(doc.pages.indexOf(changes.first().first).coerceAtLeast(0))
     onScribed(Timeline(show, quiet = 120))
 }

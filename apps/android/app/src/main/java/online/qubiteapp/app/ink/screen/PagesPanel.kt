@@ -94,7 +94,8 @@ fun ColumnScope.PagesTab(doc: InkDocument, view: InkView, store: InkStore, curre
         QText("Лист ${at + 1}", QText.ui, c.ink)
         QButton("Раньше", { doc.movePage(page.info.id, at - 1) }, kind = ButtonKind.Quiet, enabled = at > 0)
         QButton("Позже", { doc.movePage(page.info.id, at + 1) }, kind = ButtonKind.Quiet, enabled = at < doc.pages.lastIndex)
-        QButton("Новый после", { doc.addPage(at) }, kind = ButtonKind.Quiet)
+        // Открываем его сразу: иначе кажется, что ничего не случилось, и листы копятся.
+        QButton("Новый после", { val made = doc.addPage(at); chosen = made.info.id; view.showPage(doc.pages.indexOf(made)) }, kind = ButtonKind.Quiet)
         QButton("Копия", { doc.copyPage(page) }, kind = ButtonKind.Quiet)
         QButton("В корзину", {
             view.select(null); chosen = null; doc.removePage(page)

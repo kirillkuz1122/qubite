@@ -61,13 +61,24 @@ class SumsTest {
         assertNull("не пример", sums.read(row("125=", 30f, 3)) { Count.answer(it) })
     }
 
-    /** Черновик для модели: пример остаётся примером, даже когда плюс похож на умножение, а строка слов — словами. */
+    /** Показатель из двух цифр — одно число: 2¹² — это 4096, а не (2¹)². */
+    @Test fun powerMayHaveSeveralDigits() {
+        fun power(base: String, up: String, seed: Int): List<InkStroke> {
+            val low = row(base, 30f, seed); val small = row(up, 15f, seed + 1, x0 = low.box()!!.right + 2f, y0 = 383f); val end = row("=", 30f, seed + 2, x0 = small.box()!!.right + 6f)
+            return (low + small + end).mapIndexed { i, s -> s.at(Place(born = 1_000L * (i + 1))) }
+        }
+        val sums = Sums(hand, emptyMap())
+        assertEquals("4096", sums.read(power("2", "12", 70)) { Count.answer(it) }?.meaning); assertEquals("49", sums.read(power("7", "2", 80)) { Count.answer(it) }?.meaning)
+        assertEquals("1024", Count.answer("2¹⁰=")); assertEquals("0,125", Count.answer("2⁻³="))
+    }
+
     /** Тире, подчёркивание, черта: высоты у строки нет, и мерить её нечем. */
     @Test fun flatLineIsNotAnExample() {
         val dash = listOf(InkStroke(PenKind.Pen, 0, 2f, FloatArray(40) { if (it % 4 == 0) it * 3f else if (it % 4 == 1) 50f else .5f }))
         val sums = Sums(hand, emptyMap()); assertNull(sums.read(dash) { it }); assertTrue(sums.guesses.isEmpty())
     }
 
+    /** Черновик для модели: пример остаётся примером, даже когда плюс похож на умножение, а строка слов — словами. */
     @Test fun draftKeepsTheSigns() {
         val sums = Sums(hand, emptyMap()); val letters = Reader(hand)
         assertEquals("4+3=", draft(row("4+3=", 30f, 9, tilt = .38f), letters, sums)); assertEquals("12+34=46", draft(row("12+34=46", 30f, 12), letters, sums))
