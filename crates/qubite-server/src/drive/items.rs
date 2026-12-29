@@ -246,6 +246,112 @@ pub async fn get(
     Ok(Json(DriveOne { item, path }))
 }
 
+/// Один файл внутри дерева папки (для копии телефона и синхронизации).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DriveTreeLeaf {
+    pub id: Uuid,
+    /// Относительный путь от папки, например `DCIM/Camera/IMG_1.jpg`.
+    pub path: String,
+    pub size: i64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub modified_at: OffsetDateTime,
+    pub sha256: String,
+}
+
+/// Страница дерева живых файлов внутри папки.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DriveTree {
+    pub items: Vec<DriveTreeLeaf>,
+    pub next: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct TreeQuery {
+    pub skip: Option<i64>,
+}
+
+const TREE_PAGE: i64 = 1000;
+
+#[derive(sqlx::FromRow)]
+struct TreeRow {
+    id: Uuid,
+    path: String,
+    size: i64,
+    modified_at: OffsetDateTime,
+    sha256: Vec<u8>,
+}
+
+#[utoipa::path(get, path = "/api/v1/drive/tree/{id}", tag = "drive", operation_id = "drive_tree",
+    params(("id" = Uuid, Path, description = "ID папки"), TreeQuery),
+    responses(
+        (status = 200, description = "Живые файлы внутри папки с относительными путями", body = DriveTree),
+        (status = 404, description = "Нет такой папки или в корзине", body = ApiErrorBody),
+    ))]
+pub async fn tree(
+    State(state): State<AppState>,
+    session: Authenticated,
+    Path(id): Path<Uuid>,
+    Query(query): Query<TreeQuery>,
+) -> Result<Json<DriveTree>, ApiError> {
+    authorize::<Read>(&state, &session, MODULE).await?;
+    let account = session.0.account_id;
+    let skip = query.skip.unwrap_or(0).max(0);
+    let mut conn = connection(&state).await?;
+    let alive: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM drive_items \
+         WHERE id = $1 AND owner_id = $2 AND kind = 'folder' AND trashed_at IS NULL",
+    )
+    .bind(id)
+    .bind(account)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_error)?;
+    if alive.is_none() {
+        return Err(not_found());
+    }
+    let mut rows: Vec<TreeRow> = sqlx::query_as(
+        "WITH RECURSIVE walk AS ( \
+             SELECT i.id, i.kind, i.name::text AS path, i.size, i.modified_at, i.sha256, 1 AS depth \
+             FROM drive_items i \
+             WHERE i.owner_id = $1 AND i.parent_id = $2 AND i.trashed_at IS NULL \
+             UNION ALL \
+             SELECT c.id, c.kind, w.path || '/' || c.name, c.size, c.modified_at, c.sha256, w.depth + 1 \
+             FROM drive_items c JOIN walk w ON c.parent_id = w.id \
+             WHERE c.owner_id = $1 AND c.trashed_at IS NULL AND w.kind = 'folder' AND w.depth < 64 \
+         ) \
+         SELECT id, path, size, modified_at, sha256 \
+         FROM walk \
+         WHERE kind = 'file' AND sha256 IS NOT NULL \
+         ORDER BY path, id \
+         OFFSET $3 LIMIT $4",
+    )
+    .bind(account)
+    .bind(id)
+    .bind(skip)
+    .bind(TREE_PAGE + 1)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db_error)?;
+    let more = rows.len() > TREE_PAGE as usize;
+    if more {
+        rows.truncate(TREE_PAGE as usize);
+    }
+    let items = rows
+        .into_iter()
+        .map(|row| DriveTreeLeaf {
+            id: row.id,
+            path: row.path,
+            size: row.size,
+            modified_at: row.modified_at,
+            sha256: hex::encode(&row.sha256),
+        })
+        .collect();
+    Ok(Json(DriveTree {
+        items,
+        next: more.then_some(skip + TREE_PAGE),
+    }))
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DriveFolderNew {
@@ -1040,6 +1146,20 @@ pub(super) struct NewFile<'a> {
     pub size: i64,
     pub mime: &'a str,
     pub modified_at: OffsetDateTime,
+    /// Если файл с тем же именем и тем же `sha256` уже лежит в этой папке — вернуть его без дубля.
+    pub same: bool,
+    /// Обновить существующий файл на месте, положив прежнюю версию в корзину.
+    pub replaces: Option<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ReplaceRow {
+    parent_id: Option<Uuid>,
+    name: String,
+    sha256: Option<Vec<u8>>,
+    size: i64,
+    mime: String,
+    modified_at: OffsetDateTime,
 }
 
 /// Записать файл в папку. Имя занято — «имя (2).jpg». Содержимое уже есть в `drive_blobs`.
@@ -1056,6 +1176,72 @@ pub(super) async fn add_file(
         Some(parent) => live_folder(&mut *conn, account, parent).await?,
         None => None,
     };
+    if let Some(old_id) = file.replaces {
+        let old: Option<ReplaceRow> = sqlx::query_as(
+            "SELECT parent_id, name, sha256, size, mime, modified_at \
+             FROM drive_items \
+             WHERE id = $1 AND owner_id = $2 AND kind = 'file' AND trashed_at IS NULL \
+             FOR UPDATE",
+        )
+        .bind(old_id)
+        .bind(account)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        if let Some(old) = old {
+            if old.sha256.as_deref() != Some(file.sha256.0.as_slice()) {
+                sqlx::query(
+                    "INSERT INTO drive_items \
+                         (id, owner_id, parent_id, kind, name, sha256, size, mime, modified_at, trashed_at) \
+                     VALUES ($1, $2, $3, 'file', $4, $5, $6, $7, $8, now())",
+                )
+                .bind(Uuid::now_v7())
+                .bind(account)
+                .bind(old.parent_id)
+                .bind(&old.name)
+                .bind(&old.sha256)
+                .bind(old.size)
+                .bind(&old.mime)
+                .bind(old.modified_at)
+                .execute(&mut *conn)
+                .await
+                .map_err(db_error)?;
+            }
+            sqlx::query(
+                "UPDATE drive_items \
+                 SET sha256 = $3, size = $4, mime = $5, modified_at = $6, updated_at = now() \
+                 WHERE id = $1 AND owner_id = $2",
+            )
+            .bind(old_id)
+            .bind(account)
+            .bind(file.sha256.0.as_slice())
+            .bind(file.size)
+            .bind(file.mime)
+            .bind(file.modified_at)
+            .execute(&mut *conn)
+            .await
+            .map_err(db_error)?;
+            return own(&mut *conn, account, old_id).await;
+        }
+    }
+    if file.same {
+        let existing: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM drive_items \
+             WHERE owner_id = $1 AND parent_id IS NOT DISTINCT FROM $2 \
+               AND kind = 'file' AND name = $3 AND sha256 = $4 AND trashed_at IS NULL \
+             LIMIT 1",
+        )
+        .bind(account)
+        .bind(parent)
+        .bind(&name)
+        .bind(file.sha256.0.as_slice())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        if let Some(existing_id) = existing {
+            return own(&mut *conn, account, existing_id).await;
+        }
+    }
     let mut nth = 1u32;
     loop {
         let candidate = if nth == 1 {

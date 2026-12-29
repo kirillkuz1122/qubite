@@ -8692,6 +8692,55 @@
         }
       }
     },
+    "/api/v1/drive/tree/{id}": {
+      "get": {
+        "tags": ["drive"],
+        "operationId": "drive_tree",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID папки",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": ["integer", "null"],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Живые файлы внутри папки с относительными путями",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveTree"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Нет такой папки или в корзине",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/drive/uploads": {
       "get": {
         "tags": ["drive"],
@@ -17778,6 +17827,49 @@
         "type": "string",
         "enum": ["name", "modified", "size"]
       },
+      "DriveTree": {
+        "type": "object",
+        "description": "Страница дерева живых файлов внутри папки.",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveTreeLeaf"
+            }
+          },
+          "next": {
+            "type": ["integer", "null"],
+            "format": "int64"
+          }
+        }
+      },
+      "DriveTreeLeaf": {
+        "type": "object",
+        "description": "Один файл внутри дерева папки (для копии телефона и синхронизации).",
+        "required": ["id", "path", "size", "modified_at", "sha256"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "modified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "path": {
+            "type": "string",
+            "description": "Относительный путь от папки, например `DCIM/Camera/IMG_1.jpg`."
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "DriveUpload": {
         "type": "object",
         "description": "Загрузка: этот же ответ на начало, кусок и вопрос «как дела».",
@@ -17850,6 +17942,15 @@
             "type": ["string", "null"],
             "format": "uuid",
             "description": "Папка; нет — корень."
+          },
+          "replaces": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Обновить существующий файл на месте, положив прежнюю версию в корзину."
+          },
+          "same": {
+            "type": "boolean",
+            "description": "Если в этой папке уже лежит файл с тем же именем и тем же `sha256` — вернуть его без дубля."
           },
           "sha256": {
             "type": ["string", "null"],

@@ -69,6 +69,11 @@ pub struct DriveUploadNew {
     /// Хеш содержимого (hex), если устройство его посчитало: такой файл уже есть — байты не
     /// нужны, а после загрузки сервер сверит.
     pub sha256: Option<String>,
+    /// Если в этой папке уже лежит файл с тем же именем и тем же `sha256` — вернуть его без дубля.
+    #[serde(default)]
+    pub same: bool,
+    /// Обновить существующий файл на месте, положив прежнюю версию в корзину.
+    pub replaces: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -120,11 +125,13 @@ struct UploadRow {
     state: String,
     message: Option<String>,
     item_id: Option<Uuid>,
+    same: bool,
+    replaces: Option<Uuid>,
     created_at: OffsetDateTime,
 }
 
 const COLUMNS: &str = "id, owner_id, parent_id, name, size, sha256, modified_at, received, state, \
-     message, item_id, created_at";
+     message, item_id, same, replaces, created_at";
 
 fn upload_not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "not_found", "Нет такой загрузки")
@@ -472,11 +479,23 @@ async fn insert_upload(
     }
     let folder = input.folder.as_deref().unwrap_or("");
     let parent = items::folder_at(&mut tx, account, input.parent_id, folder).await?;
+    let replaces = match input.replaces {
+        Some(old_id) => sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM drive_items \
+             WHERE id = $1 AND owner_id = $2 AND kind = 'file' AND trashed_at IS NULL",
+        )
+        .bind(old_id)
+        .bind(account)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?,
+        None => None,
+    };
     let id = input.id.unwrap_or_else(Uuid::now_v7);
     let inserted = sqlx::query(
         "INSERT INTO drive_uploads \
-             (id, owner_id, parent_id, name, size, sha256, modified_at, state) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'uploading')",
+             (id, owner_id, parent_id, name, size, sha256, modified_at, state, same, replaces) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'uploading', $8, $9)",
     )
     .bind(id)
     .bind(account)
@@ -485,6 +504,8 @@ async fn insert_upload(
     .bind(input.size)
     .bind(promised.map(|sha| sha.0.to_vec()))
     .bind(modified_at)
+    .bind(input.same)
+    .bind(replaces)
     .execute(&mut *tx)
     .await;
     if let Err(error) = inserted {
@@ -595,6 +616,8 @@ pub async fn start(
                     size: input.size,
                     mime: &mime,
                     modified_at,
+                    same: input.same,
+                    replaces: input.replaces,
                 },
             )
             .await?;
@@ -996,6 +1019,8 @@ async fn finish_upload(state: &AppState, id: Uuid) -> Result<(), ApiError> {
             size: row.size,
             mime: &mime,
             modified_at: row.modified_at,
+            same: row.same,
+            replaces: row.replaces,
         },
     )
     .await

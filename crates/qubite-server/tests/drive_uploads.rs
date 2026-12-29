@@ -1283,3 +1283,92 @@ async fn repeated_start_with_same_id_returns_existing_upload() {
     assert_eq!(e2.status, 200, "{}", e2.body);
     assert_eq!(e1.body["item"]["id"], e2.body["item"]["id"]);
 }
+
+#[tokio::test]
+async fn phone_copy_tree_same_and_replaces() {
+    let s = Setup::new().await;
+    let phone_root = s.folder("Мой телефон").await;
+
+    // 1. Загрузка файла по пути папки с `same: true` и `sha256`.
+    let bytes1 = unique("phone-photo-v1");
+    let sha1 = sha_hex(&bytes1);
+    let start1 = s
+        .start_upload(json!({
+            "parent_id": phone_root,
+            "folder": "DCIM/Camera",
+            "name": "IMG_1.jpg",
+            "size": bytes1.len(),
+            "sha256": sha1,
+            "same": true,
+        }))
+        .await;
+    assert_eq!(start1.status, 200, "{}", start1.body);
+    let up1: Uuid = start1.body["id"].as_str().unwrap().parse().unwrap();
+    let put1 = s.chunk(up1, 0, &bytes1).await;
+    assert_eq!(put1.status, 200, "{}", put1.body);
+    let done1 = wait_settled(&s.me, s.address, up1).await;
+    assert_eq!(done1["state"], "done", "{}", done1);
+    let item1 = done1["item"]["id"].as_str().unwrap().to_owned();
+
+    // 2. Повтор с `same: true` и тем же `sha256` возвращает тот же файл, дубль `(2)` не появляется.
+    let same_again = s
+        .start_upload(json!({
+            "parent_id": phone_root,
+            "folder": "DCIM/Camera",
+            "name": "IMG_1.jpg",
+            "size": bytes1.len(),
+            "sha256": sha1,
+            "same": true,
+        }))
+        .await;
+    assert_eq!(same_again.status, 200, "{}", same_again.body);
+    assert_eq!(same_again.body["state"], "done");
+    assert_eq!(same_again.body["item"]["id"], item1);
+
+    // 3. `/api/v1/drive/tree/{id}` отдаёт относительный путь и контрольную сумму.
+    let tree1 = s
+        .get(&format!("/api/v1/drive/tree/{phone_root}?skip=0"))
+        .await;
+    assert_eq!(tree1.status, 200, "{}", tree1.body);
+    let items1 = tree1.body["items"].as_array().unwrap();
+    assert_eq!(items1.len(), 1, "{}", tree1.body);
+    assert_eq!(items1[0]["id"], item1);
+    assert_eq!(items1[0]["path"], "DCIM/Camera/IMG_1.jpg");
+    assert_eq!(items1[0]["sha256"], sha1);
+    assert!(tree1.body["next"].is_null());
+
+    // 4. Файл обновился с `replaces`: id остаётся тем же, sha256 новый, а прежний лежит в корзине.
+    let bytes2 = unique("phone-photo-v2-edited");
+    let sha2 = sha_hex(&bytes2);
+    let start2 = s
+        .start_upload(json!({
+            "parent_id": phone_root,
+            "folder": "DCIM/Camera",
+            "name": "IMG_1.jpg",
+            "size": bytes2.len(),
+            "sha256": sha2,
+            "same": true,
+            "replaces": item1,
+        }))
+        .await;
+    assert_eq!(start2.status, 200, "{}", start2.body);
+    let up2: Uuid = start2.body["id"].as_str().unwrap().parse().unwrap();
+    let put2 = s.chunk(up2, 0, &bytes2).await;
+    assert_eq!(put2.status, 200, "{}", put2.body);
+    let done2 = wait_settled(&s.me, s.address, up2).await;
+    assert_eq!(done2["state"], "done", "{}", done2);
+    assert_eq!(done2["item"]["id"], item1);
+
+    let tree2 = s
+        .get(&format!("/api/v1/drive/tree/{phone_root}?skip=0"))
+        .await;
+    assert_eq!(tree2.status, 200, "{}", tree2.body);
+    let items2 = tree2.body["items"].as_array().unwrap();
+    assert_eq!(items2.len(), 1, "{}", tree2.body);
+    assert_eq!(items2[0]["id"], item1);
+    assert_eq!(items2[0]["sha256"], sha2);
+
+    let trash = s.get("/api/v1/drive/items?view=trash").await;
+    assert_eq!(trash.status, 200, "{}", trash.body);
+    assert_eq!(names(&trash.body), vec!["IMG_1.jpg"]);
+}
