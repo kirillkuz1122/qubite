@@ -49,7 +49,9 @@ class SumsTest {
             assertEquals(text, answer, Count.answer(text))
         for (text in listOf("5=", "F =", "x·3=", "7/0=", "2+=", "=", "масса =", "12,5 =")) assertNull(text, Count.answer(text))
         val known = mapOf("x" to 5.0, "a" to 2.0); assertEquals("15", Count.answer("x·3=", known)); assertEquals("7", Count.answer("x+a=", known)); assertEquals("5", Count.answer("x =", known)); assertNull(Count.answer("x+b=", known))
-        assertEquals("x" to 5.0, Count.given("x = 5")); assertEquals("v₀" to -2.5, Count.given("v₀ = −2,5")); assertNull(Count.given("x = 5 + 3")); assertNull(Count.given("масса = 5"))
+        assertEquals("x" to 5.0, Count.given("x = 5")); assertEquals("v0" to -2.5, Count.given("v₀ = −2,5")); assertNull(Count.given("x = 5 + 3")); assertNull(Count.given("масса = 5"))
+        val named = listOf("v₀ = 5", "t2 = 3").mapNotNull(Count::given).toMap()
+        assertEquals("буква с индексом", "10", Count.answer("v₀ · 2 =", named)); assertEquals("20", Count.answer("v₀ + v0·t₂ =", named))
     }
 
     @Test fun readsWhatIsWritten() {

@@ -213,7 +213,8 @@ private class Parser(source: String, private val known: Set<String>) {
             at += head.length
             return when (head) { in known -> Expr.Name(head); in Expr.FUNCTIONS -> Expr.Call(head, argument()); else -> Expr.Num(Expr.CONSTANTS.getValue(head)) }
         }
-        val end = Regex("\\p{L}\\d*").matchAt(word, 0)!!.value
+        // «Δt» — одна величина, а не Δ·t.
+        val end = Regex("Δ?\\p{L}\\d*").matchAt(word, 0)!!.value
         at += end.length
         return if (end in Expr.CONSTANTS) Expr.Num(Expr.CONSTANTS.getValue(end)) else Expr.Name(end)
     }
