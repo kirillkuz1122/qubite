@@ -109,9 +109,12 @@ describe('оболочка: Command', () => {
       frame();
       expect(field.style.transform).toBe('translateX(56.0px)');
       expect(field).toHaveAttribute('aria-hidden', 'true');
+      expect(field).toHaveAttribute('inert');
       for (const open of [true, false]) {
         rerender(demo(open));
         expect(field).toHaveAttribute('aria-hidden', String(!open));
+        if (open) expect(field).not.toHaveAttribute('inert');
+        else expect(field).toHaveAttribute('inert');
         for (let i = 0; i < 120; i++) frame();
         expect(field.style.transform).toBe(open ? 'translateX(0.0px)' : 'translateX(56.0px)');
       }

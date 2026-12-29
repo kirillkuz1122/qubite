@@ -186,6 +186,18 @@ describe('панель «Ещё»', () => {
     expect(go).toHaveBeenCalledExactlyOnceWith('today');
   });
 
+  it('Tab в открытой панели «Ещё» не попадает в скрытую строку Command', () => {
+    render(<Demo start={['home', 'today']} />);
+    const input = screen.getByLabelText('Строка Command');
+    expect(input.closest('.q-dock-field')).toHaveAttribute('inert');
+    fireEvent.click(more());
+    for (let i = 0; i < 12; i++) {
+      fireEvent.keyDown(document.activeElement ?? pad(), { key: 'Tab' });
+      expect(document.activeElement).not.toBe(input);
+    }
+    expect(document.activeElement).not.toBe(pad());
+  });
+
   it('вбок по доку панель не открывает', () => {
     const open = vi.fn();
     render(<Demo start={['home', 'today']} onPad={open} />);

@@ -373,6 +373,7 @@ export function Dock<T extends string>({
         className="q-dock-field"
         style={{ width: Math.max(0, W - H), opacity: 0 }}
         aria-hidden={!open}
+        inert={!open}
       >
         {children}
       </div>
