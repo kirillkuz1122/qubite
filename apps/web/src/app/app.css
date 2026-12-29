@@ -98,10 +98,20 @@ a {
   left: 16px;
 }
 .side-logo {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 0 10px 24px;
+}
+.side-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: 0 -8px;
+  padding: 0 8px 8px;
 }
 .side-logo .q-dot {
   width: 8px;
@@ -1216,10 +1226,12 @@ button.proj {
 
 /* ---------- колокольчик (PLAN-004, D-421): на ПК — в левой панели, на телефоне — у заголовка ---------- */
 .side-foot {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
   margin-top: auto;
+  padding-top: 8px;
 }
 .side-foot .side-me {
   flex: 1;
