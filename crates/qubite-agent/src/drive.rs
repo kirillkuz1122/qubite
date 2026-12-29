@@ -178,18 +178,21 @@ fn map_unique(error: sqlx::Error) -> Error {
 }
 
 /// Снимок элемента `drive_items` для ленты и отката.
+/// Всегда сначала берёт блокировку дерева (`qubite.drive.tree`), чтобы порядок
+/// блокировок совпадал с `drive::items::move_all` и не возникал deadlock.
 pub(crate) async fn snapshot(
     conn: &mut PgConnection,
     account: Uuid,
     id: Uuid,
 ) -> Result<Option<ObjectSnapshot>> {
+    hold_tree(&mut *conn, account).await?;
     let row: Option<(String, String, Option<Uuid>, bool, bool)> = sqlx::query_as(
         "SELECT name, kind, parent_id, starred, trashed_at IS NOT NULL \
          FROM drive_items WHERE owner_id = $1 AND id = $2 FOR UPDATE",
     )
     .bind(account)
     .bind(id)
-    .fetch_optional(conn)
+    .fetch_optional(&mut *conn)
     .await?;
     Ok(
         row.map(|(name, kind, parent_id, starred, trashed)| ObjectSnapshot {
@@ -515,9 +518,10 @@ pub async fn read(
     arguments: Value,
     blobs: Option<&dyn BlobReader>,
 ) -> Result<Value> {
+    check_agent(&mut *conn, who).await?;
     let subject = who.subject();
     let module = ModuleId::new(MODULE).map_err(|error| Error::Invalid(error.to_string()))?;
-    qubite_policy::decide_in::<Read>(conn, &subject, &module).await?;
+    qubite_policy::decide_in::<Read>(&mut *conn, &subject, &module).await?;
     let account = who.account();
 
     match tool {

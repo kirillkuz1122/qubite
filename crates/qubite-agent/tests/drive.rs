@@ -452,3 +452,35 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
     assert!(study_trashed);
     test_db.drop_db().await;
 }
+
+#[tokio::test]
+async fn revoked_agent_grant_blocks_drive_reads() {
+    let test_db = TestDb::migrated().await;
+    let pool = test_db.pool();
+
+    // Есть право на «Диск», но грант «agent» отозван — чтение файлов Диска агентом запрещено.
+    let user = person(pool, "no-agent@test.local", &["drive"]).await;
+    let sha = [9u8; 32];
+    let file_id = seed_file(pool, user, None, "secret.txt", "text/plain", sha, 6).await;
+    let mut blobs = HashMap::new();
+    blobs.insert(sha, b"secret".to_vec());
+    let blobs = MemBlobs(blobs);
+    let who = Who::agent(user, Uuid::now_v7());
+
+    for (tool, args) in [
+        (SEARCH_TOOL, json!({ "query": "secret" })),
+        (GET_TOOL, json!({ "item_id": file_id })),
+        (READ_TOOL, json!({ "item_id": file_id })),
+    ] {
+        let mut conn = pool.acquire().await.unwrap();
+        let err = drive::read(&mut conn, &who, tool, args, Some(&blobs))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Denied(_)),
+            "{tool}: ожидался отказ по agent grant, получили {err:?}"
+        );
+    }
+
+    test_db.drop_db().await;
+}
