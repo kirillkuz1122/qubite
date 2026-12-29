@@ -4,12 +4,14 @@
  * а новое всплывает здесь же. Прочитал здесь — гаснет в Telegram и в системных уведомлениях.
  */
 import type { components } from '@qubite/api-client';
-import { DotIcon, Presence, Sheet } from '@qubite/ui';
+import { Button, DotIcon, Presence, Sheet, useLook } from '@qubite/ui';
+import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api } from '../api';
 import { must, useMe } from '../auth/client';
-import { noticeLine, noticeWhen } from './notice-view';
+import { plural } from './data';
+import { byDay, noticeLine, noticeWhen } from './notice-view';
 import { closeShown } from './push';
 
 type NoticeItem = components['schemas']['NoticeItem'];
@@ -39,12 +41,49 @@ function usePresence(on: boolean) {
   }, [on]);
 }
 
+/** Внизу шторки, под большим пальцем: тема и настройки в одно касание из любого раздела. */
+function Quick({ onGo }: { onGo: () => void }) {
+  const { theme, set } = useLook();
+  const dark = theme === 'dark';
+  return (
+    <div className="bell-quick">
+      <Button
+        dot={false}
+        onClick={(e) => set('theme', dark ? 'light' : 'dark', { x: e.clientX, y: e.clientY })}
+      >
+        <DotIcon name={dark ? 'today' : 'moon'} />
+        {dark ? 'Светлая тема' : 'Тёмная тема'}
+      </Button>
+      <Link className="q-btn" to="/settings" onClick={onGo}>
+        <DotIcon name="settings" />
+        Настройки
+      </Link>
+    </div>
+  );
+}
+
+/** Сколько точек у шторки: больше стольких новых — горят все. */
+const DOTS = 5;
+/** Первой горит средняя, дальше по обе стороны от неё. */
+const LIT = [3, 1, 0, 2, 4];
+
 /**
- * Где колокольчик (D-421, D-433): на ПК — в левой панели рядом с владельцем, список выезжает
- * справа от панели и не закрывает ни шапку с помощником, ни Command; на телефоне — в шапке рядом
- * с заголовком, список выезжает сверху.
+ * Где уведомления. На ПК (`side`) — колокольчик в левой панели рядом с владельцем: список выезжает
+ * справа от неё и не закрывает ни шапку с помощником, ни Command (D-421, D-433); панель спрятана
+ * (`head`) — колокольчик у заголовка. На телефоне (`shade`) кнопки нет (D-1234): страницу тянут вниз,
+ * и список выходит шторкой; у верхнего края её точки, горят столько, сколько пришло нового.
  */
-export function Bell({ wide }: { wide: boolean }) {
+export function Bell({
+  look,
+  page,
+  onShown,
+}: {
+  look: 'side' | 'head' | 'shade';
+  /** Страница, с которой тянут шторку. */
+  page?: RefObject<HTMLElement | null>;
+  onShown?: (open: boolean) => void;
+}) {
+  const wide = look === 'side';
   const me = useMe();
   const on = !!me.data;
   const qc = useQueryClient();
@@ -53,6 +92,7 @@ export function Bell({ wide }: { wide: boolean }) {
   const seen = useRef<Set<string> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   usePresence(on);
+  useEffect(() => onShown?.(open), [open, onShown]);
 
   const list = useQuery({
     queryKey: NOTICES,
@@ -180,36 +220,41 @@ export function Bell({ wide }: { wide: boolean }) {
           куда-то» — за час.
         </p>
       )}
-      <ul>
-        {list.data?.items.map((n) => (
-          <li key={n.id} className={n.read_at ? 'read' : undefined}>
-            <button type="button" onClick={() => !n.read_at && markRead(n.id)}>
-              <span className="bell-dot" aria-hidden="true" />
-              <span className="bell-t">
-                <b>{n.title}</b>
-                <small>{noticeLine(n)}</small>
-              </span>
-              <time dateTime={n.created_at}>{noticeWhen(n.created_at)}</time>
-            </button>
-            {n.options.length > 0 && (
-              <div className="bell-options" role="group" aria-label="Ответить">
-                {n.options.map((o) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    className={n.answer === o.id ? 'on' : undefined}
-                    disabled={!!n.answer}
-                    aria-pressed={n.answer === o.id}
-                    onClick={() => answer.mutate({ id: n.id, answer: o.id })}
-                  >
-                    {o.text}
-                  </button>
-                ))}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+      {byDay(list.data?.items ?? []).map(({ day, items }) => (
+        <section key={day} aria-label={day}>
+          <h3 className="bell-day">{day}</h3>
+          <ul>
+            {items.map((n) => (
+              <li key={n.id} className={n.read_at ? 'read' : undefined}>
+                <button type="button" onClick={() => !n.read_at && markRead(n.id)}>
+                  <span className="bell-dot" aria-hidden="true" />
+                  <span className="bell-t">
+                    <b>{n.title}</b>
+                    <small>{noticeLine(n)}</small>
+                  </span>
+                  <time dateTime={n.created_at}>{noticeWhen(n.created_at)}</time>
+                </button>
+                {n.options.length > 0 && (
+                  <div className="bell-options" role="group" aria-label="Ответить">
+                    {n.options.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        className={n.answer === o.id ? 'on' : undefined}
+                        disabled={!!n.answer}
+                        aria-pressed={n.answer === o.id}
+                        onClick={() => answer.mutate({ id: n.id, answer: o.id })}
+                      >
+                        {o.text}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </>
   );
   const all = unread > 0 && (
@@ -217,17 +262,28 @@ export function Bell({ wide }: { wide: boolean }) {
       Прочитать всё
     </button>
   );
+  const label = unread
+    ? `Уведомления: ${unread} ${plural(unread, 'новое', 'новых', 'новых')}`
+    : 'Уведомления';
   return (
-    <div className={wide ? 'bell bell-side' : 'bell'} ref={box}>
+    <div className={`bell bell-${look}`} ref={box}>
       <button
         type="button"
-        className={open ? 'bell-btn on' : 'bell-btn'}
-        aria-label={unread ? `Уведомления: ${unread} новых` : 'Уведомления'}
+        className={look === 'shade' ? 'bell-grip' : open ? 'bell-btn on' : 'bell-btn'}
+        aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <DotIcon name="bell" size={wide ? 20 : 18} />
-        {unread > 0 && <b className="bell-n">{unread > 99 ? '99+' : unread}</b>}
+        {look === 'shade' ? (
+          Array.from({ length: DOTS }, (_, i) => (
+            <i key={i} data-lit={LIT[i]! < unread || undefined} />
+          ))
+        ) : (
+          <>
+            <DotIcon name="bell" size={wide ? 20 : 18} />
+            {unread > 0 && <b className="bell-n">{unread > 99 ? '99+' : unread}</b>}
+          </>
+        )}
       </button>
       <Presence className="bell-toast panel" show={!!toast && !open}>
         {toast && (
@@ -263,8 +319,10 @@ export function Bell({ wide }: { wide: boolean }) {
           title="Уведомления"
           className="bell-mobile-panel"
           mobileFrom="top"
+          pull={page && { from: page, onOpen: () => setOpen(true) }}
+          action={all}
+          footer={look === 'shade' && <Quick onGo={() => setOpen(false)} />}
         >
-          {all && <div className="bell-head">{all}</div>}
           {body}
         </Sheet>
       )}

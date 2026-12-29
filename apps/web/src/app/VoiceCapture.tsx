@@ -6,7 +6,7 @@
  */
 import { Button, MicButton, Note, Presence } from '@qubite/ui';
 import type { VoiceSaved } from './inbox-context';
-import { useElapsed, useVoice, type VoiceApi } from './voice-context';
+import { micLabel, useElapsed, useVoice, type VoiceApi } from './voice-context';
 import { speechRecognition } from './voice-record';
 import { recClock } from './voice-view';
 
@@ -19,14 +19,6 @@ function RecClock({ ms, short = false }: { ms: number; short?: boolean }) {
       <span className="rec-time">{short ? full.split(' / ')[0] : full}</span>
     </span>
   );
-}
-
-/** Что сделает кнопка микрофона сейчас. */
-function micLabel(v: VoiceApi): string {
-  if (v.phase === 'recording') return 'Остановить и отправить';
-  if (v.phase === 'sending') return 'Запись сохраняется';
-  if (v.phase === 'asking') return 'Ждём разрешения на микрофон';
-  return 'Записать голосом';
 }
 
 /** Для читалки — только смена состояния, не каждая секунда таймера. */
@@ -100,8 +92,11 @@ export function VoiceBar({ onSaved }: { onSaved?: (saved: VoiceSaved) => void })
   );
 }
 
-/** В строке Command вместо поля, пока идёт запись: таймер и «Отменить». */
-export function CommandVoiceLive({ wide }: { wide: boolean }) {
+/**
+ * В строке Command вместо поля, пока идёт запись: таймер и «Отменить». Говорят, держа кнопку
+ * (`held`), — палец занят, и вместо «Отменить» сказано, куда его увести.
+ */
+export function CommandVoiceLive({ wide, held }: { wide: boolean; held: boolean }) {
   const v = useVoice();
   const recording = v.phase === 'recording';
   const ms = useElapsed(v.started, recording);
@@ -119,35 +114,15 @@ export function CommandVoiceLive({ wide }: { wide: boolean }) {
           {phaseText(v)}
         </span>
       </div>
-      {(recording || v.phase === 'asking') && (
-        <Button size="sm" dot={false} className="voice-live-cancel" onClick={v.cancel}>
-          Отменить
-        </Button>
-      )}
+      {(recording || v.phase === 'asking') &&
+        (held ? (
+          <span className="voice-live-hint">влево — отменить</span>
+        ) : (
+          <Button size="sm" dot={false} className="voice-live-cancel" onClick={v.cancel}>
+            Отменить
+          </Button>
+        ))}
     </>
-  );
-}
-
-/** Микрофон строки Command: не уводит фокус из поля, во время записи — «стоп». */
-export function CommandMic({
-  onSaved,
-  onText,
-  disabled = false,
-}: {
-  onSaved?: (saved: VoiceSaved) => void;
-  onText?: ((text: string) => void) | undefined;
-  disabled?: boolean;
-}) {
-  const v = useVoice();
-  const recording = v.phase === 'recording';
-  return (
-    <MicButton
-      keepFocus
-      recording={recording}
-      disabled={disabled || v.phase === 'sending' || v.phase === 'asking'}
-      label={micLabel(v)}
-      onClick={() => (recording ? v.stop() : v.start('command', onSaved, onText))}
-    />
   );
 }
 

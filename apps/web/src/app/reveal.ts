@@ -1,11 +1,11 @@
 import { loop } from '@qubite/motion';
-import type { SectionId } from './data';
+import type { ShellSectionId } from './sections';
 
 /**
  * Показать найденное из Command: дождаться, пока раздел откроется, прокрутить к объекту
  * и мягко обвести его. `open` — сразу открыть (документ раскрывается в страницу).
  */
-export function reveal(screen: SectionId, obj: string, open = false) {
+export function reveal(screen: ShellSectionId, obj: string, open = false) {
   const until = performance.now() + 2500;
   const sel = `.screen[data-screen="${screen}"] [data-obj="${CSS.escape(obj)}"]`;
   const step = () => {

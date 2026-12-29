@@ -6,7 +6,6 @@
 import { loop, MASS } from '@qubite/motion';
 import { docList } from '@qubite/sync-client';
 import {
-  Button,
   COMMAND_COLOR,
   COMMAND_OWNER,
   CommandSuggest,
@@ -34,7 +33,15 @@ import {
 } from '@qubite/ui';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { commandView, loadHistory, remember, saveHistory, type CommandEntry } from './command';
+import {
+  COMMAND_KINDS,
+  commandView,
+  loadHistory,
+  remember,
+  saveHistory,
+  splitKind,
+  type CommandEntry,
+} from './command';
 import { Bell } from './Bell';
 import { EdgeBack } from './EdgeBack';
 import { SideDrawer } from './SideDrawer';
@@ -44,19 +51,14 @@ import { canGoBackInApp } from './app-history';
 import { CommandChat } from './CommandChat';
 import { useCommandChat } from './use-command-chat';
 import { CommandField } from './CommandField';
-import { MoreSheet } from './MoreSheet';
+import { useCommandAction } from './command-action';
+import { dockOf, loadDock, saveDock } from './dock';
+import { useFinds } from './finds';
 import { CommandVoiceNote } from './VoiceCapture';
 import { useVoice } from './voice-context';
 import { ShellCtx, type ShellApi } from './context';
-import {
-  SECTIONS as BASE_SECTIONS,
-  plural,
-  dayLabel,
-  isoWeek,
-  weekLabel,
-  type Section,
-  type SectionId,
-} from './data';
+import { plural, dayLabel, isoWeek, weekLabel } from './data';
+import { SECTIONS, type ShellSectionId } from './sections';
 import { AgentScreen } from './screens/Agent';
 import { CalendarScreen } from './screens/Calendar';
 import { EnglishScreen } from './screens/English';
@@ -76,67 +78,12 @@ import { reveal } from './reveal';
 import { useStore, type State } from './state';
 import { useInbox } from './inbox-context';
 import { usePlanner, type PlannerApi } from './planner-context';
+import { Tour } from './tour/Tour';
+import { markTourSeen, tourSeen } from './tour/seen';
 import { ownerHint, useMe } from '../auth/client';
 import { useSync } from './sync-context';
 import { installViewportVars } from './viewport';
 import './app.css';
-
-// CAL-001b ограничен подключением раздела в оболочке: общий Command пока не меняем.
-type ShellSectionId = SectionId | 'calendar' | 'drive' | 'english' | 'ink' | 'pult';
-type ShellSection = Omit<Section, 'id' | 'path'> & { id: ShellSectionId; path: string };
-/* «Английский» — отдельный модуль, а не вкладка Агента (DS-013, находка 22, D-914) */
-const ENGLISH: ShellSection = {
-  id: 'english',
-  path: '/english',
-  name: 'Английский',
-  title: 'АНГЛИЙСКИЙ',
-  icon: 'learn',
-  who: 'neit',
-};
-/* «Рисование» (INK-005): в приложении — экран со стилусом, на сайте — просмотр и поиск */
-const INK: ShellSection = {
-  id: 'ink',
-  path: '/ink',
-  name: 'Рисование',
-  title: 'РИСОВАНИЕ',
-  icon: 'ink',
-  who: 'neit',
-};
-/* «Диск» (DRIVE-001): файлы на своём хранилище и ссылки на них */
-const DRIVE: ShellSection = {
-  id: 'drive',
-  path: '/drive',
-  name: 'Диск',
-  title: 'ДИСК',
-  icon: 'drive',
-  who: 'neit',
-};
-/* «Пульт» агентов (HAR-002, AOS-5) — модуль только для владельца (D-949) */
-const PULT: ShellSection = {
-  id: 'pult',
-  path: '/pult',
-  name: 'Пульт',
-  title: 'ПУЛЬТ',
-  icon: 'pult',
-  who: 'proto',
-};
-const SECTIONS = [...BASE_SECTIONS, PULT].flatMap<ShellSection>((section) =>
-  section.id === 'docs'
-    ? [section, INK, DRIVE, ENGLISH]
-    : section.id === 'planner'
-      ? [
-          section,
-          {
-            id: 'calendar',
-            path: '/calendar',
-            name: 'Календарь',
-            title: 'КАЛЕНДАРЬ',
-            icon: 'calendar',
-            who: 'proto',
-          },
-        ]
-      : [section],
-);
 
 const SCREENS: Record<ShellSectionId, () => ReactNode> = {
   home: () => <HomeScreen />,
@@ -291,6 +238,18 @@ export function AppShell() {
   }, [sync.client, sync.version]);
   const id = sectionOf(path);
   const sec = SECTIONS.find((s) => s.id === id)!;
+
+  /* Первый заход аккаунта с телефона или с ПК — знакомство (D-1235). Пришли по ссылке внутрь
+     раздела — человек занят делом: подождём, пока он откроет сам раздел. */
+  const tourKind = wide ? 'wide' : 'phone';
+  const [touring, setTouring] = useState(false);
+  const [shade, setShade] = useState(false);
+  const atDoor = path === sec.path && id !== 'settings';
+  useEffect(() => {
+    if (!account || !atDoor || touring || tourSeen(account, tourKind)) return;
+    const timer = setTimeout(() => setTouring(true), TOUR_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [account, atDoor, touring, tourKind]);
   const crew = useRef<CrewHandle>(null);
 
   /* ---------- переход между экранами: старый уезжает, новый въезжает с той стороны ---------- */
@@ -374,22 +333,28 @@ export function AppShell() {
       wide,
       go,
       write: () => write.current(),
+      tour: () => setTouring(true),
       cheer: (kind) => crew.current?.jump(kind),
       fly: (from, to, color, done) => flyDot(from, visibleTarget(to), color, done),
     }),
     [wide, go],
   );
 
+  /* пока «кто вошёл» неизвестно — раскладка по подсказке прошлого входа, без скачка (D-1110) */
+  const ownerDock = me === undefined ? ownerHint() : owner;
+  const allowed = SECTIONS.flatMap((s) => (ownerDock || s.id !== 'pult' ? [s.id] : []));
+
   /* ---------- Command: запись, поиск, навигация (CMD-002) ---------- */
   const look = useLook();
   const [value, setValue] = useState('');
   const [open, setOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [pad, setPad] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [myDock, setMyDock] = useState(loadDock);
   const [focused, setFocused] = useState(false);
   /** пункт, выбранный стрелками; null — тот, что выбран сам */
   const [picked, setPicked] = useState<number | null>(null);
   const [history, setHistory] = useState(loadHistory);
-  const menuOpen = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const chatInput = useRef<HTMLInputElement>(null);
   const chat = useCommandChat(owner ? me?.id : undefined, () => {
@@ -409,17 +374,27 @@ export function AppShell() {
       ? {
           ...parsed,
           kind: 'thought' as const,
-          title: 'Отправить диспетчеру',
-          where: 'Command',
+          title: 'Отдать агенту',
+          where: 'сам поймёт: дело, мысль или вопрос',
           when: null,
           details: [],
           review: null,
         }
       : parsed;
+  // Ищем, пока пишут коротко: длинная фраза — это уже дело или мысль, а не поиск.
+  const words = parsed?.text ?? '';
+  const seeking = parsed?.kind === 'search' || (!!words && words.trim().split(/\s+/).length <= 3);
+  const found = useFinds(words, focused && seeking);
   const cmd = commandView(
     value,
     preview,
-    { docs: documents, week: planner.week, projects: planner.projects },
+    {
+      docs: documents,
+      week: planner.week,
+      projects: planner.projects,
+      sections: allowed,
+      found,
+    },
     inbox.items,
     history,
   );
@@ -435,7 +410,7 @@ export function AppShell() {
   const openCmd = useCallback(() => {
     if (!wide && !chat.open) setOpen(true);
     requestAnimationFrame(() => (chat.open ? chatInput : input).current?.focus());
-  }, [wide, chat.open]);
+  }, [wide, chat.open, setOpen]);
   useEffect(() => {
     write.current = openCmd;
   }, [openCmd]);
@@ -443,7 +418,7 @@ export function AppShell() {
     setOpen(false);
     change('');
     input.current?.blur();
-  }, [change]);
+  }, [change, setOpen]);
   const finish = () => {
     change('');
     setTimeout(() => (wide ? input.current?.blur() : closeCmd()), 120);
@@ -455,7 +430,7 @@ export function AppShell() {
       if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         openCmd();
-      } else if (e.key === 'Escape' && !menuOpen.current) {
+      } else if (e.key === 'Escape') {
         const v = voiceNow.current;
         if (v.phase === 'recording' || v.phase === 'asking') v.cancel();
         else closeCmd();
@@ -499,6 +474,20 @@ export function AppShell() {
       saveHistory([]);
       setHistory([]);
       change('');
+      return;
+    }
+    if (r.type === 'ink') {
+      setHistory(remember(history, value, 'search'));
+      const app = androidApp();
+      if (app) app.openInk(r.id);
+      else void navigate({ to: '/ink/$id', params: { id: r.id } });
+      finish();
+      return;
+    }
+    if (r.type === 'drive') {
+      setHistory(remember(history, value, 'search'));
+      void navigate({ to: '/drive/$id', params: { id: r.id } });
+      finish();
       return;
     }
     if (r.type === 'project.new') {
@@ -594,6 +583,30 @@ export function AppShell() {
     if (!wide && !voiceNow.current.value) setOpen(false);
     if (owner) void sync.client?.sync().catch(() => {});
   };
+  const action = useCommandAction({
+    value,
+    busy: chat.busy,
+    onSend: () => submit(),
+    onSaved: onVoiceSaved,
+    onText: onVoiceText,
+  });
+  /* Зажал оранжевую кнопку — говоришь, отпустил — ушло; увёл палец — ничего не записано. */
+  const talk = {
+    start: () => {
+      setHeld(true);
+      setOpen(true);
+      voice.start('command', onVoiceSaved, onVoiceText);
+    },
+    end: (cancelled: boolean) => {
+      setHeld(false);
+      if (!cancelled && voiceNow.current.phase === 'recording') {
+        voice.stop();
+        return;
+      }
+      voice.cancel();
+      closeCmd();
+    },
+  };
   const chatField = (
     <CommandField
       inputRef={chatInput}
@@ -604,9 +617,7 @@ export function AppShell() {
       busy={chat.busy}
       onChange={change}
       onKeyDown={() => {}}
-      onMenu={(o) => (menuOpen.current = o)}
-      onVoiceText={onVoiceText}
-      onVoiceSaved={onVoiceSaved}
+      action={action}
       onFocus={() => focusOn(() => (chatInput.current ? caretPoint(chatInput.current) : null))}
       onBlur={() => focusOn(null)}
     />
@@ -622,9 +633,8 @@ export function AppShell() {
       busy={chat.busy}
       onChange={change}
       onKeyDown={onKey}
-      onMenu={(o) => (menuOpen.current = o)}
-      onVoiceText={onVoiceText}
-      onVoiceSaved={onVoiceSaved}
+      held={held}
+      {...(wide ? { action } : {})}
       onFocus={() => {
         setFocused(true);
         focusOn(() => (input.current ? caretPoint(input.current) : null));
@@ -634,16 +644,16 @@ export function AppShell() {
         setFocused(false);
         setTimeout(() => {
           if (voiceNow.current.phase !== 'idle') return;
-          if (!input.current?.value && !menuOpen.current && !wide) setOpen(false);
+          // Ушли из пустой строки — она сворачивается, а выбранный чип не ждёт следующего раза.
+          if (!input.current?.value && document.activeElement !== input.current && !wide)
+            closeCmd();
         }, 150);
       }}
     />
   );
 
   /* ---------- навигация ---------- */
-  /* пока «кто вошёл» неизвестно — раскладка по подсказке прошлого входа, без скачка (D-1110) */
-  const ownerDock = me === undefined ? ownerHint() : owner;
-  const all: NavItem<ShellSectionId>[] = SECTIONS.filter((s) => ownerDock || s.id !== 'pult').map(
+  const all: NavItem<ShellSectionId>[] = SECTIONS.filter((s) => allowed.includes(s.id)).map(
     (s) => ({
       id: s.id,
       label: s.name,
@@ -664,22 +674,21 @@ export function AppShell() {
   /* ПК: модули — отдельной группой под разделами, Пульт первый (D-955) */
   const items = all.filter((i) => !MODULES.includes(i.id));
   const modules = all.filter((i) => MODULES.includes(i.id));
-  /* телефон: Главная, Сегодня, Planner и «Ещё» (D-866, «Входящие» — в «Ещё» по D-945);
-     у владельца между Сегодня и Planner — Пульт с точкой «ждёт тебя» (D-945, D-952, D-961) */
-  const dockMain = ownerDock ? DOCK_OWNER : DOCK_MAIN;
-  const inDock = (i: NavItem<ShellSectionId>) => dockMain.includes(i.id);
-  const rest = all.filter((i) => !inDock(i));
-  const dockItems: NavItem<DockId>[] = [
-    ...dockMain.flatMap((id) => all.filter((i) => i.id === id)),
-    {
-      id: 'more',
-      label: 'Ещё',
-      icon: 'more',
-      count: rest.reduce((n, i) => n + (i.badge ? (i.count ?? 0) : 0), 0),
-      badge: true,
-    },
-  ];
-  const dockCurrent: DockId = dockMain.includes(id) ? id : 'more';
+  /* телефон: в доке то, что человек туда положил (D-1233), остальное — на панели «Ещё». Сначала там
+     Главная, Сегодня, Planner (D-866), у владельца ещё и Пульт с точкой «ждёт тебя» (D-945, D-961) */
+  const dockIds = dockOf(
+    myDock,
+    all.map((i) => i.id),
+    ownerDock ? DOCK_OWNER : DOCK_MAIN,
+  );
+  const dockItems = dockIds.flatMap((id) => all.filter((i) => i.id === id));
+  const rest = all.filter((i) => !dockIds.includes(i.id));
+  /** Нажал на открытый раздел — в его начало: наверх, а из документа — к списку. */
+  const goFromDock = (to: ShellSectionId) => {
+    const root = SECTIONS.find((s) => s.id === to)!.path;
+    if (to !== id || path !== root) go(to);
+    else scrollTo({ top: 0, behavior: loop().reduced ? 'auto' : 'smooth' });
+  };
 
   const pitch = wide ? 5.6 : 4.4;
   const headH = wide ? 136 : 112;
@@ -704,7 +713,7 @@ export function AppShell() {
           )}
           <div className="side-foot">
             <SideMe />
-            {!away && <Bell wide />}
+            {!away && <Bell look="side" />}
           </div>
         </SideDrawer>
       )}
@@ -718,8 +727,9 @@ export function AppShell() {
               <span className="head-dots" aria-hidden="true">
                 <DotText text={sec.title} pitch={pitch} label={sec.name} />
               </span>
-              {(!wide || away) && <Bell wide={false} />}
+              {wide && away && <Bell look="head" />}
             </div>
+            {!wide && <Bell look="shade" page={main} onShown={setShade} />}
             <div className="head-crew">
               <Crew
                 ref={crew}
@@ -772,13 +782,6 @@ export function AppShell() {
               }}
             >
               {chatField}
-              <Button
-                type="submit"
-                size="sm"
-                disabled={chat.busy || !value.trim() || voice.phase !== 'idle'}
-              >
-                Отправить
-              </Button>
             </form>
           )
         }
@@ -791,6 +794,15 @@ export function AppShell() {
         active={active}
         listId={LIST_ID}
         onPick={submit}
+        chips={
+          shown
+            ? {
+                items: COMMAND_KINDS,
+                value: splitKind(value).kind?.id ?? null,
+                onPick: (kind) => change((kind ?? '') + splitKind(value).text),
+              }
+            : undefined
+        }
         className={wide ? 'suggest wide' : 'suggest'}
       />
       {wide ? (
@@ -809,15 +821,20 @@ export function AppShell() {
       ) : (
         <Dock
           items={dockItems}
-          current={dockCurrent}
-          picker={chat.open || moreOpen ? undefined : { items: all, onPick: go }}
-          onGo={(to) => {
-            if (to !== 'more') return go(to);
-            setMoreOpen(true);
-            return false; // «Ещё» — окно, а не раздел: подсветка остаётся на текущем
+          rest={rest}
+          current={id}
+          onGo={goFromDock}
+          pad={pad && !chat.open}
+          onPad={setPad}
+          onArrange={(ids) => {
+            setMyDock(ids);
+            saveDock(ids);
           }}
+          // Уже напечатано — кнопка отправляет: голос стёр бы текст.
+          onTalk={chat.open || chat.busy || splitKind(value).text ? undefined : talk}
           open={open && !wide && !chat.open}
           onOpenChange={(o) => (o ? openCmd() : closeCmd())}
+          action={action}
         >
           <form
             className="dock-form"
@@ -831,13 +848,16 @@ export function AppShell() {
           </form>
         </Dock>
       )}
-      {!wide && (
-        <MoreSheet
-          open={moreOpen}
-          items={rest}
-          current={id}
-          onGo={go}
-          onClose={() => setMoreOpen(false)}
+      {touring && (
+        <Tour
+          key={tourKind}
+          kind={tourKind}
+          now={{ section: id, pad, shade, command: open }}
+          sections={all}
+          onEnd={() => {
+            if (account) markTourSeen(account, tourKind);
+            setTouring(false);
+          }}
         />
       )}
     </ShellCtx.Provider>
@@ -845,8 +865,9 @@ export function AppShell() {
 }
 
 const LIST_ID = 'q-command-list';
+/** Сначала страница, потом знакомство: новичок должен увидеть, что вокруг. */
+const TOUR_WAIT_MS = 1_200;
 
-type DockId = ShellSectionId | 'more';
 const DOCK_MAIN: ShellSectionId[] = ['home', 'today', 'planner'];
 const DOCK_OWNER: ShellSectionId[] = ['home', 'today', 'pult', 'planner'];
 const MODULES: ShellSectionId[] = ['pult'];
@@ -854,10 +875,10 @@ const MODULES: ShellSectionId[] = ['pult'];
 const HELPER_NAME = { elik: 'Элик', proto: 'Прото', neit: 'Нейт', foti: 'Фоти' } as const;
 
 /** Пункт раздела, который сейчас виден (на ПК — в боковой панели, на телефоне — в капле). */
-function visibleTarget(id: SectionId): Element | null {
+function visibleTarget(id: ShellSectionId): Element | null {
   const all = document.querySelectorAll<HTMLElement>(`[data-nav-target="${id}"]`);
   for (const el of all) if (el.offsetParent !== null || el.getClientRects().length) return el;
-  // на телефоне раздел может жить в листе «Ещё» — точка летит в кнопку «Ещё»
+  // на телефоне раздел может лежать на панели «Ещё» — точка летит в её кнопку
   const more = document.querySelector<HTMLElement>('.q-dock [data-nav-target="more"]');
   if (more?.getClientRects().length) return more;
   return all[0] ?? null;

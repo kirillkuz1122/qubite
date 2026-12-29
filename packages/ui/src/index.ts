@@ -48,12 +48,12 @@ export { flyDot } from './fly';
 export { useMedia, WIDE, typewriter } from './media';
 export { DotGrid, gridImage } from './DotGrid';
 export { Range, type RangeProps } from './Range';
-export { PlusMenu, type PlusItem, type PlusMenuProps } from './PlusMenu';
-export { Dock, type DockProps, type NavItem } from './Dock';
+export { Dock, type DockAction, type DockProps, type NavItem } from './Dock';
 export { SideNav, type SideNavProps } from './SideNav';
 export {
   CommandSuggest,
   suggestOptionId,
+  type CommandChip,
   type CommandHit,
   type CommandSuggestProps,
 } from './CommandSuggest';

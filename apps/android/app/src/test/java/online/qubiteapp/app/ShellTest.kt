@@ -88,14 +88,6 @@ class ShellTest {
         Downloads.clean("я".repeat(300) + ".jpeg").let { assertEquals(120, it.length); assertTrue(it.endsWith("я.jpeg")) }
     }
 
-    @Test fun downloadedFileKeepsItsName() {
-        assertEquals("Отчёт за декабрь.pdf", Downloads.nameOf("attachment; filename=\"file.pdf\"; filename*=UTF-8''%D0%9E%D1%82%D1%87%D1%91%D1%82%20%D0%B7%D0%B0%20%D0%B4%D0%B5%D0%BA%D0%B0%D0%B1%D1%80%D1%8C.pdf"))
-        assertEquals("плюс остаётся плюсом", "a+b.txt", Downloads.nameOf("attachment; filename*=utf-8''a+b.txt"))
-        assertNull("кириллицы нет — спросим Android", Downloads.nameOf("attachment; filename=\"file.pdf\"")); assertNull(Downloads.nameOf(null)); assertNull(Downloads.nameOf("filename*=UTF-8''%zz"))
-        assertEquals("из папки не выйти", ".. .. x.txt", Downloads.clean("../../x.txt")); assertEquals("Файл", Downloads.clean(" // "))
-        Downloads.clean("я".repeat(300) + ".jpeg").let { assertEquals(120, it.length); assertTrue(it.endsWith("я.jpeg")) }
-    }
-
     @Test fun oldShareFoldersAreClearedButFreshAndExportsStay() {
         val root = File.createTempFile("qubite-share", "").apply { delete(); mkdirs() }
         try {

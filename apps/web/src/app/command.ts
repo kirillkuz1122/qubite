@@ -1,24 +1,63 @@
 /**
  * Qubite Command (CMD-002): что найти по строке — разделы, настройки, быстрые действия и объекты
- * (дела, мысли во «Входящих», документы). Всё ищется на устройстве, без сети и без AI.
+ * (дела, мысли во «Входящих», документы). Это ищется на устройстве, без сети и без AI; тетради
+ * добавляет сервер (`finds.ts`): только он читает почерк.
  * Здесь только данные: что нашлось и что сделать при выборе; делает оболочка (`AppShell`).
  */
 import { findProject, tagFrom } from '@qubite/sync-client';
-import { matchScore, type CommandHit, type ParsedCommand, type ThemeChoice } from '@qubite/ui';
-import { SECTIONS, type Day, type InboxItem, type SectionId } from './data';
+import {
+  matchScore,
+  type ColorName,
+  type CommandHit,
+  type ParsedCommand,
+  type ThemeChoice,
+} from '@qubite/ui';
+import type { Day, InboxItem } from './data';
+import { SECTIONS, type ShellSectionId } from './sections';
 import type { State } from './state';
+
+/** Что записать: чипы над строкой (D-1236). Выбран чип — команда «/д» стоит в начале сама. */
+export interface CommandKindChip {
+  /** Команда, с которой начинается строка. */
+  id: string;
+  label: string;
+  color: ColorName;
+  /** Подсказка в пустой строке. */
+  ask: string;
+}
+export const COMMAND_KINDS: readonly CommandKindChip[] = [
+  { id: '/д ', label: 'Дело', color: 'ink', ask: 'Что сделать и когда' },
+  { id: '/м ', label: 'Мысль', color: 'yellow', ask: 'Что пришло в голову' },
+  { id: '/п ', label: 'Найти', color: 'sky', ask: 'Дело, документ, тетрадь, раздел' },
+  { id: '/к ', label: 'Конспект', color: 'sky', ask: 'О чём конспект' },
+  { id: '/з ', label: 'Дневник', color: 'orange', ask: 'Как прошёл день' },
+];
+
+/** «/д купить хлеб» → чип «Дело» и «купить хлеб»: команду человек не видит. */
+export function splitKind(value: string): { kind: CommandKindChip | null; text: string } {
+  const kind = COMMAND_KINDS.find((one) => value.startsWith(one.id)) ?? null;
+  return { kind, text: kind ? value.slice(kind.id.length) : value };
+}
 
 /** Где искать объекты: дела недели (Planner, PLAN-001), проекты и документы. */
 export type CommandData = Pick<State, 'docs'> & {
   week: Day[];
   /** проекты Planner: есть ли уже такой `#тег` */
   projects?: readonly { id: string; name: string; tag: string }[];
+  /** разделы этого человека; нет — все */
+  sections?: readonly ShellSectionId[];
+  /** что нашёл сервер */
+  found?: readonly CommandEntry[];
 };
 
 /** Что сделать, когда пункт выбран. */
 export type CommandRun =
   /** открыть раздел; `obj` — показать объект на экране, `open` — сразу открыть его */
-  | { type: 'go'; to: SectionId; obj?: string; open?: boolean }
+  | { type: 'go'; to: ShellSectionId; obj?: string; open?: boolean }
+  /** открыть тетрадь */
+  | { type: 'ink'; id: string }
+  /** открыть файл или папку Диска */
+  | { type: 'drive'; id: string }
   | { type: 'theme'; value: ThemeChoice }
   /** подставить текст в строку: «/д » или запрос из недавнего */
   | { type: 'fill'; text: string }
@@ -35,13 +74,18 @@ export interface CommandEntry extends CommandHit {
   keywords?: readonly string[];
 }
 
-const SECTION_WORDS: Record<SectionId, string[]> = {
+const SECTION_WORDS: Record<ShellSectionId, string[]> = {
   home: ['главная', 'домой', 'сводка', 'погода', 'курсы', 'новости', 'home'],
   today: ['сегодня', 'день', 'today'],
   inbox: ['входящие', 'мысли', 'идеи', 'inbox', 'элик'],
   planner: ['планер', 'планировщик', 'дела', 'неделя', 'задачи', 'проекты', 'прото'],
+  calendar: ['календарь', 'события', 'уроки', 'calendar'],
   agent: ['агент', 'лента', 'что сделал', 'откат', 'история', 'agent'],
   docs: ['доки', 'документы', 'конспекты', 'заметки', 'нейт'],
+  ink: ['рисование', 'тетради', 'тетрадь', 'черновик', 'рисунок', 'планшет', 'стилус', 'ink'],
+  drive: ['диск', 'файлы', 'файл', 'хранилище', 'загрузки', 'drive'],
+  english: ['английский', 'уроки', 'глаголы', 'разговор', 'english'],
+  pult: ['пульт', 'агенты', 'сессии', 'pult'],
   settings: ['настройки', 'параметры', 'вид', 'settings', 'фоти'],
 };
 
@@ -50,17 +94,23 @@ const SECTION_COLOR = {
   today: 'orange',
   inbox: 'yellow',
   planner: 'ink',
+  calendar: 'ink',
   agent: 'orange',
   docs: 'sky',
+  ink: 'sky',
+  drive: 'sky',
+  english: 'sky',
+  pult: 'orange',
   settings: 'mute',
-} as const;
+} as const satisfies Record<ShellSectionId, ColorName>;
 
-function sectionEntries(): CommandEntry[] {
-  return SECTIONS.map((s) => ({
+function sectionEntries(allowed?: readonly ShellSectionId[]): CommandEntry[] {
+  return SECTIONS.filter((s) => !allowed || allowed.includes(s.id)).map((s) => ({
     id: `go-${s.id}`,
     title: s.name,
     where: 'открыть раздел',
     color: SECTION_COLOR[s.id],
+    icon: s.icon,
     group: 'section',
     keywords: SECTION_WORDS[s.id],
     run: { type: 'go', to: s.id },
@@ -91,6 +141,7 @@ function settingEntries(): CommandEntry[] {
     title,
     where: 'Настройки',
     color: 'mute',
+    icon: 'settings',
     group: 'setting',
     keywords,
     run: { type: 'go', to: 'settings', obj },
@@ -103,15 +154,17 @@ function actionEntries(): CommandEntry[] {
     title,
     where: 'сменить тему',
     color: 'mute',
+    icon: value === 'dark' ? 'moon' : 'today',
     group: 'action',
     keywords: ['тема', ...keywords],
     run: { type: 'theme', value },
   });
-  const create = (text: string, title: string, color: CommandHit['color']): CommandEntry => ({
+  const create = (text: string, title: string, color: ColorName): CommandEntry => ({
     id: `new-${text.trim()}`,
     title,
-    where: `начать строку с ${text.trim()}`,
+    where: 'написать здесь же',
     color,
+    icon: 'plus',
     group: 'action',
     keywords: ['новое', 'новая', 'новый', 'создать', 'добавить'],
     run: { type: 'fill', text },
@@ -129,6 +182,7 @@ function actionEntries(): CommandEntry[] {
       title: 'Очистить недавнее',
       where: 'забыть историю строки на этом устройстве',
       color: 'mute',
+      icon: 'trash',
       group: 'action',
       keywords: ['история', 'недавнее', 'стереть', 'забыть'],
       run: { type: 'history.clear' },
@@ -146,6 +200,7 @@ function objectEntries(state: CommandData, inbox: readonly InboxItem[]): Command
         title: t.title,
         where: `${day.today ? 'Сегодня' : `Planner · ${day.d} ${day.n}`} · ${t.done ? 'сделано' : t.time}`,
         color: t.done ? 'faint' : t.color,
+        icon: 'check',
         group: 'object',
         keywords: [t.tag ?? '', 'дело'],
         run: day.today ? { type: 'go', to: 'today', obj: t.id } : { type: 'go', to: 'planner' },
@@ -156,6 +211,7 @@ function objectEntries(state: CommandData, inbox: readonly InboxItem[]): Command
       title: it.text,
       where: `Входящие · ${it.time}`,
       color: 'yellow',
+      icon: 'bulb',
       group: 'object',
       keywords: ['мысль'],
       run: { type: 'go', to: 'inbox', obj: it.id },
@@ -164,8 +220,9 @@ function objectEntries(state: CommandData, inbox: readonly InboxItem[]): Command
     out.push({
       id: `doc-${d.id}`,
       title: d.name,
-      where: `Docs · ${d.when}`,
+      where: d.when ? `Docs · ${d.when}` : 'Docs',
       color: d.tags[0]?.[0] ?? 'sky',
+      icon: 'docs',
       group: 'object',
       keywords: [d.pre, ...d.tags.map(([, t]) => t)],
       run: { type: 'go', to: 'docs', obj: d.id, open: true },
@@ -185,16 +242,18 @@ export function findEntries(
   const q = query.trim();
   if (q.length < 2) return [];
   const all = [
-    ...sectionEntries(),
+    ...sectionEntries(state.sections),
     ...actionEntries(),
     ...settingEntries(),
     ...objectEntries(state, inbox),
   ];
-  return all
+  const near = all
     .map((e) => ({ ...e, score: matchScore(q, e.title, e.keywords) * WEIGHT[e.group] }))
     .filter((e) => e.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_HITS);
+    .sort((a, b) => b.score - a.score);
+  // Найденному на сервере место есть всегда: по почерку его здесь не проверить.
+  const far = (state.found ?? []).map((e) => ({ ...e, score: 1 }));
+  return [...near.slice(0, MAX_HITS - far.length), ...far];
 }
 
 export interface CommandView {
@@ -219,14 +278,18 @@ export function commandView(
   history: readonly string[],
 ): CommandView {
   if (!parsed) {
-    const hits = history.slice(0, 5).map<CommandEntry>((text, i) => ({
-      id: `recent-${i}`,
-      title: text,
-      where: 'недавнее — подставить в строку',
-      color: 'faint',
-      group: 'object',
-      run: { type: 'fill', text },
-    }));
+    const hits = history.slice(0, 5).map<CommandEntry>((line, i) => {
+      const { kind, text } = splitKind(line);
+      return {
+        id: `recent-${i}`,
+        title: text,
+        where: '',
+        color: kind?.color ?? 'faint',
+        icon: 'history',
+        group: 'object',
+        run: { type: 'fill', text: line },
+      };
+    });
     return { parsed: null, hits, heading: 'Недавнее', active: -1 };
   }
   // «новый проект Алгебра», «/проект Алгебра» — создать проект прямо из строки
@@ -244,6 +307,7 @@ export function commandView(
         ? 'такой проект уже есть — Planner'
         : `Planner — новый проект, дела в него: #${tag}`,
       color: 'ink',
+      icon: 'planner',
       group: 'action',
       run: { type: 'project.new', name },
     };
@@ -257,6 +321,7 @@ export function commandView(
         title: parsed.text ? `«${parsed.text}» не нашлось` : 'Что найти?',
         where: parsed.text ? 'сохранить как мысль во «Входящие»' : 'напиши, что ищешь',
         color: 'faint',
+        icon: 'search',
         group: 'object',
         run: { type: 'save' },
         score: 0,
@@ -272,6 +337,7 @@ export function commandView(
       title: `Новый проект «${tag.charAt(0).toUpperCase()}${tag.slice(1).replace(/_/g, ' ')}»`,
       where: 'создастся вместе с делом; или создай только проект',
       color: 'ink',
+      icon: 'planner',
       group: 'action',
       score: 0,
       run: { type: 'project.new', name: tag.replace(/_/g, ' ') },

@@ -28,6 +28,7 @@ import { VoiceSettings } from './VoiceSettings';
 import { useMyAi } from '../ai-me';
 import { usd } from '../ai-view';
 import { AccountContent } from '../../auth/Account';
+import { forgetTour } from '../tour/seen';
 
 /** Кто вошёл (AUTH-005): ссылка на «Аккаунт» или на вход. */
 function AccountRow() {
@@ -154,6 +155,51 @@ function ServerGroup() {
       <Presence show={!!rollback} className="set-rollback" swap={rollback}>
         <Note tone="bad">{rollback}</Note>
       </Presence>
+    </>
+  );
+}
+
+/** Знакомство ещё раз; владельцу — весь первый вход, как у нового человека. */
+function TourGroup() {
+  const shell = useShell();
+  const me = useMe().data;
+  return (
+    <>
+      <SecHead text="КАК ЭТО РАБОТАЕТ" label="Как это работает" />
+      <div className="group panel">
+        <div className="set" data-obj="set-tour">
+          <span className="lbl">
+            {shell.wide ? 'Где что лежит' : 'Жесты'}
+            <small>
+              {shell.wide
+                ? 'Элик пройдёт с тобой по разделам'
+                : 'Элик покажет, как всё открывать одним движением'}
+            </small>
+          </span>
+          <Button size="sm" onClick={shell.tour}>
+            Показать
+          </Button>
+        </div>
+        {me?.is_owner && (
+          <div className="set" data-obj="set-first-visit">
+            <span className="lbl">
+              Первый вход
+              <small>
+                для разработки: откроется Главная, будто ты только что зарегистрировался
+              </small>
+            </span>
+            <Button
+              size="sm"
+              onClick={() => {
+                forgetTour(me.id);
+                shell.go('home');
+              }}
+            >
+              Пройти
+            </Button>
+          </div>
+        )}
+      </div>
     </>
   );
 }
@@ -308,6 +354,7 @@ function SettingsHome() {
         ))}
       </div>
 
+      <TourGroup />
       <VoiceSettings />
       <DeviceGroup />
 

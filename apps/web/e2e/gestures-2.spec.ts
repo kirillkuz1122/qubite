@@ -128,43 +128,92 @@ test.describe('MOB-002, часть 2', { tag: '@gestures-touch' }, () => {
         await expect(week).toHaveAttribute('aria-checked', 'true');
       });
 
-      test('Зажать, подсветить модуль и открыть одним касанием', async ({ page }, info) => {
+      test('Вверх от дока — и тем же пальцем в раздел', async ({ page }, info) => {
         await page.goto('/home');
         const nav = page.getByRole('navigation', { name: 'Разделы' });
         const touch = await touchInput(page);
-        const picker = nav.getByRole('group', { name: 'Выбор модуля' });
-        await touch.start(await pointAt(nav.getByRole('button', { name: 'Ещё', exact: true })));
-        await expect(picker).toBeVisible();
-        await expect(picker.getByRole('button', { name: 'Главная', exact: true })).toBeVisible();
-        const docs = picker.getByRole('button', { name: 'Docs', exact: true });
-        await expect(nav.locator('.q-dock-picker-panel')).toHaveCSS('transform', 'none');
+        const pad = page.getByRole('dialog', { name: 'Ещё' });
+        const from = await pointAt(nav.getByRole('button', { name: 'Сегодня', exact: true }));
+        await touch.start(from);
+        await touch.move({ ...from, y: from.y - 40 });
+        await expect(pad).toBeVisible();
+        // разделы, которые и так под рукой в доке, на панели не повторяются
+        await expect(pad.getByRole('button', { name: 'Главная', exact: true })).toHaveCount(0);
+        await expect(nav.locator('.q-pad')).toHaveCSS('transform', 'none');
+        const docs = pad.getByRole('button', { name: 'Docs', exact: true });
         await touch.move(await pointAt(docs));
-        await expect(docs).toHaveAttribute('data-highlight', '');
+        await expect(docs).toHaveAttribute('data-hot', 'true');
+        await expect(pad.getByRole('img', { name: 'Docs' })).toBeVisible();
         await shot(page, info, `picker-highlight-${theme}`);
         await touch.end();
         await expect(page).toHaveURL(/\/docs$/);
-        await expect(picker).toBeHidden();
-        await expect(page.getByRole('dialog', { name: 'Ещё' })).toBeHidden();
+        await expect(pad).toBeHidden();
       });
 
-      test('Отпускание мимо отменяет выбор, короткий тап открывает «Ещё»', async ({ page }) => {
+      test('Зажал док и отпустил — панель ждёт; увёл палец мимо — закрылась', async ({ page }) => {
         await page.goto('/home');
         const nav = page.getByRole('navigation', { name: 'Разделы' });
         const more = nav.getByRole('button', { name: 'Ещё', exact: true });
-        const picker = nav.getByRole('group', { name: 'Выбор модуля' });
-        const sheet = page.getByRole('dialog', { name: 'Ещё' });
+        const pad = page.getByRole('dialog', { name: 'Ещё' });
         const touch = await touchInput(page);
         await touch.start(await pointAt(more));
-        await expect(picker).toBeVisible();
-        await touch.move({ x: 28, y: 380 });
+        await expect(pad).toBeVisible();
         await touch.end();
-        await expect(picker).toBeHidden();
-        await expect(sheet).toBeHidden();
+        await expect(pad).toBeVisible();
+        await page.touchscreen.tap(180, 200);
+        await expect(pad).toBeHidden();
+
+        await touch.start(await pointAt(more));
+        await expect(pad).toBeVisible();
+        const docs = pad.getByRole('button', { name: 'Docs', exact: true });
+        await touch.move(await pointAt(docs));
+        await expect(docs).toHaveAttribute('data-hot', 'true');
+        await touch.move({ x: 28, y: 200 });
+        await touch.end();
+        await expect(pad).toBeHidden();
         await expect(page).toHaveURL(/\/home$/);
 
         await more.tap();
-        await expect(sheet).toBeVisible();
-        await expect(picker).toBeHidden();
+        await expect(pad).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(pad).toBeHidden();
+      });
+
+      test('Свой док: перетащил раздел — он там и после перезагрузки', async ({ page }, info) => {
+        await page.goto('/home');
+        const nav = page.getByRole('navigation', { name: 'Разделы' });
+        const pad = page.getByRole('dialog', { name: 'Ещё' });
+        const inDock = () =>
+          nav
+            .locator('.q-navb')
+            .evaluateAll((all) => all.map((one) => one.getAttribute('data-nav-target')));
+        expect(await inDock()).toEqual(['home', 'today', 'planner', 'more']);
+        const touch = await touchInput(page);
+        await nav.getByRole('button', { name: 'Ещё', exact: true }).tap();
+        // зажал плитку — разделы ослабли, и она уже в руке
+        await touch.start(await pointAt(pad.getByRole('button', { name: 'Рисование' })));
+        await expect(pad.getByRole('button', { name: 'Готово' })).toBeVisible();
+        const slot = await pointAt(nav.locator('.q-navb[data-nav-target="today"]'));
+        await touch.move(slot);
+        await expect.poll(inDock).toEqual(['home', 'ink', 'today', 'planner', 'more']);
+        await shot(page, info, `dock-edit-${theme}`);
+        await touch.end();
+        // нажатием — убрать из дока
+        await nav.getByRole('button', { name: 'Сегодня: убрать из дока' }).tap();
+        await expect.poll(inDock).toEqual(['home', 'ink', 'planner', 'more']);
+        await pad.getByRole('button', { name: 'Готово' }).tap();
+        await page.touchscreen.tap(180, 200);
+        await expect(pad).toBeHidden();
+        await page.reload();
+        await nav.waitFor();
+        expect(await inDock()).toEqual(['home', 'ink', 'planner', 'more']);
+        await nav.getByRole('button', { name: 'Рисование' }).tap();
+        await expect(page).toHaveURL(/\/ink$/);
+        // нажал на открытый раздел — страница едет в начало
+        await page.evaluate(() => (document.body.style.minHeight = '3000px'));
+        await page.evaluate(() => scrollTo(0, 900));
+        await nav.getByRole('button', { name: 'Рисование' }).tap();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
       });
     });
   }

@@ -53,7 +53,7 @@ test('колокольчик: напоминание о деле, прочита
     'напомню в 17:00',
   );
 
-  const bell = page.getByRole('button', { name: 'Уведомления: 1 новых' });
+  const bell = page.getByRole('button', { name: 'Уведомления: 1 новое' });
   await expect(bell).toBeVisible();
   await bell.click();
   const panel = page.getByRole('dialog', { name: 'Уведомления' });
@@ -132,7 +132,7 @@ test('агент спросил «есть 30 минут?» — ответ кн�
     read_at: null,
   });
   await page.goto('/today');
-  await page.getByRole('button', { name: 'Уведомления: 1 новых' }).click();
+  await page.getByRole('button', { name: 'Уведомления: 1 новое' }).click();
   const panel = page.getByRole('dialog', { name: 'Уведомления' });
   const answers = panel.getByRole('group', { name: 'Ответить' });
   await expect(answers.getByRole('button')).toHaveText(['Да', '15 минут', 'Позже', 'Не сегодня']);
@@ -164,12 +164,17 @@ test('колокольчик из точек: на ПК — в левой пан
     read_at: null,
   });
   await page.goto('/home');
-  const bell = page.getByRole('button', { name: 'Уведомления: 1 новых' });
-  await expect(bell.locator('circle').first()).toBeAttached();
-  if (wide)
+  const bell = page.getByRole('button', { name: 'Уведомления: 1 новое' });
+  if (wide) {
+    await expect(bell.locator('circle').first()).toBeAttached();
     await expect(
       page.locator('.side-foot').getByRole('button', { name: /Уведомления/ }),
     ).toBeVisible();
+  } else {
+    // телефон (D-1234): кнопки нет, у верхнего края точки шторки — горит столько, сколько нового
+    await expect(bell.locator('i')).toHaveCount(5);
+    await expect(bell.locator('i[data-lit]')).toHaveCount(1);
+  }
   await bell.click();
   const panel = page.getByRole('dialog', { name: 'Уведомления' });
   await expect(panel).toContainText('Сходить в музей');
