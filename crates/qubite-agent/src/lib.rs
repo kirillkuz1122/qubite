@@ -22,6 +22,7 @@ pub mod brain;
 pub mod chat;
 pub mod digest;
 pub mod dispatch;
+pub mod drive;
 pub mod duration;
 pub mod english;
 pub mod files;
@@ -190,6 +191,7 @@ pub fn agent_ceiling() -> Vec<(ModuleId, Flags)> {
         qubite_planner::MODULE,
         qubite_inbox::MODULE,
         crate::ink::MODULE,
+        crate::drive::MODULE,
     ]
     .into_iter()
     .filter_map(|module| ModuleId::new(module).ok())

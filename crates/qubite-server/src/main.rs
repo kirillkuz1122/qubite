@@ -957,10 +957,11 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         jobs_shutdown.clone(),
     );
     // Агент (AGT-001): ответы в разговоре и фоновый разбор — тоже задачи очереди.
-    let agent_jobs = qubite_server::agent_memory::spawn(
+    let agent_jobs = qubite_server::agent_memory::spawn_with_drive(
         db.pool().clone(),
         state.ai.clone(),
         channels.clone(),
+        Some(state.drive.clone()),
         jobs_shutdown.clone(),
     );
     let jobs = qubite_notify::worker::spawn(db.pool().clone(), channels, jobs_shutdown);

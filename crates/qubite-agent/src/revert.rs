@@ -282,6 +282,39 @@ async fn plan_revert(
             conflicts.extend(found);
             continue;
         }
+        if row.object_type == crate::drive::TYPE {
+            let Some(now) = crate::drive::snapshot(conn, who.account(), row.object_id).await?
+            else {
+                return Err(Error::NotRevertible(format!(
+                    "«{}» уже удалён насовсем — откатывать нечего",
+                    after.title
+                )));
+            };
+            let (operations, found) = plan_object(action.id, before.as_ref(), &after, &now, force);
+            let mut target = now;
+            for operation in operations {
+                match operation.kind {
+                    OpKind::Delete => target.deleted = true,
+                    OpKind::Restore => target.deleted = false,
+                    OpKind::SetTitle { title } => target.title = title,
+                    OpKind::Patch { fields } => {
+                        if let (Some(target_fields), Some(fields)) =
+                            (target.fields.as_mut(), fields.as_object())
+                        {
+                            for (key, value) in fields {
+                                target_fields[key] = value.clone();
+                            }
+                        }
+                    }
+                    _ => {
+                        return Err(Error::Invalid("неожиданный шаг отката Диска".into()));
+                    }
+                }
+            }
+            steps.push(crate::drive::step(target)?);
+            conflicts.extend(found);
+            continue;
+        }
         let Some(now) = snapshot(conn, who.account(), row.object_id).await? else {
             return Err(Error::NotRevertible(format!(
                 "«{}» больше нет — откатывать нечего",
