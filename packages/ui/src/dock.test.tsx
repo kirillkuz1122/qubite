@@ -265,6 +265,34 @@ describe('свой док', () => {
     fireEvent.pointerUp(window, { ...touch, clientX: 20, clientY: 730 });
     expect(inDock()).toEqual(['docs', 'home', 'today', 'more']);
   });
+
+  it('переполненная сетка прокручивается пальцем и в обычном режиме, и в правке', () => {
+    const go = vi.fn();
+    render(<Demo start={['home', 'today']} onGo={go} />);
+    fireEvent.click(more());
+    const grid = pad().querySelector<HTMLElement>('.q-pad-grid')!;
+    const h1 = vi.spyOn(grid, 'scrollHeight', 'get').mockReturnValue(400);
+    const h2 = vi.spyOn(grid, 'clientHeight', 'get').mockReturnValue(160);
+    try {
+      const tile = within(pad()).getByRole('button', { name: 'Docs' });
+      fireEvent.pointerDown(tile, { ...touch, clientX: 120, clientY: 500 });
+      fireEvent.pointerMove(window, { ...touch, clientX: 120, clientY: 420 });
+      fireEvent.pointerUp(window, { ...touch, clientX: 120, clientY: 420 });
+      expect(grid.scrollTop).toBe(80);
+      expect(go).not.toHaveBeenCalled();
+
+      fireEvent.click(within(pad()).getByRole('button', { name: 'Изменить' }));
+      const editTile = within(pad()).getByRole('button', { name: 'Docs: в док' });
+      fireEvent.pointerDown(editTile, { ...touch, clientX: 120, clientY: 420 });
+      fireEvent.pointerMove(window, { ...touch, clientX: 120, clientY: 460 });
+      fireEvent.pointerUp(window, { ...touch, clientX: 120, clientY: 460 });
+      expect(grid.scrollTop).toBe(40);
+      expect(inDock()).toEqual(['home', 'today', 'more']);
+    } finally {
+      h1.mockRestore();
+      h2.mockRestore();
+    }
+  });
 });
 
 describe('оранжевая кнопка', () => {

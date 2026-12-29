@@ -1199,9 +1199,6 @@ kbd {
   font-size: 12px;
   line-height: 1.2;
   cursor: pointer;
-  touch-action: pan-y;
-}
-.q-pad-box.q-edit .q-pad-tile {
   touch-action: none;
 }
 .q-pad-tile > span {
