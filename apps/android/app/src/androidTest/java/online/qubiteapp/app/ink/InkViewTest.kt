@@ -46,6 +46,7 @@ import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.model.tight
 import online.qubiteapp.app.ink.screen.EditorActivity
+import online.qubiteapp.app.ink.view.InkClipboard
 import online.qubiteapp.app.ink.view.Mark
 import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.Typing
@@ -104,14 +105,12 @@ class InkViewTest : TabletTest() {
         assertEquals(3, items.size)
     }
 
-    /** Планшет сам забирает касание, когда три пальца легли почти разом: лист видит два и отмену — и всё равно понимает, чего хотели. */
-    @Test fun pinchTakenByTheTabletStillWorks() = open(List(3) { i -> stroke(List(20) { (100f + it * 4) to (100f + i * 20f + 6 * sin(it / 2f)) }) }) {
+    /** Планшет сам забирает касание, когда три пальца легли почти разом. Чего хотели, лист не знает — и ничего не трогает. */
+    @Test fun pinchTakenByTheTabletChangesNothing() = open(List(3) { i -> stroke(List(20) { (100f + it * 4) to (100f + i * 20f + 6 * sin(it / 2f)) }) }) {
         settings.tool = Tool.Lasso
         pen(circle(width / 2f, height / 2f, minOf(width, height) * .45f)); assertEquals(3, on { it.view.selection?.items?.size })
-        stolen(width * .5f, height * .5f, 320f); assertEquals("только скопировалось", 3, items.size); assertNotNull(see("Вставить"))
-        stolen(width * .3f, height * .7f, 90f); assertEquals("уже скопировано — значит, вставить", 6, items.size)
-        stolen(width * .7f, height * .7f, 90f); assertEquals("и ещё раз", 9, items.size)
-        hover(width * .8f, height * .4f); stolen(width * .5f, height * .3f, 90f, after = 20); assertEquals("рядом перо — это ладонь", 9, items.size)
+        fingers(3, width * .5f, height * .5f, 260f, 80f); val copied = on { InkClipboard.items }; assertEquals(3, copied.size)
+        for (r in listOf(90f, 320f)) { stolen(width * .3f, height * .7f, r); assertEquals("само ничего не вставилось", 3, items.size); assertTrue("и не скопировалось", on { InkClipboard.items === copied }) }
     }
 
     /** Перо висит над экраном — рука с ним рядом, но три пальца всё равно вставляют; ладонь, которая просто легла, — нет. */

@@ -123,8 +123,8 @@ class LabActivity : ComponentActivity() {
                 val center = QText.body.copy(textAlign = TextAlign.Center)
                 QText(trial.ask, center, c.ink); QText(hint, center, c.orangeInk)
                 shots.lastOrNull()?.let { last ->
-                    val right = when (trial) { Trial.Copy, Trial.Paste -> last.said == trial.key || last.said == "stolen"; else -> last.said == "none" }
-                    QText(if (right && last.said == "stolen") "Этот щипок забрал планшет, но на листе программа его узнает" else if (right) "Сейчас программа поняла верно" else "Сейчас программа не поняла — такие записи и нужны", QText.small.copy(textAlign = TextAlign.Center), if (right) c.mute else c.orangeInk)
+                    val right = when (trial) { Trial.Copy, Trial.Paste -> last.said == trial.key; else -> last.said != "copy" && last.said != "paste" }
+                    QText(if (last.said == "stolen") "Этот щипок забрал планшет: выключите в его настройках жест тремя пальцами" else if (right) "Сейчас программа поняла верно" else "Сейчас программа не поняла — такие записи и нужны", QText.small.copy(textAlign = TextAlign.Center), if (right) c.mute else c.orangeInk)
                 }
             }
         }
