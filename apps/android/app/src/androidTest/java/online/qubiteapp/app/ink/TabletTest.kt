@@ -159,7 +159,8 @@ abstract class TabletTest {
         fun <T> on(use: (EditorActivity) -> T): T { var out: T? = null; scenario.onActivity { out = use(it) }; @Suppress("UNCHECKED_CAST") return out as T }
         val items: List<InkItem> get() = on { it.doc.pages[0].items }
         val width = on { it.view.width }; val height = on { it.view.height }
-        fun pause(ms: Long) { clock += ms; tools.waitForIdleSync(); SystemClock.sleep(ms) }
+        /** Перо идёт по своим часам, а [finger] — по настоящим. Перо не должно остаться впереди: палец сразу за ним — это ладонь. */
+        fun pause(ms: Long) { clock += ms; tools.waitForIdleSync(); SystemClock.sleep(maxOf(ms, clock - SystemClock.uptimeMillis())) }
         fun until(what: String, limit: Long = 20_000, ok: () -> Boolean) { val end = SystemClock.uptimeMillis() + limit; while (!ok()) { if (SystemClock.uptimeMillis() > end) throw AssertionError("не дождались: $what"); SystemClock.sleep(30) } }
 
         /** Как наклонено перо: 0 — прямо, π/2 — лежит. */
