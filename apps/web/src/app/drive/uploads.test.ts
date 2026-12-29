@@ -2422,7 +2422,7 @@ describe('обновление списков Диска', () => {
 
   it('повтор POST после обрыва шлёт тот же id и не создаёт вторую загрузку', async () => {
     const env = await open('acc-1');
-    env.server.postFaults.push('network');
+    env.server.postFaults.push({ network: true });
     await run(() =>
       env.uploads.addFiles([{ file: makeFile('a.bin', bytesOf(10)), folder: '' }], null),
     );

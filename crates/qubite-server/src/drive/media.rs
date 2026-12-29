@@ -1799,17 +1799,7 @@ async fn answer_connection(
     let Some(request) = read_request(&mut stream).await else {
         return;
     };
-    let _ = write_answer(
-        &mut stream,
-        store,
-        sha,
-        size,
-        path,
-        url,
-        &request,
-        refused,
-    )
-    .await;
+    let _ = write_answer(&mut stream, store, sha, size, path, url, &request, refused).await;
     let _ = stream.shutdown().await;
 }
 
