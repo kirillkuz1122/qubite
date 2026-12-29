@@ -249,6 +249,17 @@
   font-size: 13px;
   line-height: 1.45;
 }
+.drive-shared-other-preview {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: min(400px, 56dvh);
+  width: auto;
+  height: auto;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+  object-fit: contain;
+}
 
 /* догрузка списка */
 .drive-shared-more {

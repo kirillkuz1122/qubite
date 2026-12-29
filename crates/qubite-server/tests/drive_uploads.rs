@@ -1230,12 +1230,18 @@ async fn look_waits_only_for_media() {
             ]
             .concat(),
             "text/markdown",
-            "none",
+            "wait",
         ),
         (
             "отчёт.docx".to_owned(),
             [b"PK\x03\x04".as_slice(), id.as_bytes()].concat(),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "wait",
+        ),
+        (
+            "прошивка.bin".to_owned(),
+            [b"\x00\x01\x02\x03".as_slice(), id.as_bytes()].concat(),
+            "application/octet-stream",
             "none",
         ),
     ];

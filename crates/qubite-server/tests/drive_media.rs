@@ -1022,3 +1022,108 @@ fn missing_programs_are_named() {
     let message = short.unwrap_err().to_string();
     assert!(message.contains("ffprobe"), "{message}");
 }
+
+/// Собрать минимальный валидный ZIP (метод Store) для проверки превью DOCX и архивов.
+fn build_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for (name, data) in entries {
+        let offset = u32::try_from(out.len()).unwrap();
+        let name_bytes = name.as_bytes();
+        let name_len = u16::try_from(name_bytes.len()).unwrap();
+        let size = u32::try_from(data.len()).unwrap();
+
+        out.extend_from_slice(b"PK\x03\x04");
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(data);
+
+        central.extend_from_slice(b"PK\x01\x02");
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&name_len.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name_bytes);
+    }
+    let cd_offset = u32::try_from(out.len()).unwrap();
+    let cd_size = u32::try_from(central.len()).unwrap();
+    let count = u16::try_from(entries.len()).unwrap();
+    out.extend_from_slice(&central);
+    out.extend_from_slice(b"PK\x05\x06");
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&cd_size.to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+#[tokio::test]
+async fn text_office_and_zip_get_small_previews() {
+    tools();
+    let setup = Setup::new().await;
+
+    let text_sha = setup
+        .blob(
+            format!(
+                "# Конспект {}\nПервая строка текста для карточки превью.\nВторая строка.",
+                Uuid::now_v7()
+            )
+            .as_bytes(),
+        )
+        .await;
+    let docx_xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><w:document><w:body><w:p><w:r><w:t>Отчёт {}</w:t></w:r></w:p><w:p><w:r><w:t>Итоги месяца и план работ</w:t></w:r></w:p></w:body></w:document>"#,
+        Uuid::now_v7()
+    );
+    let docx = build_stored_zip(&[("word/document.xml", docx_xml.as_bytes())]);
+    let docx_sha = setup.blob(&docx).await;
+    let archive = build_stored_zip(&[("docs/readme.txt", b"hello"), ("images/cover.png", b"data")]);
+    let zip_sha = setup.blob(&archive).await;
+    let binary = [
+        b"\x00\x01\x02\x03\x7f\xfe\xff\x00".as_slice(),
+        Uuid::now_v7().as_bytes(),
+    ]
+    .concat();
+    let bin_sha = setup.blob(&binary).await;
+
+    for _ in 0..4 {
+        assert!(setup.work().await);
+    }
+
+    for (label, sha) in [("текст", text_sha), ("DOCX", docx_sha), ("ZIP", zip_sha)] {
+        let row = setup.row(sha).await;
+        assert_eq!(row.look, "done", "{label}: {:?}", row.look_error);
+        assert!(row.small, "{label} без small");
+        assert!(!row.large, "{label} не должен делать large");
+        assert_webp(&part_bytes(&setup.drive, sha, Part::Small).await, label);
+    }
+
+    let bin_row = setup.row(bin_sha).await;
+    assert_eq!(bin_row.look, "none");
+    assert!(!bin_row.small);
+    assert!(part_missing(&setup.drive, bin_sha, Part::Small).await);
+}
