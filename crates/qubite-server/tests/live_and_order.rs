@@ -443,7 +443,11 @@ async fn ink_tidy_guards_stale_young_empty_and_agent_reverted() {
             "title_why": "Матрицы на листе"
         }]
     });
-    let (_test_db, db, address) = setup_with_ai(vec![ai_answer.to_string()]).await;
+    let (_test_db, db, address) = setup_with_ai(vec![
+        ai_answer.to_string(),
+        json!({ "items": [] }).to_string(),
+    ])
+    .await;
     let mut me = common::logged_in(address).await;
 
     // 1. Молодая пустышка (< 24 ч) не должна застрять в ink_tidy_seen.
