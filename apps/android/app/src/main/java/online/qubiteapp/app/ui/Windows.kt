@@ -246,13 +246,13 @@ private fun BoxScope.Side(glide: Glide, from: From, wide: Dp, close: () -> Unit,
 
 /**
  * Окошко настроек у панели инструментов: вырастает под ней (на телефоне — над ней) и смахивается туда же. [aside] — сбоку:
- * то, что настраивают, лежит посередине листа. Класть в [Keep].
+ * то, что настраивают, лежит посередине листа. [bottom] — место снизу, которое уже занято (например, карточкой обучения). Класть в [Keep].
  */
 @Composable
-fun BoxScope.Flyout(onClose: () -> Unit, wide: Boolean, aside: Boolean = false, content: @Composable () -> Unit) {
+fun BoxScope.Flyout(onClose: () -> Unit, wide: Boolean, aside: Boolean = false, bottom: Dp = 0.dp, content: @Composable () -> Unit) {
     val glide = rememberGlide(); val from = if (wide) From.Top else From.Bottom
     Box(
-        Modifier.align(if (!wide) Alignment.BottomCenter else if (aside) Alignment.TopEnd else Alignment.TopCenter).safeDrawingPadding().imePadding().padding(top = if (wide) 64.dp else 0.dp, bottom = if (wide) 0.dp else 64.dp)
+        Modifier.align(if (!wide) Alignment.BottomCenter else if (aside) Alignment.TopEnd else Alignment.TopCenter).safeDrawingPadding().imePadding().padding(top = if (wide) 64.dp else 0.dp, bottom = if (wide) bottom else 64.dp)
             .graphicsLayer {
                 val v = glide.at; val part = v.coerceIn(0f, 1f)
                 alpha = part

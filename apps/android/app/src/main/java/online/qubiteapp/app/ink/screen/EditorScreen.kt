@@ -406,7 +406,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         Keep(pop) { kind ->
             val close = { pop = null }
-            Flyout(close, wide, aside = kind == Pop.Graph || kind == Pop.Line) {
+            Flyout(close, wide, aside = kind == Pop.Graph || kind == Pop.Line, bottom = if (coach != null && !loupe) 204.dp else 0.dp) {
                 when (kind) {
                     Pop.Tool -> Tuning(settings, if (settings.fullBar) null else ({ pop = Pop.Steady }))
                     Pop.Line -> LinePanel(view)
