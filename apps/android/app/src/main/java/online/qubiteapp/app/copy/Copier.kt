@@ -129,7 +129,7 @@ object Copier {
         try {
             val stop = withContext(Dispatchers.IO) { work(context, settings) }
             current.update { it.copy(stop = stop) }
-            if (stop == null) settings.last = System.currentTimeMillis()
+            if (stop == null && current.value.failed == 0 && current.value.count >= current.value.all) settings.last = System.currentTimeMillis()
             return stop?.wait != true
         } finally { settle(); lock.unlock() }
     }
@@ -138,12 +138,19 @@ object Copier {
     suspend fun phones(context: Context): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         try {
             val api = Api(context); fun folders(parent: String?) = children(api, parent).filter { it.getString("kind") == "folder" }
-            val listed = folders(null).firstOrNull { it.getString("name") == HOME }?.let { home ->
-                folders(home.getString("id")).map { it.getString("id") to it.getString("name") }.toList()
-            }.orEmpty()
+            fun isHome(name: String) = name == HOME || (name.startsWith("$HOME (") && name.endsWith(")") && name.substring(HOME.length + 2, name.length - 1).toIntOrNull() != null)
+            val seen = LinkedHashSet<String>()
+            val listed = buildList {
+                for (home in folders(null).filter { isHome(it.getString("name")) }) {
+                    for (child in folders(home.getString("id"))) {
+                        val id = child.getString("id")
+                        if (seen.add(id)) add(id to child.getString("name"))
+                    }
+                }
+            }
             // Если папку этого телефона переложили или переименовали «Телефоны», всё равно показываем её в списке возврата.
             val savedId = api.account?.let { Ledger.of(context, it)[Ledger.ROOT] }
-            if (savedId == null || listed.any { it.first == savedId }) return@withContext listed
+            if (savedId == null || savedId in seen) return@withContext listed
             val own = try {
                 api.get("$ITEMS/$savedId").getJSONObject("item").takeIf { it.getString("kind") == "folder" && it.isNull("trashed_at") }
                     ?.let { savedId to it.getString("name") }

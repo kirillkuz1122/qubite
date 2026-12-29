@@ -27,7 +27,14 @@ object Phone {
         if (Build.VERSION.SDK_INT < 30) return listOf(own)
         // Флешку, воткнутую на минуту, копировать не просили.
         val cards = context.getSystemService(StorageManager::class.java).storageVolumes.filter { !it.isPrimary && it.state == Environment.MEDIA_MOUNTED && "USB" !in it.getDescription(context).orEmpty() }.mapNotNull { it.directory }
-        return listOf(own) + cards.mapIndexed { i, root -> Memory(root, if (i == 0) "$CARD/" else "$CARD ${i + 1}/") }
+        // Если во внутренней памяти уже есть своя папка «Карта памяти», подбираем карте свободный префикс, чтобы пути не пересекались.
+        val used = HashSet<String>()
+        return listOf(own) + cards.mapIndexed { i, root ->
+            var n = i + 1
+            var label = if (n == 1) CARD else "$CARD $n"
+            while (File(own.root, label).exists() || !used.add(label)) { n++; label = "$CARD $n" }
+            Memory(root, "$label/")
+        }
     }
 
     /** Где лежит файл копии. Карту вынули — такого файла просто не окажется. */

@@ -30,7 +30,15 @@ class Courier(private val api: Api, private val pace: Pace) {
         val file = row.file
         fun same() = Phone.same(from, file)
         if (!same()) return Ending.Later
-        var now = row.upload?.let { resume(it) } ?: start(from, file, root, row.item)
+        var now = when {
+            row.upload == null -> start(from, file, root, row.item)
+            row.upload.startsWith("!") -> {
+                val stale = row.upload.removePrefix("!")
+                try { api.delete("$UPLOADS/$stale") } catch (error: ApiException) { if (error.status != 404) throw error }
+                start(from, file, root, row.item)
+            }
+            else -> resume(row.upload) ?: start(from, file, root, row.item)
+        }
         val path = UPLOADS + "/" + now.getString("id"); var tries = 0; var wait = 500L
         began(now.getString("id"))
         while (true) when (now.getString("state")) {

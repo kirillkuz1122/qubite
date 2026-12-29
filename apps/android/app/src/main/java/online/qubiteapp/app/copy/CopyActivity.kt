@@ -90,12 +90,14 @@ class CopyActivity : ComponentActivity() {
     private val extras = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { CopyJobs.now(this) }
 
     private var contacts by mutableStateOf(false)
+    private var auto by mutableStateOf(false)
     private val people = registerForActivityResult(ActivityResultContracts.RequestPermission()) { given -> contacts = given; settings.contacts = given }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         contacts = settings.contacts && Contacts.allowed(this)
+        auto = settings.auto
         setContent { QubiteTheme { Screen() } }
     }
     override fun onResume() {
@@ -114,7 +116,7 @@ class CopyActivity : ComponentActivity() {
     }
     private fun start() {
         // Первый раз копию начал сам — дальше она идёт сама, пока не выключат.
-        if (!settings.asked) settings.auto = true
+        if (!settings.asked) { settings.auto = true; auto = true }
         // Без последнего разрешения Android вырезает из снимков место съёмки.
         extras.launch(listOfNotNull(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null, Manifest.permission.ACCESS_MEDIA_LOCATION).toTypedArray())
     }
@@ -214,7 +216,7 @@ class CopyActivity : ComponentActivity() {
     @Composable
     private fun When() {
         val c = LocalColors.current
-        var auto by remember { mutableStateOf(settings.auto) }; var mobile by remember { mutableStateOf(settings.mobile) }; var charging by remember { mutableStateOf(settings.charging) }
+        var mobile by remember { mutableStateOf(settings.mobile) }; var charging by remember { mutableStateOf(settings.charging) }
         fun changed(change: () -> Unit) { change(); CopyJobs.watch(this) }
         Column {
             QText("Когда", QText.window, c.ink, Modifier.padding(bottom = 8.dp))

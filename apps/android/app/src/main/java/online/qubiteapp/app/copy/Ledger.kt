@@ -39,7 +39,9 @@ class Ledger private constructor(context: Context, account: String) : SQLiteOpen
         db.beginTransactionNonExclusive()
         try {
             val same = "size = ?2 AND time = ?3"
-            val known = db.compileStatement("UPDATE file SET seen = ?1, state = CASE WHEN $same THEN state % 2 ELSE 0 END, upload = CASE WHEN $same THEN upload END, size = ?2, time = ?3 WHERE path = ?4")
+            // Если файл изменился до завершения старой загрузки, помечаем её префиксом `!`, чтобы Courier отменил её на сервере до старта новой.
+            val staleUpload = "CASE WHEN $same THEN upload WHEN upload IS NOT NULL AND upload NOT LIKE '!%' THEN '!' || upload ELSE upload END"
+            val known = db.compileStatement("UPDATE file SET seen = ?1, state = CASE WHEN $same THEN state % 2 ELSE 0 END, upload = $staleUpload, size = ?2, time = ?3 WHERE path = ?4")
             val fresh = db.compileStatement("INSERT INTO file (seen, size, time, path, top) VALUES (?1, ?2, ?3, ?4, ?5)")
             walk { file ->
                 known.bindLong(1, now); known.bindLong(2, file.size); known.bindLong(3, file.time); known.bindString(4, file.path)
