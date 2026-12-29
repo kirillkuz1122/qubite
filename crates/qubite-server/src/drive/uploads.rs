@@ -964,7 +964,7 @@ async fn finish_upload(state: &AppState, id: Uuid) -> Result<(), ApiError> {
 
     let head = done.head();
     let mime = mime_of(&row.name, &head);
-    let look = look_of(&mime);
+    let look = if size == 0 { "none" } else { look_of(&mime) };
     let mut tx = conn.begin().await.map_err(db_error)?;
     // Отмена могла убрать строку, пока шла проверка: тогда файл не заводим.
     let still: Option<String> =

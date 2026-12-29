@@ -323,6 +323,7 @@ fn strip_rtf(input: &str) -> String {
     let mut i = 0usize;
     let mut skip_depth: Option<usize> = None;
     let mut depth = 0usize;
+    let mut codepage: u16 = 1252;
     while i < bytes.len() && out.len() < 4096 {
         match bytes[i] {
             b'{' => {
@@ -362,7 +363,13 @@ fn strip_rtf(input: &str) -> String {
                     && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
                     && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit)
                 {
-                    // Шестнадцатеричный символ RTF (`\'e0` — оба знака ASCII, граница UTF-8 сохранена).
+                    // Шестнадцатеричный символ RTF (`\'cf` в кодовой странице `\ansicpgN`).
+                    if skip_depth.is_none()
+                        && let Ok(byte) = u8::from_str_radix(&input[i + 1..i + 3], 16)
+                        && let Some(ch) = decode_rtf_byte(byte, codepage)
+                    {
+                        out.push(ch);
+                    }
                     i += 3;
                 } else if next.is_ascii_alphabetic() {
                     let start = i;
@@ -381,7 +388,11 @@ fn strip_rtf(input: &str) -> String {
                     if i < bytes.len() && bytes[i] == b' ' {
                         i += 1;
                     }
-                    if skip_depth.is_none() {
+                    if word == "ansicpg"
+                        && let Ok(cp) = num.parse::<u16>()
+                    {
+                        codepage = cp;
+                    } else if skip_depth.is_none() {
                         if word == "par" || word == "line" {
                             out.push('\n');
                         } else if word == "tab" {
@@ -426,6 +437,53 @@ fn strip_rtf(input: &str) -> String {
         }
     }
     out
+}
+
+/// Декодировать один байт `\'xx` RTF по объявленной кодовой странице (`1251` — кириллица, `1252` — латиница).
+fn decode_rtf_byte(byte: u8, codepage: u16) -> Option<char> {
+    if byte < 0x80 {
+        return Some(byte as char);
+    }
+    if codepage == 1251 {
+        return match byte {
+            0xC0..=0xFF => char::from_u32(0x0410 + u32::from(byte - 0xC0)),
+            0xA8 => Some('Ё'),
+            0xB8 => Some('ё'),
+            0x85 => Some('…'),
+            0x91 => Some('‘'),
+            0x92 => Some('’'),
+            0x93 => Some('“'),
+            0x94 => Some('”'),
+            0x95 => Some('•'),
+            0x96 => Some('–'),
+            0x97 => Some('—'),
+            0xA0 => Some(' '),
+            0xAB => Some('«'),
+            0xB9 => Some('№'),
+            0xBB => Some('»'),
+            0xAA => Some('Є'),
+            0xBA => Some('є'),
+            0xAF => Some('Ї'),
+            0xBF => Some('ї'),
+            0xB2 => Some('І'),
+            0xB3 => Some('і'),
+            _ => None,
+        };
+    }
+    match byte {
+        0x80 => Some('€'),
+        0x85 => Some('…'),
+        0x91 => Some('‘'),
+        0x92 => Some('’'),
+        0x93 => Some('“'),
+        0x94 => Some('”'),
+        0x95 => Some('•'),
+        0x96 => Some('–'),
+        0x97 => Some('—'),
+        0xA0 => Some(' '),
+        0xA1..=0xFF => Some(char::from(byte)),
+        _ => None,
+    }
 }
 
 /// Прочитать словарь строк `xl/sharedStrings.xml`, сохраняя индексы `<si>` для ссылок `t="s"`.
@@ -1273,6 +1331,15 @@ mod tests {
             panic!("expected utf8-safe rtf svg");
         };
         assert!(rtf_utf8.contains("Привет"));
+
+        // Кириллица в RTF через Windows-1251 `\'xx` декодируется в читаемый текст.
+        let Some(DocPreview::Svg(rtf_cp1251)) =
+            preview_text(br"{\rtf1\ansi\ansicpg1251 \'cf\'f0\'e8\'e2\'e5\'f2}")
+        else {
+            panic!("expected cp1251 rtf svg");
+        };
+        assert!(rtf_cp1251.contains(">RTF<"));
+        assert!(rtf_cp1251.contains("Привет"));
 
         assert!(preview_text(b"\x00\x01\x02\x03binary").is_none());
     }
