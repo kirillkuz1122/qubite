@@ -54,6 +54,8 @@ const MAX_FOLDER_DEPTH: usize = 64;
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DriveUploadNew {
+    /// Идентификатор попытки: повтор POST после обрыва вернёт ту же загрузку.
+    pub id: Option<Uuid>,
     /// Папка; нет — корень.
     pub parent_id: Option<Uuid>,
     /// Путь внутри неё, если загружают папку: `Лето/2026`. Чего нет — создастся.
@@ -396,8 +398,40 @@ async fn head_of(state: &AppState, sha: Sha256, size: i64) -> Vec<u8> {
     }
 }
 
+fn upload_id_taken() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "upload_id_taken",
+        "Этот номер загрузки уже занят",
+    )
+}
+
+fn is_unique_violation(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .as_deref()
+        == Some("23505")
+}
+
+/// Если загрузка с этим id уже есть: своя — возвращаем её, чужая — 409.
+async fn existing_upload(
+    conn: &mut PgConnection,
+    account: Uuid,
+    id: Uuid,
+) -> Result<Option<UploadRow>, ApiError> {
+    let Some(row) = load_any(conn, id).await? else {
+        return Ok(None);
+    };
+    if row.owner_id != account {
+        return Err(upload_id_taken());
+    }
+    Ok(Some(row))
+}
+
 /// Новым байтам нужно место: предел Диска и свободное на хранилище считаем и вставляем строку
 /// одной транзакцией под замком, чтобы два одновременных начала не переполнили Диск.
+/// Возвращает `(id, created)`: при повторе с тем же `input.id` — `(id, false)`.
 async fn insert_upload(
     state: &AppState,
     conn: &mut PgConnection,
@@ -406,13 +440,19 @@ async fn insert_upload(
     name: &str,
     modified_at: OffsetDateTime,
     promised: Option<Sha256>,
-) -> Result<Uuid, ApiError> {
+) -> Result<(Uuid, bool), ApiError> {
     let space = state.drive.store.space().await.map_err(store_error)?;
     let mut tx = conn.begin().await.map_err(db_error)?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('qubite.drive.uploads', 0))")
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+    if let Some(id) = input.id
+        && existing_upload(&mut tx, account, id).await?.is_some()
+    {
+        tx.commit().await.map_err(db_error)?;
+        return Ok((id, false));
+    }
     let occupied: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(b.size), 0)::bigint FROM drive_blobs b \
          WHERE EXISTS (SELECT 1 FROM drive_items i WHERE i.sha256 = b.sha256)",
@@ -427,8 +467,8 @@ async fn insert_upload(
     }
     let folder = input.folder.as_deref().unwrap_or("");
     let parent = items::folder_at(&mut tx, account, input.parent_id, folder).await?;
-    let id = Uuid::now_v7();
-    sqlx::query(
+    let id = input.id.unwrap_or_else(Uuid::now_v7);
+    let inserted = sqlx::query(
         "INSERT INTO drive_uploads \
              (id, owner_id, parent_id, name, size, sha256, modified_at, state) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'uploading')",
@@ -441,10 +481,18 @@ async fn insert_upload(
     .bind(promised.map(|sha| sha.0.to_vec()))
     .bind(modified_at)
     .execute(&mut *tx)
-    .await
-    .map_err(db_error)?;
+    .await;
+    if let Err(error) = inserted {
+        if input.id.is_some() && is_unique_violation(&error) {
+            drop(tx);
+            if existing_upload(conn, account, id).await?.is_some() {
+                return Ok((id, false));
+            }
+        }
+        return Err(db_error(error));
+    }
     tx.commit().await.map_err(db_error)?;
-    Ok(id)
+    Ok((id, true))
 }
 
 /// Начать загрузку.
@@ -453,6 +501,7 @@ async fn insert_upload(
         (status = 200, description = "`uploading` — слать куски; `done` — такой файл уже был", body = DriveUpload),
         (status = 400, description = "Плохое имя, размер или хеш", body = ApiErrorBody),
         (status = 404, description = "Нет такой папки", body = ApiErrorBody),
+        (status = 409, description = "`upload_id_taken`: номер загрузки уже занят", body = ApiErrorBody),
         (status = 503, description = "`storage_offline`: хранилище не отвечает", body = ApiErrorBody),
         (status = 507, description = "`no_space`: не хватает места", body = ApiErrorBody),
     ))]
@@ -471,6 +520,13 @@ pub async fn start(
     let modified_at = input.modified_at.unwrap_or_else(OffsetDateTime::now_utc);
     let account = session.0.account_id;
     let mut conn = connection(&state).await?;
+
+    // Повтор POST с тем же идентификатором попытки возвращает уже созданную загрузку.
+    if let Some(req_id) = input.id
+        && let Some(row) = existing_upload(&mut conn, account, req_id).await?
+    {
+        return Ok(Json(reply(&mut conn, row).await?));
+    }
 
     // Папка, куда просят положить: чужая, не папка или в корзине — 404.
     if let Some(parent) = input.parent_id {
@@ -521,7 +577,7 @@ pub async fn start(
             // Тип берём по новому имени и первым байтам, а не от старого файла.
             let head = head_of(&state, sha, size).await;
             let mime = mime_of(&name, &head);
-            let upload_id = Uuid::now_v7();
+            let upload_id = input.id.unwrap_or_else(Uuid::now_v7);
             let mut tx = conn.begin().await.map_err(db_error)?;
             let parent = items::folder_at(&mut tx, account, input.parent_id, folder).await?;
             let item = items::add_file(
@@ -537,7 +593,7 @@ pub async fn start(
                 },
             )
             .await?;
-            sqlx::query(
+            let inserted = sqlx::query(
                 "INSERT INTO drive_uploads \
                      (id, owner_id, parent_id, name, size, sha256, modified_at, received, state, item_id) \
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $5, 'done', $8)",
@@ -551,8 +607,16 @@ pub async fn start(
             .bind(modified_at)
             .bind(item.id)
             .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
+            .await;
+            if let Err(error) = inserted {
+                if input.id.is_some() && is_unique_violation(&error) {
+                    drop(tx);
+                    if let Some(row) = existing_upload(&mut conn, account, upload_id).await? {
+                        return Ok(Json(reply(&mut conn, row).await?));
+                    }
+                }
+                return Err(db_error(error));
+            }
             tx.commit().await.map_err(db_error)?;
             let row = load_row(&mut conn, account, upload_id)
                 .await?
@@ -561,7 +625,7 @@ pub async fn start(
         }
     }
 
-    let id = insert_upload(
+    let (id, created) = insert_upload(
         &state,
         &mut conn,
         account,
@@ -571,7 +635,7 @@ pub async fn start(
         promised,
     )
     .await?;
-    if input.size == 0 {
+    if created && input.size == 0 {
         // Пустой файл проходит тот же путь сразу, без кусков.
         return Ok(Json(finish_tail(&state, &mut conn, account, id).await?));
     }

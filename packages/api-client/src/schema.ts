@@ -5412,6 +5412,11 @@ export interface components {
       /** @description Путь внутри неё, если загружают папку: `Лето/2026`. Чего нет — создастся. */
       folder?: string | null;
       /**
+       * Format: uuid
+       * @description Идентификатор попытки: повтор POST после обрыва вернёт ту же загрузку.
+       */
+      id?: string | null;
+      /**
        * Format: date-time
        * @description Дата самого файла.
        */
@@ -15390,6 +15395,15 @@ export interface operations {
       };
       /** @description Нет такой папки */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description `upload_id_taken`: номер загрузки уже занят */
+      409: {
         headers: {
           [name: string]: unknown;
         };

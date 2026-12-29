@@ -8754,6 +8754,16 @@
               }
             }
           },
+          "409": {
+            "description": "`upload_id_taken`: номер загрузки уже занят",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "503": {
             "description": "`storage_offline`: хранилище не отвечает",
             "content": {
@@ -17449,6 +17459,11 @@
           "folder": {
             "type": ["string", "null"],
             "description": "Путь внутри неё, если загружают папку: `Лето/2026`. Чего нет — создастся."
+          },
+          "id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Идентификатор попытки: повтор POST после обрыва вернёт ту же загрузку."
           },
           "modified_at": {
             "type": ["string", "null"],

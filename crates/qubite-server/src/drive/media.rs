@@ -11,6 +11,7 @@ use std::{
     path::{Path, PathBuf},
     pin::Pin,
     process::Stdio,
+    sync::Mutex,
     task::Poll,
     time::{Duration, Instant, SystemTime},
 };
@@ -1673,9 +1674,15 @@ async fn run_served(
 ) -> std::result::Result<Output, Why> {
     let name = program_name(program);
     let child = spawn_program(program, args, Some(&source.url))?;
-    tokio::select! {
+    let result = tokio::select! {
         result = collect(child, timeout, &name) => result,
         _ = source.serve() => Err(Why::File(format!("{name}: источник закрылся"))),
+    };
+    let refused = source.take_refusal();
+    match (result, refused) {
+        (Ok(out), Some(why)) if !out.status.success() => Err(why),
+        (Err(_), Some(why)) => Err(why),
+        (other, _) => other,
     }
 }
 
@@ -1690,6 +1697,8 @@ struct Source<'a> {
     store: &'a Store,
     sha: Sha256,
     size: u64,
+    /// Первая ошибка временного сбоя хранилища: ffmpeg увидит 503, а служба — настоящую причину.
+    refused: Mutex<Option<Why>>,
 }
 
 impl<'a> Source<'a> {
@@ -1710,7 +1719,15 @@ impl<'a> Source<'a> {
             store: &drive.store,
             sha: job.sha,
             size: job.size,
+            refused: Mutex::new(None),
         })
+    }
+
+    fn take_refusal(&self) -> Option<Why> {
+        self.refused
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
     }
 
     /// Обслуживать запросы, пока не отменят (после выхода программы).
@@ -1742,7 +1759,13 @@ impl<'a> Source<'a> {
 
     async fn connection(&self, stream: TcpStream) {
         answer_connection(
-            stream, self.store, self.sha, self.size, &self.path, &self.url,
+            stream,
+            self.store,
+            self.sha,
+            self.size,
+            &self.path,
+            &self.url,
+            &self.refused,
         )
         .await;
     }
@@ -1771,11 +1794,22 @@ async fn answer_connection(
     size: u64,
     path: &str,
     url: &str,
+    refused: &Mutex<Option<Why>>,
 ) {
     let Some(request) = read_request(&mut stream).await else {
         return;
     };
-    let _ = write_answer(&mut stream, store, sha, size, path, url, &request).await;
+    let _ = write_answer(
+        &mut stream,
+        store,
+        sha,
+        size,
+        path,
+        url,
+        &request,
+        refused,
+    )
+    .await;
     let _ = stream.shutdown().await;
 }
 
@@ -1816,6 +1850,7 @@ async fn read_request(stream: &mut TcpStream) -> Option<Request> {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn write_answer(
     socket: &mut TcpStream,
     store: &Store,
@@ -1824,6 +1859,7 @@ async fn write_answer(
     path: &str,
     url: &str,
     request: &Request,
+    refused: &Mutex<Option<Why>>,
 ) -> std::io::Result<()> {
     if !own_target(&request.target, path, url) {
         return send_empty(socket, StatusCode::NOT_FOUND, &[]).await;
@@ -1860,7 +1896,7 @@ async fn write_answer(
                     send_headers(socket, StatusCode::OK, &headers).await?;
                     send_body(socket, opened.body).await
                 }
-                Err(error) => send_refusal(socket, error).await,
+                Err(error) => send_refusal(socket, error, refused).await,
             }
         }
         WantedRange::Part(range) => {
@@ -1879,7 +1915,7 @@ async fn write_answer(
                     send_headers(socket, StatusCode::PARTIAL_CONTENT, &headers).await?;
                     send_body(socket, opened.body).await
                 }
-                Err(error) => send_refusal(socket, error).await,
+                Err(error) => send_refusal(socket, error, refused).await,
             }
         }
     }
@@ -1923,11 +1959,27 @@ async fn send_unsatisfiable(socket: &mut TcpStream, size: u64) -> std::io::Resul
     .await
 }
 
-async fn send_refusal(socket: &mut TcpStream, error: StoreError) -> std::io::Result<()> {
+fn save_refusal(slot: &Mutex<Option<Why>>, why: Why) {
+    let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.is_none() {
+        *guard = Some(why);
+    }
+}
+
+async fn send_refusal(
+    socket: &mut TcpStream,
+    error: StoreError,
+    refused: &Mutex<Option<Why>>,
+) -> std::io::Result<()> {
     match error {
         StoreError::Range(size) => send_unsatisfiable(socket, size).await,
         StoreError::Missing => send_empty(socket, StatusCode::NOT_FOUND, &[]).await,
-        StoreError::Offline(_) | StoreError::Full => {
+        StoreError::Offline(detail) => {
+            save_refusal(refused, Why::Store(StoreError::Offline(detail)));
+            send_empty(socket, StatusCode::SERVICE_UNAVAILABLE, &[]).await
+        }
+        StoreError::Full => {
+            save_refusal(refused, Why::Store(StoreError::Full));
             send_empty(socket, StatusCode::SERVICE_UNAVAILABLE, &[]).await
         }
         _ => send_empty(socket, StatusCode::INTERNAL_SERVER_ERROR, &[]).await,

@@ -1246,3 +1246,40 @@ async fn look_waits_only_for_media() {
         assert_eq!(blob_look(&s.db, &content).await, look, "{name}");
     }
 }
+
+#[tokio::test]
+async fn repeated_start_with_same_id_returns_existing_upload() {
+    // Квота 16, файл 12: без идемпотентности повторный POST поймал бы 507.
+    let s = Setup::with_quota(16).await;
+    let id = Uuid::now_v7();
+    let first = s
+        .start_upload(json!({ "id": id, "name": "большой.bin", "size": 12 }))
+        .await;
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert_eq!(first.body["id"], id.to_string());
+
+    let again = s
+        .start_upload(json!({ "id": id, "name": "большой.bin", "size": 12 }))
+        .await;
+    assert_eq!(again.status, 200, "{}", again.body);
+    assert_eq!(again.body["id"], id.to_string());
+
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM drive_uploads WHERE id = $1")
+        .bind(id)
+        .fetch_one(s.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+
+    // Пустой файл тоже не создаёт второй записи.
+    let empty_id = Uuid::now_v7();
+    let e1 = s
+        .start_upload(json!({ "id": empty_id, "name": "пусто.txt", "size": 0 }))
+        .await;
+    let e2 = s
+        .start_upload(json!({ "id": empty_id, "name": "пусто.txt", "size": 0 }))
+        .await;
+    assert_eq!(e1.status, 200, "{}", e1.body);
+    assert_eq!(e2.status, 200, "{}", e2.body);
+    assert_eq!(e1.body["item"]["id"], e2.body["item"]["id"]);
+}

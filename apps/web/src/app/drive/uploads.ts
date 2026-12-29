@@ -523,6 +523,7 @@ interface Task {
   status: UploadStatus;
   speed: number;
   message: string;
+  requestId: string | null;
   uploadId: string | null;
   chunk: number;
   /** Неудачи сети подряд — для пауз 1, 2, 5, 10, 30 с. */
@@ -597,6 +598,7 @@ function makeTask(
     status: 'waiting',
     speed: 0,
     message: '',
+    requestId: null,
     uploadId: extra.uploadId ?? null,
     chunk: CHUNK_START,
     failures: 0,
@@ -1193,7 +1195,9 @@ function applyReply(task: Task, reply: Reply, token: number): 'next' | 'checking
 // ---------------------------------------------------------------- запросы к серверу
 
 async function beginUpload(task: Task, token: number): Promise<'next' | 'checking' | 'stop'> {
+  if (!task.requestId) task.requestId = crypto.randomUUID();
   const body: DriveUploadNew = {
+    id: task.requestId,
     name: task.name,
     size: task.size,
     modified_at: new Date(task.modified).toISOString(),
@@ -1255,7 +1259,7 @@ async function beginUpload(task: Task, token: number): Promise<'next' | 'checkin
       completeTask(task, reply);
       return 'stop';
     }
-    deleteRemote(reply.id);
+    if (reply.id !== task.uploadId) deleteRemote(reply.id);
     return 'stop';
   }
   return applyReply(task, result.value, token);

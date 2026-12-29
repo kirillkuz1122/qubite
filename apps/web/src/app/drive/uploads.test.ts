@@ -321,8 +321,12 @@ class FakeDriveServer {
   createUpload(body: DriveUploadNew): Reply<UploadJson> | Promise<Reply<UploadJson>> {
     const fault = this.postFaults.shift();
     if (fault) return faultReply(fault);
+    if (body.id) {
+      const existing = this.uploads.get(body.id);
+      if (existing) return ok(uploadJson(existing));
+    }
     const upload: ServerUpload = {
-      id: `upload-${++this.seq}`,
+      id: body.id ?? `upload-${++this.seq}`,
       name: body.name,
       size: body.size,
       offset: 0,
@@ -1343,12 +1347,12 @@ describe('пауза, продолжение и отмена', () => {
     expect(env.server.uploads.size).toBe(1);
     expect(await dbRecords()).toHaveLength(0);
 
-    // Пришёл ответ первого POST — лишнюю загрузку бросаем, готовую не трогаем.
+    // Пришёл ответ первого POST с тем же id — лишней загрузки нет, готовую не трогаем.
     await run(() => {
       env.server.releasePost(0);
       return flush();
     });
-    expect(env.server.deletes).toHaveLength(1);
+    expect(env.server.deletes).toHaveLength(0);
     expect(env.server.uploads.size).toBe(1);
     expect([...env.server.uploads.values()][0]?.state).toBe('done');
     expect(env.view().items.find((item) => item.name === 'файл.bin')?.status).toBe('done');
@@ -2214,6 +2218,7 @@ describe('выбор того же файла (choose)', () => {
     await flush();
     expect(server.posts).toHaveLength(1);
     expect(server.posts[0]).toEqual({
+      id: expect.any(String),
       name: 'видео.mp4',
       size: 4,
       parent_id: 'parent-1',
@@ -2413,5 +2418,19 @@ describe('обновление списков Диска', () => {
     });
     expect(spy).toHaveBeenCalledTimes(2);
     expect(spy).toHaveBeenLastCalledWith({ queryKey: ['drive'] });
+  });
+
+  it('повтор POST после обрыва шлёт тот же id и не создаёт вторую загрузку', async () => {
+    const env = await open('acc-1');
+    env.server.postFaults.push('network');
+    await run(() =>
+      env.uploads.addFiles([{ file: makeFile('a.bin', bytesOf(10)), folder: '' }], null),
+    );
+    await tick(1_500);
+    await flush();
+    expect(env.server.posts).toHaveLength(2);
+    expect(typeof env.server.posts[0]?.id).toBe('string');
+    expect(env.server.posts[1]?.id).toBe(env.server.posts[0]?.id);
+    expect(env.server.uploads.size).toBe(1);
   });
 });
