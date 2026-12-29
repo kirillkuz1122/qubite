@@ -15,6 +15,8 @@ export interface WatchOptions {
   events?: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
   /** Права отозваны или сессия закрыта. */
   onDenied?: () => void;
+  /** Сервер прислал сигнал «есть новое» (или вернулась сеть): обновить уведомления и пр. */
+  onChanged?: (() => void) | undefined;
   /** Для тестов: таймер. */
   setTimeout?: (callback: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
@@ -35,6 +37,7 @@ export function watchChanges(client: SyncClient, options: WatchOptions): () => v
 
   const sync = () => {
     void client.sync();
+    options.onChanged?.();
   };
 
   function connect() {

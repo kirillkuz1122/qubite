@@ -431,3 +431,101 @@ async fn ink_tidy_run_apply_skip_and_undo() {
         .await;
     assert_eq!(undo_again.status, 409);
 }
+
+#[tokio::test]
+async fn ink_tidy_guards_stale_young_empty_and_agent_reverted() {
+    let nb_auto = Uuid::now_v7();
+    let nb_empty = Uuid::now_v7();
+    let ai_answer = json!({
+        "items": [{
+            "notebook_id": nb_auto,
+            "title": "Алгебра: матрицы",
+            "title_why": "Матрицы на листе"
+        }]
+    });
+    let (_test_db, db, address) = setup_with_ai(vec![ai_answer.to_string()]).await;
+    let mut me = common::logged_in(address).await;
+
+    // 1. Молодая пустышка (< 24 ч) не должна застрять в ink_tidy_seen.
+    create_notebook(&mut me, address, nb_empty, "Черновик, 29 декабря").await;
+    put_page(&mut me, address, nb_empty, EMPTY_QINK_V2, "").await;
+    let run_young = me
+        .post_json(address, "/api/v1/ink/tidy/run", json!({}))
+        .await;
+    assert_eq!(run_young.status, 200, "{}", run_young.body);
+    assert!(run_young.body["items"].as_array().unwrap().is_empty());
+
+    // Прошло 30 часов без правок тетради — повторный разбор находит пустышку.
+    sqlx::query("UPDATE objects SET updated_at = now() - interval '30 hours' WHERE id = $1")
+        .bind(nb_empty)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let run_old = me
+        .post_json(address, "/api/v1/ink/tidy/run", json!({}))
+        .await;
+    assert_eq!(run_old.status, 200, "{}", run_old.body);
+    let trash_id = run_old.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "trash" && i["notebook_id"] == nb_empty.to_string())
+        .expect("старая пустышка должна попасть в предложения")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // 2. Человек успел заполнить пустышку — старое предложение не должно её удалить.
+    put_page(&mut me, address, nb_empty, b"filled-strokes", "Конспект").await;
+    let stale_apply = me
+        .post_json(
+            address,
+            "/api/v1/ink/tidy/apply",
+            json!({ "items": [{ "id": trash_id }] }),
+        )
+        .await;
+    assert_eq!(stale_apply.status, 200, "{}", stale_apply.body);
+    assert_eq!(stale_apply.body["applied"], 0);
+    let still_alive = me.get(address, &format!("/api/v1/ink/{nb_empty}")).await;
+    assert_eq!(still_alive.status, 200, "{}", still_alive.body);
+
+    // 3. Автопереименование откачено через ленту Агента, потом человек дал своё имя:
+    //    /ink/tidy/undo должен вернуть 409 и НЕ затереть новое имя.
+    create_notebook(&mut me, address, nb_auto, "Тетрадь, 29 декабря").await;
+    put_page(&mut me, address, nb_auto, b"strokes", "Матрицы и определитель").await;
+    let run_auto = me
+        .post_json(address, "/api/v1/ink/tidy/run", json!({}))
+        .await;
+    assert_eq!(run_auto.status, 200, "{}", run_auto.body);
+    assert_eq!(run_auto.body["applied"], 1);
+    let auto_batch = run_auto.body["batch"].as_str().unwrap().to_owned();
+
+    let agent_revert = me
+        .post_json(
+            address,
+            &format!("/api/v1/agent/batches/{auto_batch}/revert"),
+            json!({ "force": true }),
+        )
+        .await;
+    assert_eq!(agent_revert.status, 200, "{}", agent_revert.body);
+
+    let renamed = me
+        .patch_json(
+            address,
+            &format!("/api/v1/ink/{nb_auto}"),
+            json!({ "title": "Своё новое имя" }),
+        )
+        .await;
+    assert_eq!(renamed.status, 200, "{}", renamed.body);
+
+    let tidy_undo = me
+        .post_json(
+            address,
+            "/api/v1/ink/tidy/undo",
+            json!({ "batch": auto_batch }),
+        )
+        .await;
+    assert_eq!(tidy_undo.status, 409, "{}", tidy_undo.body);
+    let kept = me.get(address, &format!("/api/v1/ink/{nb_auto}")).await;
+    assert_eq!(kept.body["title"], "Своё новое имя");
+}

@@ -27,6 +27,7 @@ import { recheckAccount } from '../account';
 import { useMe } from '../auth/client';
 import { extractDocLinks, renderDocText } from './docs/render';
 import { BacklinksContext, createBacklinksSession } from './docs/useBacklinks';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 function socketUrl(): string {
@@ -54,6 +55,7 @@ export function AccountSyncProvider({
   children: ReactNode;
   open?: OpenClient | undefined;
 }) {
+  const queryClient = useQueryClient();
   const me = useMe();
   const id = me.data?.id;
   useEffect(() => {
@@ -78,12 +80,19 @@ export function AccountSyncProvider({
   if (account && account !== seen.account) {
     setSeen({ account, generation: seen.account ? seen.generation + 1 : seen.generation });
   }
+  const onChanged = useMemo(
+    () => () => {
+      void queryClient.invalidateQueries({ queryKey: ['notices'] });
+    },
+    [queryClient],
+  );
   return (
     <SyncProvider
       key={seen.generation}
       dbName={account && syncDbName(account)}
       account={account}
       open={open}
+      onChanged={onChanged}
     >
       {children}
     </SyncProvider>
@@ -96,6 +105,7 @@ export function SyncProvider({
   account = null,
   open = openBrowserClient,
   live = true,
+  onChanged,
 }: {
   children: ReactNode;
   /** Хранилище в браузере; `null` — не открывать (неизвестно, чьё). */
@@ -106,6 +116,8 @@ export function SyncProvider({
   open?: OpenClient | undefined;
   /** Слушать WebSocket и событие `online`. */
   live?: boolean;
+  /** Сигнал «есть новое» с сервера: обновить колокольчик уведомлений и пр. */
+  onChanged?: (() => void) | undefined;
 }) {
   const [client, setClient] = useState<SyncClient | null>(null);
   const [docs, setDocs] = useState<DocStore | null>(null);
@@ -159,7 +171,7 @@ export function SyncProvider({
             void backlinks.batch(documents.syncAll()).catch(() => {});
           }
         });
-        if (live) stop = watchChanges(c, { url: socketUrl() });
+        if (live) stop = watchChanges(c, { url: socketUrl(), onChanged });
         // Ошибки сети клиент сам кладёт в состояние; а если хранилище закрыли, пока
         // синхронизация шла (ушли со страницы, сменился человек), — ответ уже не нужен.
         c.sync().catch(() => {});
@@ -178,7 +190,7 @@ export function SyncProvider({
       setClient(null);
       setDocs(null);
     };
-  }, [dbName, account, open, live, opened, backlinks]);
+  }, [dbName, account, open, live, opened, backlinks, onChanged]);
 
   // Вместе с клиентом: пока хранилище не открыто, подписывать нечего.
   const owner = client ? account : null;
