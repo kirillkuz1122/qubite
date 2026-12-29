@@ -67,4 +67,23 @@ describe('новая версия в приложении', () => {
     hide(true);
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it('управляемое поле React (где defaultValue совпадает с value) тоже защищает черновик', () => {
+    document.body.innerHTML = '<input type="text" value="" />';
+    const field = document.querySelector('input')!;
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    // Как делает React при controlled input: обновляет и value, и defaultValue.
+    field.value = 'черновик в Command';
+    field.defaultValue = field.value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    ready();
+    hide(true);
+    expect(reload).not.toHaveBeenCalled();
+
+    // Отправили форму — поле снова пустое, можно обновляться.
+    field.value = '';
+    field.defaultValue = '';
+    hide(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });
