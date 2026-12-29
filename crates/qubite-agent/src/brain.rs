@@ -72,6 +72,14 @@ const CHAT_TOOLS: &[&str] = &[
     "skill.archive",
     crate::why::TOOL,
     crate::opportunities::ADD_TOOL,
+    crate::drive::SEARCH_TOOL,
+    crate::drive::GET_TOOL,
+    crate::drive::READ_TOOL,
+    crate::drive::CREATE_FOLDER_TOOL,
+    crate::drive::RENAME_TOOL,
+    crate::drive::MOVE_TOOL,
+    crate::drive::STAR_TOOL,
+    crate::drive::TRASH_TOOL,
 ];
 
 /// В фоновом разборе — только папка, навыки и вопросы.
@@ -131,6 +139,10 @@ const PROTOCOL: &str = r#"Данные приходят отдельными б�
 - skill.patch {"name", "old", "new"} (обязательно "why": что поправил владелец и когда) — уточнить навык ОДНОЙ строкой: old — кусок одной строки точно как в навыке, new — на что заменить, без переносов. Навык не переписывай.
 - skill.archive {"name"} — убрать устаревший навык в архив (закреплённый — нельзя).
 - revert.why {"batch_id", "answer"} — владелец словами объяснил, почему откатил твоё действие (блок reverts): answer — "ошибся", "не сейчас", "не надо такого" или его слова. Только с его слов, сам не придумывай.
+- drive.search {"query"?, "parent_id"?, "kind"?: "folder|file", "starred"?, "limit"?} — искать файлы и папки на «Диске».
+- drive.get {"item_id"} — подробности файла или папки, путь от корня и список содержимого папки.
+- drive.read {"item_id", "max_bytes"?} — прочитать текстовый файл (.txt, .md, .json, .csv, код; до 32 КБ).
+- drive.create_folder {"name", "parent_id"?}, drive.rename {"item_id", "name"}, drive.move {"item_id", "parent_id"} (null — корень), drive.star {"item_id", "starred"}, drive.trash {"item_id"} — навести порядок на «Диске» (всё откатывается из ленты).
 
 Навыки (блок skills — их имена и описания) — записанные способы делать типовое. Дело похоже на навык — открой его skill.view и делай по нему, в вызовах укажи "skill". Владелец поправил то, что ты сделал по навыку, — уточни навык (skill.patch), чтобы в следующий раз сделать по-новому. Навык не даёт новых инструментов и прав: всё — этими инструментами и в тех же границах.
 
@@ -454,9 +466,41 @@ pub(crate) async fn run_rounds(
     dispatch_model: Option<String>,
     task: &str,
     allowed: &[&str],
+    data: Vec<Untrusted>,
+    job: Option<Uuid>,
+    request_prefix: &str,
+) -> std::result::Result<Turn, AiError> {
+    run_rounds_with_drive(
+        pool,
+        gateway,
+        auth,
+        who,
+        model_task,
+        dispatch_model,
+        task,
+        allowed,
+        data,
+        job,
+        request_prefix,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_rounds_with_drive(
+    pool: &PgPool,
+    gateway: &Gateway,
+    auth: &qubite_policy::Authorized<UseAi>,
+    who: &Who,
+    model_task: &str,
+    dispatch_model: Option<String>,
+    task: &str,
+    allowed: &[&str],
     mut data: Vec<Untrusted>,
     job: Option<Uuid>,
     request_prefix: &str,
+    blobs: Option<&dyn crate::drive::BlobReader>,
 ) -> std::result::Result<Turn, AiError> {
     let model = match dispatch_model {
         Some(model) => model,
@@ -517,13 +561,14 @@ pub(crate) async fn run_rounds(
                     by = by.with_skill(skill.id);
                 }
             }
-            match tools::call(
+            match tools::call_with_drive(
                 pool,
                 &by,
                 &call.tool,
                 arguments,
                 call.why.as_deref(),
                 Some(batch),
+                blobs,
             )
             .await
             {
@@ -566,6 +611,17 @@ pub async fn chat_turn(
     gateway: &Gateway,
     message_id: Uuid,
     job: Option<Uuid>,
+) -> Result<Option<Message>> {
+    chat_turn_with_drive(pool, gateway, message_id, job, None).await
+}
+
+/// То же, что [`chat_turn`], но с доступом к хранилищу «Диска» для чтения файлов.
+pub async fn chat_turn_with_drive(
+    pool: &PgPool,
+    gateway: &Gateway,
+    message_id: Uuid,
+    job: Option<Uuid>,
+    blobs: Option<&dyn crate::drive::BlobReader>,
 ) -> Result<Option<Message>> {
     let mut conn = pool.acquire().await?;
     let Some(message) = chat::get(&mut conn, message_id).await? else {
@@ -650,7 +706,7 @@ pub async fn chat_turn(
     drop(conn);
 
     let who = Who::agent(&run);
-    let result = run_rounds(
+    let result = run_rounds_with_drive(
         pool,
         gateway,
         &auth,
@@ -662,6 +718,7 @@ pub async fn chat_turn(
         data,
         job,
         &format!("agent-chat:{}", message.id),
+        blobs,
     )
     .await;
     let mut tx = pool.begin().await?;
