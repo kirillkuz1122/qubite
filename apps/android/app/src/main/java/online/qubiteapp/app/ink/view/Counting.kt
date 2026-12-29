@@ -73,10 +73,11 @@ class Counting(private val context: Context, private val view: InkView, private 
         if (!settings.counts || page.content == null) return
         val areas = gone?.map { it.bounds }
         if (areas == null) { met -= page.info.id; meet(page, null) } else areas.reduceOrNull(Box::union)?.let { meet(page, it) }
-        val times = page.items.mapTo(HashSet()) { it.place.born }; val shown = page.items.mapNotNullTo(HashSet()) { it.place.group }
+        val ink = ink(page); val shown = page.items.mapNotNullTo(HashSet()) { it.place.group }
         for ((key, one) in done.toMap()) {
             if (one.page != page.info.id) continue
-            val whole = one.mark.all { it in times }
+            // Ластик мог оставить от черты огрызок: время у него прежнее, а знака «=» уже нет.
+            val whole = pick(ink, one.mark).let { it.size == 2 && Sums.equals(it[0], it[1]) }
             // Ответ убрали, а «=» на месте: человек решил иначе.
             if (key !in shown) { if (whole) refused += key; done -= key } else if (!whole) { done -= key; drop(page, key) }
         }

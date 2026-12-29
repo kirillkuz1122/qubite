@@ -50,19 +50,19 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
     /** Место знака в слове: [level] 1 — степень, −1 — индекс. */
     private class Slot(val sign: Char, val level: Int)
 
-    /** Слово по знакам: `x²`, `x⁻²`, `x^2` и `x^(12)` — степени, `v₀` — индекс. */
+    /** Слово по знакам: `x²`, `x⁻²`, `x^2` и `x^(12)` — степени, `v₀`, `aₙ` и `a_c` — индексы. */
     private fun slots(word: String): List<Slot> {
         // Степень тянется до закрывающей скобки ([deep] — сколько их открыто), а без скобок — до конца числа или слова.
-        val out = ArrayList<Slot>(); var power = false; var deep = 0; var i = 0
+        val out = ArrayList<Slot>(); var level = 0; var deep = 0; var i = 0
         while (i < word.length) {
             val c = word[i++]; val next = word.getOrElse(i) { ' ' }; val up = UP.indexOf(c); val low = LOW.indexOf(c)
             if (deep > 0 && c == '(') deep++
-            if (deep > 0 && c == ')' && --deep == 0) { power = false; continue }
+            if (deep > 0 && c == ')' && --deep == 0) { level = 0; continue }
             when {
-                c == '^' -> { power = true; if (next == '(') { i++; deep = 1 } }
+                c == '^' || c == '_' && out.isNotEmpty() && (next == '(' || next.isLetterOrDigit()) -> { level = if (c == '^') 1 else -1; if (next == '(') { i++; deep = 1 } }
                 up >= 0 -> out += Slot(PLAIN[up], 1)
                 low >= 0 -> out += Slot(PLAIN[low], -1)
-                else -> { out += Slot(c, if (power) 1 else 0); if (deep == 0 && (!next.isLetterOrDigit() || c.isDigit() && next.isLetter())) power = false }
+                else -> { out += Slot(c, level); if (deep == 0 && (!next.isLetterOrDigit() || c.isDigit() && next.isLetter())) level = 0 }
             }
         }
         return out
@@ -241,8 +241,8 @@ class Scribe(private val hand: Hand, private val look: Look, seed: Int = 1) {
     private companion object {
         /** Степени и индексы — и те же знаки в строке. */
         const val UP = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ"
-        const val LOW = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙ"
-        const val PLAIN = "0123456789+−=()n"
+        const val LOW = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₙₐₑₕᵢⱼₖₗₘₒₚᵣₛₜᵤᵥₓ"
+        const val PLAIN = "0123456789+−=()naehijklmoprstuvx"
         /** Поставить рядом две буквы, которые рядом не писали. */
         const val JOIN = .55f
     }

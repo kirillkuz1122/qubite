@@ -22,10 +22,10 @@ object Count {
         return if (body.any(Char::isDigit) && body.any { it in SIGNS }) Solve.line(body)?.substringAfterLast(" = ") else null
     }
 
-    /** «x = 5», «a = 2,5 м»: имя и число; null — это не определение. */
+    /** «x = 5», «v₀ = 2,5»: имя — таким, каким его видит разобранная формула ([Expr.names]), — и число; null — это не определение. */
     fun given(text: String): Pair<String, Double>? {
         val m = GIVEN.matchEntire(text.trim().trimEnd('.', ',', ';')) ?: return null
-        return m.groupValues[1] to (m.groupValues[2].replace(',', '.').replace('−', '-').replace(" ", "").toDoubleOrNull() ?: return null)
+        return plainMath(m.groupValues[1]) to (m.groupValues[2].replace(',', '.').replace('−', '-').replace(" ", "").toDoubleOrNull() ?: return null)
     }
 
     /** Запись — пример или уравнение: есть что считать, и каждая сторона «=» читается. null — нет. */
