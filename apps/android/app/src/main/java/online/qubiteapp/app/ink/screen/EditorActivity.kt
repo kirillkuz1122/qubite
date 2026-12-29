@@ -222,6 +222,8 @@ class EditorActivity : ComponentActivity() {
         super.onStop()
         if (!::view.isInitialized) return
         view.finish(); view.record?.flush()
+        // Смотреть, как рисует программа, уже некому: пусть остальное ляжет сразу.
+        view.stage.rush()
         live.stop()
         if (topic != null) return
         val saved = doc.flush(); val id = doc.id

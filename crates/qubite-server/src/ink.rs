@@ -13,6 +13,7 @@
 //! [`board`] — документы, дела и события карточками на листе.
 
 pub mod board;
+mod draw;
 pub mod files;
 pub mod live;
 pub mod people;

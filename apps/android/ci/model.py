@@ -16,12 +16,59 @@ def words(message):
     return "\n".join(p.get("text", "") for p in content), sum(p["type"] == "image_url" for p in content)
 
 
+DRAWINGS = """Рисую, как растягивается пружина.
+@рисунок Пружина
+Слева стена, от неё пружина вправо, на конце груз. Стрелка — сила F. Снизу удлинение x.
+@схема Закон Гука
+flowchart TD
+A[Растянули пружину] --> B{Вдвое сильнее?}
+B -->|да| C[Сила вдвое больше]
+B -->|нет| D[Сила прежняя]
+@таблица Что здесь что
+| Буква | Что это | Единица |
+|---|---|---|
+| k | жёсткость | Н/м |
+| x | удлинение | м |
+@график y = 2x"""
+
+# Как пишет настоящий художник: имена, цикл на несколько строк, подписи; одна строка с ошибкой — остальные рисуются.
+PICTURE = """size(520);
+const wall = [120, 120], floor = [120, 400];
+line(wall, floor, {width: 6});
+line(floor, [900, 400], {width: 6});
+for (let y = 140; y < 400; y += 40) {
+  line([120, y], [90, y + 26], {width: 2.5});
+}
+const coil = [];
+for (let i = 0; i <= 80; i++) coil.push([120 + i * 5, 290 - 44 * Math.sin(i * 0.785)]);
+curve(coil, {color: blue});
+rect([520, 220], 180, 180, {width: 6, fill: "orange"});
+neverHeardOf(1, 2);
+circle([610, 310], 12, {fill: ink});
+arrow([700, 310], [860, 310], {color: red, width: 6});
+label([866, 310], "F", "right", {color: red, size: 46});
+line([120, 450], [520, 450], {dash: true, width: 2.5});
+text([320, 482], "x = 3 см");
+callout([300, 246], [330, 90], "пружина k = 200 Н/м");"""
+
+
 def answer(messages):
     rules, _ = words(messages[0])
     data, images = words(messages[-1])
     asked = re.search(r'source="owner">\n(.*?)\n</', data, re.S)
     asked = asked.group(1) if asked else ""
+    if "рисуешь в тетради школьника пером" in rules:
+        return PICTURE
     if "живёшь в тетради" in rules:
+        if "нарисуй" in asked.lower():
+            return DRAWINGS
+        # Второй круг того же ответа: программа уже посчитала.
+        if "Программа напечатала" in data:
+            return "Вышло " + data.split("Программа напечатала:")[1].split()[0] + "."
+        if "программой" in asked:
+            return "Считаю.\n@код\nlet s = 0;\nfor (let i = 1; i <= 100; i++) s += i;\nprint(s);"
+        if "выдели" in asked:
+            return "Выделяю формулу.\n@выдели зелёным\nзакон гука: F = kx\nчего здесь нет"
         if "дело" in asked:
             return "Передаю это главному агенту Qubite.\n@агент Поставь дело: решить № 5 про пружину"
         if "напиши" in asked:

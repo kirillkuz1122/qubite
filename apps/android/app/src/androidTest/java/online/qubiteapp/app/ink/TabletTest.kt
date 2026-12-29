@@ -193,15 +193,17 @@ abstract class TabletTest {
             on { it.view.onHoverEvent(e) }
             e.recycle()
         }
-        /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. [after] — сколько прошло после пера: ладонь сразу за ним не считается пальцем. */
+        /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. [after] — сколько прошло после пера: ладонь сразу за ним не считается пальцем. Вся пачка разом, как в [pen]: на медленном эмуляторе паузы между событиями срывали быстрый щипок. */
         fun fingers(count: Int, cx: Float, cy: Float, from: Float, to: Float, after: Long = 1_000) {
             clock += after
             fun at(r: Float) = List(count) { i -> val a = 2 * PI.toFloat() * i / count + .3f; (cx + r * cos(a)) to (cy + r * sin(a)) }
-            touch(MotionEvent.ACTION_DOWN, at(from).take(1), MotionEvent.TOOL_TYPE_FINGER)
-            for (n in 2..count) touch(MotionEvent.ACTION_POINTER_DOWN, at(from).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1)
-            for (i in 1..12) touch(MotionEvent.ACTION_MOVE, at(from + (to - from) * i / 12), MotionEvent.TOOL_TYPE_FINGER)
-            for (n in count downTo 2) touch(MotionEvent.ACTION_POINTER_UP, at(to).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1)
-            touch(MotionEvent.ACTION_UP, at(to).take(1), MotionEvent.TOOL_TYPE_FINGER)
+            send(buildList(count * 2 + 12) {
+                add(event(MotionEvent.ACTION_DOWN, at(from).take(1), MotionEvent.TOOL_TYPE_FINGER))
+                for (n in 2..count) add(event(MotionEvent.ACTION_POINTER_DOWN, at(from).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1))
+                for (i in 1..12) add(event(MotionEvent.ACTION_MOVE, at(from + (to - from) * i / 12), MotionEvent.TOOL_TYPE_FINGER))
+                for (n in count downTo 2) add(event(MotionEvent.ACTION_POINTER_UP, at(to).take(n), MotionEvent.TOOL_TYPE_FINGER, n - 1))
+                add(event(MotionEvent.ACTION_UP, at(to).take(1), MotionEvent.TOOL_TYPE_FINGER))
+            })
             tools.waitForIdleSync()
         }
         /** Щипок, который забрал планшет: легли два пальца в [r] от середины, и касание тут же отменили. */

@@ -292,6 +292,34 @@ describe('тело файла (DriveFileBody)', () => {
     expect(screen.getByRole('link', { name: 'Скачать' }).className).toContain('q-fill');
   });
 
+  it('документ без полного просмотра (Word, архив) показывает сжатое превью и откатывается к значку при ошибке', () => {
+    const docx = file({
+      id: 'd1',
+      name: 'Отчёт.docx',
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      size: 48_000,
+      preview: 'ready',
+    });
+    const view = render(<DriveFileBody item={docx} source={source} />);
+    const img = document.querySelector('img.drive-viewer-other-preview');
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute('src', '/picture/d1');
+    expect(screen.getByRole('link', { name: 'Скачать' })).toBeInTheDocument();
+
+    fireEvent.error(img!);
+    expect(document.querySelector('img.drive-viewer-other-preview')).toBeNull();
+    expect(document.querySelector('.drive-viewer-other .q-ico')).not.toBeNull();
+
+    view.rerender(<DriveFileBody item={{ ...docx, id: 'd2' }} source={source} look="shared" />);
+    expect(document.querySelector('img.drive-shared-other-preview')).toHaveAttribute(
+      'src',
+      '/picture/d2',
+    );
+    expect(document.querySelector('.drive-shared-other')).toHaveTextContent(
+      'Такой файл здесь не открыть — скачайте его',
+    );
+  });
+
   it('у гостя картинка и звук лежат в своих рамках страницы', () => {
     const photo = file({ id: 'g1', name: 'Фото.jpg', mime: 'image/jpeg', preview: 'ready' });
     const view = render(<DriveFileBody item={photo} source={source} look="shared" />);
