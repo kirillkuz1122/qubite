@@ -319,7 +319,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val now = s.page.items.filter { it.id in s.ids }.associateBy { it.id }
             // Предмет стёрли, а его слой закрепили или скрыли — выделять нечего; карточка узнала новое — в выделении тоже новая.
             val content = s.page.content
-            if (now.size < s.ids.size || content == null || now.values.any { !content.free(it) }) selection = null else if (s.items.any { now[it.id] !== it }) selection = Selection(s.page, s.items.map { now.getValue(it.id) })
+            if (s.page !in doc.pages || now.size < s.ids.size || content == null || now.values.any { !content.free(it) }) selection = null else if (s.items.any { now[it.id] !== it }) selection = Selection(s.page, s.items.map { now.getValue(it.id) })
         } }
         publish(if (page == null || boxes == null) page?.let { if (doc.canvas) null else listOf(it.box) } else boxes.map { it.moved(page.left, page.top) })
     }
@@ -1058,7 +1058,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 if (doc.closed) {} else if (!doc.canvas && addPlace().contains(e.x, e.y)) onAddPage() else if (ring != null) { buzz(); onRing(ring) } else {
                     if (at == null || !peel(at, ux(at, e.x), uy(at, e.y))) {
                         // Пальцем по картинке или тексту — выделить: лассо для них не нужно.
-                        val hit = content?.items?.lastOrNull { it is Framed && content.free(it) && it.frame.contains(ux(at, e.x), uy(at, e.y)) }
+                        val hit = content?.stack?.lastOrNull { it is Framed && content.free(it) && it.frame.contains(ux(at, e.x), uy(at, e.y)) }
                         select(if (at != null && content != null && hit != null) Selection(at, together(content, listOf(hit))) else null)
                         if (hit != null) onChosen()
                     }
@@ -1352,7 +1352,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Карточка дела, в кольцо которой попала точка экрана. */
     private fun ringAt(page: DocPage, x: Float, y: Float): Card? {
         val content = page.content ?: return null
-        return content.items.lastOrNull { it is Card && content.layer(it).visible && Mates.ring(it, ux(page, x), uy(page, y)) } as Card?
+        return content.stack.lastOrNull { it is Card && Mates.ring(it, ux(page, x), uy(page, y)) } as Card?
     }
 
     /** Точка или галочка пером в кольце дела — это «готово», а не рисунок. */
@@ -1489,7 +1489,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Открыть или закрыть ленту в этом месте; false — ленты нет. */
     private fun peel(page: DocPage, x: Float, y: Float): Boolean {
         val content = page.content ?: return false
-        val old = content.items.lastOrNull { it is Tape && content.layer(it).visible && it.frame.contains(x, y) } as Tape? ?: return false
+        val old = content.stack.lastOrNull { it is Tape && it.frame.contains(x, y) } as Tape? ?: return false
         select(null)
         doc.edit(page, content.items.map { if (it === old) old.opened(!old.open) else it })
         buzz()
@@ -1507,7 +1507,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun colorAt(x: Float, y: Float): Int? {
         val page = pageAt(x, y) ?: return null; val content = page.content ?: return null
         val px = ux(page, x); val py = uy(page, y); val r = dp(3f) / scale
-        when (val hit = content.order.flatMap { it.second }.lastOrNull { InkGeometry.hit(it, px, py, px, py, r) }) {
+        when (val hit = content.stack.lastOrNull { InkGeometry.hit(it, px, py, px, py, r) }) {
             is InkStroke -> return hit.color
             is Area -> return hit.color
             is TextBox -> return hit.color
@@ -1563,7 +1563,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun dyeable(page: DocPage, x: Float, y: Float): InkItem? {
         val content = page.content ?: return null; val px = ux(page, x); val py = uy(page, y); val r = dp(9f) / scale
         fun hit(item: InkItem) = item !is Picture && item !is Card && item !is Foreign && item !is Graph && content.free(item) && InkGeometry.hit(item, px, py, px, py, if (item is Area) 0f else r)
-        return content.items.lastOrNull { it !is Area && hit(it) } ?: content.items.lastOrNull { it is Area && hit(it) }
+        return content.stack.lastOrNull { it !is Area && hit(it) } ?: content.stack.lastOrNull { it is Area && hit(it) }
     }
 
     /** Что сделает цвет, если отпустить его в этой точке экрана; null — здесь не лист. */
@@ -1587,12 +1587,13 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun fill(page: DocPage, x: Float, y: Float, color: Int = settings.color(), opacity: Float = settings.opacity()) {
         val content = page.content ?: return
         val px = ux(page, x); val py = uy(page, y)
-        val old = content.items.lastOrNull { it is Area && content.free(it) && InkGeometry.hit(it, px, py, px, py, 0f) } as Area?
+        val old = content.stack.lastOrNull { it is Area && content.free(it) && InkGeometry.hit(it, px, py, px, py, 0f) } as Area?
         if (old != null) { if (old.color != color) { doc.edit(page, content.items.map { if (it === old) old.painted(color) else it }); buzz() }; return }
         // Лист — целиком, его край тоже граница. Черновик без края: сначала видимое, а если область шире — ещё столько же вокруг.
         fun around(screens: Float) = Box(ux(page, -width * screens), uy(page, -height * screens), ux(page, width * (1 + screens)), uy(page, height * (1 + screens)))
         val areas = if (doc.canvas) listOf(around(.05f), around(1f)) else listOf(Box(0f, 0f, page.info.width, page.info.height))
-        val finest = scale; val gapUnits = dp(settings.fillGap) / 2 / scale
+        // Пока область ищется, человек может выбрать другой слой: заливка — на том, где нажали.
+        val finest = scale; val gapUnits = dp(settings.fillGap) / 2 / scale; val place = place(page)
         scope.launch {
             var miss: FloodFill.Miss? = null
             for (area in areas) {
@@ -1604,7 +1605,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 miss = result.miss
                 val rings = result.rings ?: continue
                 val now = page.content ?: return@launch
-                doc.edit(page, now.items + Area(color, opacity, rings.map { r -> FloatArray(r.size) { if (it % 2 == 0) r[it] / k + area.left else r[it] / k + area.top } }, place = place(page)))
+                if (now.layers.none { it.id == place.layer && it.visible && !it.locked }) return@launch
+                doc.edit(page, now.items + Area(color, opacity, rings.map { r -> FloatArray(r.size) { if (it % 2 == 0) r[it] / k + area.left else r[it] / k + area.top } }, place = place))
                 buzz()
                 return@launch
             }
@@ -1619,7 +1621,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun type(page: DocPage, x: Float, y: Float) {
         val content = page.content ?: return
         val px = ux(page, x); val py = uy(page, y)
-        val old = content.items.lastOrNull { it is TextBox && content.free(it) && it.frame.contains(px, py, 6f) } as TextBox?
+        val old = content.stack.lastOrNull { it is TextBox && content.free(it) && it.frame.contains(px, py, 6f) } as TextBox?
         write(page, old, old?.frame ?: Frame(px + NEW_TEXT / 2, py, NEW_TEXT, settings.textSize * 1.4f))
     }
     /** Править выделенный текст. */
@@ -1684,8 +1686,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val r = dp(8f) / scale
             val far = loop.indices.step(2).maxOf { hypot(loop[it] - loop[0], loop[it + 1] - loop[1]) }
             if (far < dp(10f)) ringAt(page, loop[0], loop[1])?.let { loop.clear(); buzz(); onRing(it); return }
-            val free = content.items.filter(content::free)
-            val chosen = if (far < dp(10f)) listOfNotNull(free.lastOrNull { InkGeometry.hit(it, path[0], path[1], path[0], path[1], r) }) else InkGeometry.inside(free, path)
+            val chosen = if (far < dp(10f)) listOfNotNull(content.stack.lastOrNull { content.free(it) && InkGeometry.hit(it, path[0], path[1], path[0], path[1], r) }) else InkGeometry.inside(content.items.filter(content::free), path)
             if (chosen.isNotEmpty()) { selection = Selection(page, together(content, chosen)); onChosen() }
         }
         loop.clear()

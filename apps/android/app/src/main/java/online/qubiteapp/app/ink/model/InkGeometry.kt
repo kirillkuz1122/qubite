@@ -7,10 +7,18 @@ object InkGeometry {
     /** Касается ли отрезок ластика (a→b, радиус [r]) предмета. */
     fun hit(item: InkItem, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean = when (item) {
         is InkStroke -> hit(item, ax, ay, bx, by, r)
-        is Area -> item.bounds.contains(bx, by) && within(item.rings, bx, by)
-        is Framed -> item.frame.contains(bx, by, r)
+        is Area -> sweeps(item.rings, item.bounds, ax, ay, bx, by, r)
+        is Framed -> sweeps(listOf(item.frame.corners), item.bounds, ax, ay, bx, by, r)
         is Foreign -> false
     }
+
+    /** Прошёл ли ластик по области внутри контуров [rings] или задел её край. Дырка — не область. */
+    private fun sweeps(rings: List<FloatArray>, bounds: Box, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
+        if (!bounds.touches(Box(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r))) return false
+        if (within(rings, ax, ay) || within(rings, bx, by)) return true
+        return rings.any { ring -> sides(ring).any { i -> val next = (i + 2) % ring.size; between(ring[i], ring[i + 1], ring[next], ring[next + 1], ax, ay, bx, by) <= r } }
+    }
+    private fun sides(ring: FloatArray) = 0..ring.size - 2 step 2
 
     /** Касается ли отрезок ластика (a→b, радиус [r]) штриха. */
     fun hit(stroke: InkStroke, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
@@ -69,11 +77,27 @@ object InkGeometry {
             if (!item.bounds.touches(area)) return@filter false
             when (item) {
                 is InkStroke -> (if (item.count < 8) densify(item, 10f) else item.points).let { most(it, InkStroke.STRIDE, loop) }
-                is Area -> item.rings.isNotEmpty() && most(item.rings.maxBy { it.size }, 2, loop)
+                is Area -> walked(outer(item.rings)).let { it.isNotEmpty() && most(it, 2, loop) }
                 is Framed -> contains(loop, item.frame.cx, item.frame.cy)
                 else -> false
             }
         }
+    }
+    /** Внешние контуры заливки: дырка лежит внутри одного из них, а сколько в ней точек — не важно. */
+    private fun outer(rings: List<FloatArray>) = if (rings.size < 2) rings else rings.filter { one -> one.size >= 6 && rings.count { it !== one && it.size >= 6 && contains(it, one[0], one[1]) } % 2 == 0 }
+    /** Точки вдоль контуров через равные промежутки: у прямой стороны своих точек две, у дуги — сотня. */
+    private fun walked(rings: List<FloatArray>): FloatArray {
+        fun length(ring: FloatArray, i: Int) = hypot(ring[(i + 2) % ring.size] - ring[i], ring[(i + 3) % ring.size] - ring[i + 1])
+        val step = (rings.sumOf { ring -> sides(ring).sumOf { length(ring, it).toDouble() } }.toFloat() / 240).coerceAtLeast(.5f); val out = ArrayList<Float>()
+        for (ring in rings) {
+            var at = 0f
+            for (i in sides(ring)) {
+                val long = length(ring, i)
+                while (at < long) { out += ring[i] + (ring[(i + 2) % ring.size] - ring[i]) * at / long; out += ring[i + 1] + (ring[(i + 3) % ring.size] - ring[i + 1]) * at / long; at += step }
+                at -= long
+            }
+        }
+        return out.toFloatArray()
     }
     private fun most(points: FloatArray, step: Int, loop: FloatArray): Boolean {
         var hits = 0

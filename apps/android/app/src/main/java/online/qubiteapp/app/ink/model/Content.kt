@@ -28,6 +28,8 @@ class Content(val items: List<InkItem> = emptyList(), val layers: List<Layer> = 
         val all = items.groupBy { if (it.place.layer in known) it.place.layer else layers.first().id }
         layers.filter { it.visible && it.opacity > 0f }.map { layer -> layer to all[layer.id].orEmpty().sortedBy(::rank) }
     }
+    /** Всё видимое подряд, снизу вверх: последнее — верхнее. */
+    val stack: List<InkItem> by lazy(LazyThreadSafetyMode.PUBLICATION) { order.flatMap { it.second } }
     private val byId by lazy(LazyThreadSafetyMode.PUBLICATION) { layers.associateBy { it.id } }
     fun layer(item: InkItem) = byId[item.place.layer] ?: layers.first()
 

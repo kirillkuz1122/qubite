@@ -38,8 +38,9 @@ object Brushes {
         faded(visible(color, darkPaper), if (pen == PenKind.Highlighter) .4f * opacity else opacity)
     fun faded(color: Int, opacity: Float) = if (opacity >= 1f) color else color and 0xFFFFFF or ((opacity.coerceIn(0f, 1f) * (color ushr 24)).toInt() shl 24)
 
-    /** Два слоя карандаша: насколько просвечивает каждый. */
-    val PENCIL_COATS = listOf(.55f, .42f)
+    /** Слой карандаша: [ink] — насколько он плотен, [light]…[heavy] — какую долю этого оставляет нажим, от лёгкого до сильного. */
+    class PencilCoat(val ink: Float, val light: Float, val heavy: Float)
+    val PENCIL = listOf(PencilCoat(.75f, .35f, .9f), PencilCoat(.55f, .3f, 1f))
 
     private data class Key(val pen: PenKind, val color: Int, val size: Float)
     private val brushes = object : LruCache<Key, Brush>(64) {}
@@ -64,13 +65,16 @@ object Brushes {
     private const val GROWN = 2.5f
     private const val LIGHTER = .5f
 
-    /** Насколько карандаш светлее обычного: сильнее нажали — темнее, наклонили — светлее. У штрихов без записи наклона — как был. */
-    fun shade(s: InkStroke): Float {
-        val lean = s.lean ?: return 1f
+    /** Насколько карандаш лежит в точке [i]: 0 — пишут как обычно, 1 — боком грифеля. */
+    private fun flat(s: InkStroke, i: Int) = s.lean?.let { ((leanAt(it, s.time(i)) * (PI.toFloat() / 2) - UPRIGHT) / (FLAT - UPRIGHT)).coerceIn(0f, 1f) } ?: 0f
+    /** Плотность слоя карандаша [coat] в точке [i], 0…1: считается так же, как её считает движок, пока линию ведут. */
+    fun density(s: InkStroke, coat: PencilCoat, i: Int) = (coat.ink * (coat.light + (coat.heavy - coat.light) * s.pressure(i)) * (1 - (1 - LIGHTER) * flat(s, i))).coerceIn(0f, 1f)
+    /** Половина ширины следа карандаша в точке [i], с небольшим запасом. */
+    fun reach(s: InkStroke, i: Int) = s.size * (.18f + .72f * s.pressure(i)) * (1 + (WIDER * 1.2f - 1) * flat(s, i)) + .6f
+    /** Плотность карандаша вся разом: оба слоя, в среднем по линии. */
+    fun pale(s: InkStroke): Float {
         if (s.count == 0) return 1f
-        var sum = 0f
-        for (i in 0 until s.count) { val flat = ((leanAt(lean, s.time(i)) * (PI.toFloat() / 2) - UPRIGHT) / (FLAT - UPRIGHT)).coerceIn(0f, 1f); sum += (.72f + .56f * s.pressure(i)) * (1 - (1 - LIGHTER) * flat) }
-        return (sum / s.count).coerceIn(.2f, 1.25f)
+        return 1 - PENCIL.fold(1f) { rest, coat -> rest * (1 - (0 until s.count).sumOf { density(s, coat, it).toDouble() }.toFloat() / s.count) }
     }
 
     private fun pressure(target: TargetNode.Target, low: Float, high: Float) = BrushBehavior(listOf(TargetNode(
@@ -92,14 +96,14 @@ object Brushes {
                 coats = listOf(
                     BrushCoat(
                         tip = BrushTip(scaleX = 1.1f * GROWN, scaleY = .72f * GROWN, rotationDegrees = -22f, behaviors = listOf(
-                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f / GROWN, 1.25f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .35f, .9f),
+                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f / GROWN, 1.25f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[0].light, PENCIL[0].heavy),
                             lean(TargetNode.Target.SIZE_MULTIPLIER, WIDER), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
-                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[0])))),
+                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[0].ink)))),
                     BrushCoat(
                         tip = BrushTip(scaleX = .53f * GROWN, scaleY = .42f * GROWN, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
-                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f / GROWN, 1.45f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .3f, 1f),
+                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f / GROWN, 1.45f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[1].light, PENCIL[1].heavy),
                             lean(TargetNode.Target.SIZE_MULTIPLIER, WIDER * 1.2f), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
-                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[1])))),
+                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[1].ink)))),
                 ), inputModel = model, developerComment = "Qubite: карандаш"),
         )
     }

@@ -74,7 +74,7 @@ if tap("Показать"): time.sleep(3); shot("02-obuchenie"); reach("Чем �
 tap("Новый рисунок"); shot("03-novyi"); tap("Тетрадь"); time.sleep(3); shot("04-tetrad"); alive("тетрадь")
 # Главный ряд короткий: списки выпадают из кнопок. Дальше ищем инструменты по кнопкам — включаем все.
 tap("Инструменты"); shot("04-instrumenty"); away(); tap("Ручка"); shot("04-kist"); away()
-tap("Ещё"); reach("Перо, жесты и кнопки"); reach("Все сразу"); shot("04-vse-knopki"); tap("Закрыть"); time.sleep(.5)
+tap("Ещё"); reach("Перо, жесты и кнопки"); reach("Все сразу"); shot("04-vse-knopki"); away()
 
 # 3. Письмо стилусом: волна, квадрат с удержанием, маркер
 cx, cy = w // 2, h // 2
@@ -150,7 +150,7 @@ else: failures.append("в тёмной теме нет тетради")
 sh("wm size 1080x2340; wm density 420"); sh(f"am force-stop {PKG}")
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(4); shot("19-telefon")
 if tap("Как это работает"):
-    time.sleep(1); shot("19-telefon-uroki"); tap("Четыре пера"); time.sleep(3); shot("19-telefon-urok"); tap("Попробовать"); time.sleep(4); shot("19-telefon-proba"); tap("Закончить"); tap("Ко всем урокам"); tap("Закрыть"); alive("обучение на телефоне")
+    time.sleep(1); shot("19-telefon-uroki"); tap("Чем кисти отличаются"); time.sleep(3); shot("19-telefon-urok"); tap("Попробовать"); time.sleep(4); shot("19-telefon-proba"); tap("Закончить"); tap("Ко всем урокам"); tap("Закрыть"); alive("обучение на телефоне")
 tap("Новый рисунок"); tap("Черновик без краёв"); time.sleep(3); shot("20-telefon-chernovik"); alive("телефон")
 tap("Нейт, агент в тетради"); time.sleep(1.5); shot("20-telefon-neit"); tap("Закрыть панель"); alive("Нейт на телефоне")
 sh("wm size reset; wm density reset; cmd uimode night no")

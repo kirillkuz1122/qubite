@@ -250,7 +250,11 @@ object InkSync {
             if (trashed > 0 || mine?.seen == item.getLong("revision")) continue
             val full = api.get("/api/v1/ink/$id")
             if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true, folder = item.optString("folder"), access = access))
-            if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
+            if (full.getBoolean("pdf")) {
+                if (!store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
+                // Тетрадь приехала раньше своего PDF, а теперь он на месте.
+                store.update(id, touch = false) { if (it.pdf) it else it.copy(pdf = true, pdfSent = true) }
+            }
             full.optJSONArray("files")?.let { names -> for (i in 0 until names.length()) {
                 val file = store.file(id, names.getString(i)) ?: continue
                 if (!file.exists()) { file.parentFile?.mkdirs(); api.download("/api/v1/ink/$id/files/${names.getString(i)}", file) }

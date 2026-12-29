@@ -175,8 +175,9 @@ private fun Talk(agent: Agent, modifier: Modifier) {
         agent.turns.forEachIndexed { n, turn ->
             if (turn.question.isNotEmpty()) Asked(turn.question)
             Answer(turn.answer)
-            if (turn.done.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.panel2).padding(12.dp), Arrangement.spacedBy(12.dp)) {
-                DotIcon(DotIcons.Agent, c.orangeInk); QText(turn.done, QText.small, c.ink)
+            if (turn.errand.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.panel2).padding(12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                DotIcon(DotIcons.Agent, c.orangeInk); QText(turn.done.ifEmpty { "Передал агенту Qubite, жду его ответа" }, QText.small, if (turn.done.isEmpty()) c.mute else c.ink, Modifier.weight(1f))
+                if (turn.done.isEmpty()) Loader()
             }
             if (n == agent.turns.lastIndex && agent.asked == null && turn.answer.isNotEmpty()) Row {
                 QButton("На лист", { agent.print(turn.answer) }, kind = ButtonKind.Quiet)

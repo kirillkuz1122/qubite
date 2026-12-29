@@ -1,5 +1,7 @@
 package online.qubiteapp.app.ink
 
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.View
@@ -8,6 +10,7 @@ import android.webkit.WebView
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -17,8 +20,10 @@ import kotlinx.coroutines.runBlocking
 import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
+import online.qubiteapp.app.ink.model.Gone
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.sync.InkSync
@@ -117,6 +122,45 @@ class TogetherTest : ServerTest() {
         store.update(book.id, touch = false) { it.copy(deleted = true) }; sync()
         assertNull(store[book.id]); assertEquals(200, me.status("GET", "/api/v1/ink/${book.id}")); assertEquals(404, anya.status("GET", "/api/v1/ink/${book.id}"))
         me.ask("DELETE", "/api/v1/ink/${book.id}"); enter(me)
+    }
+
+    /** Лист удалили на другом устройстве, пока тетрадь открыта: он уходит и отсюда, а тот, на котором как раз рисуют, остаётся. */
+    @Test fun sheetRemovedElsewhereLeavesTheScreen() {
+        assumeTrue("нет сервера рядом", server())
+        val me = Person("kirill@qubite.test"); enter(me); val store = InkStore.of(app)
+        val book = store.create("Три листа", false, Paper.Grid)
+        val (one, two, three) = checkNotNull(store.update(book.id) { it.copy(pages = it.pages + PageInfo.blank(2.0, Paper.Grid) + PageInfo.blank(3.0, Paper.Grid)) }).pages
+        for (page in listOf(one, two, three)) store.save(book.id, page.id, Content(listOf(stroke(circle(300f, 400f, 90f))))); sync()
+        edit(book.id) {
+            fun left() = on { it.doc.pages.map { page -> page.info.id } }
+            me.ask("DELETE", "/api/v1/ink/${book.id}/pages/${two.id}"); sync()
+            until("лист ушёл с экрана") { left() == listOf(one.id, three.id) }; assertEquals("и ждёт в корзине", listOf(two.id), store[book.id]!!.trash.map { it.page.id })
+            // На последнем как раз рисуют: удаление пришло, когда линия ещё не записана.
+            on { s ->
+                val page = s.doc.pages[1]; s.doc.edit(page, page.items + stroke(line(200f, 700f, 700f, 760f)))
+                store.update(book.id, touch = false) { now -> now.copy(pages = now.pages.filterNot { it.id == three.id }, trash = now.trash + now.pages.filter { it.id == three.id }.map { Gone(it, System.currentTimeMillis()) }) }
+                s.doc.agree()
+            }
+            assertEquals(listOf(one.id, three.id), left()); until("записано") { !on { it.doc.saving } }
+            assertEquals("лист снова в тетради", listOf(one.id, three.id), store[book.id]!!.pages.map { it.id }); assertEquals(2, store.content(book.id, three.id)!!.items.size)
+        }
+        sync(); assertEquals("и на сервере линия есть", 2, me.page(book.id, three.id).second.size)
+        store.update(book.id, touch = false) { it.copy(deleted = true) }; sync()
+    }
+
+    /** Второй планшет узнал о тетради раньше, чем первый дослал её PDF: фон всё равно появляется. */
+    @Test fun lateBackgroundStillArrives() {
+        assumeTrue("нет сервера рядом", server())
+        val me = Person("kirill@qubite.test"); enter(me); val store = InkStore.of(app); val file = File(app.cacheDir, "late.pdf")
+        PdfDocument().let { pdf -> val page = pdf.startPage(PdfDocument.PageInfo.Builder(400, 500, 1).create()); page.canvas.drawCircle(200f, 200f, 90f, Paint()); pdf.finishPage(page); file.outputStream().use(pdf::writeTo); pdf.close() }
+        val book = runBlocking { InkSync.importPdf(app, store, "Билеты", file) }; sync(); assertTrue(store[book.id]!!.pdfSent)
+        // Каким он был бы на том планшете: листы есть, а PDF ещё не доехал.
+        store.pdf(book.id).delete(); store.update(book.id, touch = false) { it.copy(pdf = false, seen = 0) }
+        edit(book.id) {
+            sync(); assertTrue("тетрадь снова с PDF", store[book.id]!!.pdf && store.pdf(book.id).exists())
+            until("фон под листом") { on { it.doc.pages[0].picture } != null }
+        }
+        store.update(book.id, touch = false) { it.copy(deleted = true) }; sync()
     }
 
     /** Общая доска: дело, документ, проект и рисунок лежат карточками. «Готово» пером уходит в Planner, а новое из Qubite приходит на лист. */

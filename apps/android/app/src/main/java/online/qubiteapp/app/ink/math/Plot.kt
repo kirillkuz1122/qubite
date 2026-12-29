@@ -93,7 +93,9 @@ class Plot private constructor(private val kind: Kind, private val expr: Expr, p
             if (alone) {
                 val body = Expr.parse(right, known); val names = body.names()
                 if (head == x && x !in names && ("y" in names || names.isEmpty())) return Plot(Kind.Across, body, "y", x, "y")
-                if (head in listOf("r", "ρ", "R") && x !in names && names.any { it in ANGLES }) return Plot(Kind.Polar, body, names.first { it in ANGLES }, "x", "y")
+                // Радиус слева — полярная запись, даже когда угла справа нет: r = 3 — окружность. Большая R бывает и сопротивлением.
+                val angle = names.firstOrNull { it in ANGLES }
+                if (x !in names && (head in listOf("r", "ρ") || head == "R" && angle != null)) return Plot(Kind.Polar, body, angle ?: ANGLES[1], "x", "y")
                 if (head != x && head !in names) return Plot(Kind.Up, body, x, x, Expr.pretty(head))
             }
             return Plot(Kind.Implicit, Expr.Op('-', Expr.parse(left, known), Expr.parse(right, known)), x, x, "y")

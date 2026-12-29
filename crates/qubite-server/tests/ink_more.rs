@@ -75,6 +75,41 @@ async fn friend(
     (account.id, browser)
 }
 
+/// В общем списке — пятьсот свежих, а папку правят целиком: она отдаётся вся.
+#[tokio::test]
+async fn folder_comes_whole() {
+    let (_test_db, db, address) = common::setup(AuthSettings::default()).await;
+    let mut me = common::logged_in(address).await;
+    let id = notebook(&mut me, address, "Физика").await;
+    let old: Vec<Uuid> = (0..501).map(|_| Uuid::now_v7()).collect();
+    sqlx::query(
+        "INSERT INTO objects (id, type, module_id, owner_id, created_by, updated_by, title, updated_at) \
+         SELECT one, 'ink.notebook', o.module_id, o.owner_id, o.owner_id, o.owner_id, 'Давняя', \
+             now() - interval '1 year' \
+         FROM unnest($1::uuid[]) AS one, objects o WHERE o.id = $2",
+    )
+    .bind(&old)
+    .bind(id)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ink_notebooks (object_id, kind, folder) \
+         SELECT one, 'pages', 'archive' FROM unnest($1::uuid[]) AS one",
+    )
+    .bind(&old)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let count = |body: &Value| body["items"].as_array().unwrap().len();
+    let all = me.get(address, "/api/v1/ink").await;
+    assert_eq!(count(&all.body), 500);
+    let folder = me.get(address, "/api/v1/ink?folder=archive").await;
+    assert_eq!(count(&folder.body), 501, "{}", folder.status);
+    let other = me.get(address, "/api/v1/ink?folder=none").await;
+    assert_eq!(count(&other.body), 0);
+}
+
 #[tokio::test]
 async fn folders_trash_and_page_order() {
     let (_test_db, db, address) = common::setup(AuthSettings::default()).await;

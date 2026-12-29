@@ -15772,6 +15772,8 @@ export interface operations {
         q?: string | null;
         /** @description Только корзина. */
         trash?: boolean;
+        /** @description Свои рисунки этой папки — все, сколько бы их ни было. */
+        folder?: string | null;
       };
       header?: never;
       path?: never;

@@ -61,12 +61,14 @@ object Transcript {
             }
         } finally { piece.delete() }
         progress.value = Progress(lesson.id, 1f)
-        lesson = lesson.copy(said = said.toList())
-        if (lesson.text.length > 80) Think.ask(context, "summary", text = lesson.text.take(58_000)).data?.let { data ->
-            lesson = lesson.copy(title = data.optString("title").trim().ifEmpty { lesson.title }, summary = Lesson.Summary(
-                data.optJSONArray("main")?.strings().orEmpty(), data.optJSONArray("terms")?.objects().orEmpty().map { it.optString("word") to it.optString("about") }, data.optString("homework"), data.optJSONArray("questions")?.strings().orEmpty()))
-        }
-        Lessons.save(store, notebook, lesson); LessonService.changed.value++
-        InkSync.poke(context, (context.applicationContext as QubiteApp).scope)
+        // Весь урок уже разобран: не выйдет пересказ — слова останутся, и второй раз их распознавать не придётся.
+        lesson = Lessons.save(store, notebook, lesson.copy(said = said.toList())); LessonService.changed.value++
+        try {
+            if (lesson.text.length > 80) Think.ask(context, "summary", text = lesson.text.take(58_000)).data?.let { data ->
+                Lessons.save(store, notebook, lesson.copy(title = data.optString("title").trim().ifEmpty { lesson.title }, summary = Lesson.Summary(
+                    data.optJSONArray("main")?.strings().orEmpty(), data.optJSONArray("terms")?.objects().orEmpty().map { it.optString("word") to it.optString("about") }, data.optString("homework"), data.optJSONArray("questions")?.strings().orEmpty())))
+                LessonService.changed.value++
+            }
+        } finally { InkSync.poke(context, (context.applicationContext as QubiteApp).scope) }
     }
 }

@@ -172,6 +172,15 @@ export function useInkSubjects(enabled: boolean): string[] {
   return [...new Set((all.data ?? []).map((item) => item.subject).filter(Boolean))].sort();
 }
 
+/** Свои рисунки папки — все. В списке их не больше пятисот, а папку правят целиком. */
+export async function inkInFolder(folder: string, shown: InkItem[]): Promise<string[]> {
+  // В приложении список — с самого планшета: он уже полный и есть без сети.
+  const items = androidApp()?.inkList
+    ? shown
+    : (await must(api.GET('/api/v1/ink', { params: { query: { folder } } }))).items;
+  return items.filter((item) => item.access === 'owner').map((item) => item.id);
+}
+
 /** Корзина есть на сайте и в приложении с версии 0.3; раньше приложение удаляло сразу. */
 export const inkBin = () => androidApp()?.inkList === undefined || !!androidApp()?.restoreInk;
 

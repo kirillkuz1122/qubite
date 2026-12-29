@@ -16,6 +16,11 @@ data class Frame(val cx: Float, val cy: Float, val width: Float, val height: Flo
         val w = width * c + height * s; val h = width * s + height * c
         return Box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
     }
+    /** Углы по кругу: x, y, x, y… */
+    val corners: FloatArray get() {
+        val c = cos(angle); val s = sin(angle)
+        return FloatArray(8) { i -> val dx = if (i / 2 == 1 || i / 2 == 2) width / 2 else -width / 2; val dy = if (i / 2 >= 2) height / 2 else -height / 2; if (i % 2 == 0) cx + dx * c - dy * s else cy + dx * s + dy * c }
+    }
     fun turned(t: Turn) = Frame(t.x(cx, cy), t.y(cx, cy), width * t.scale, height * t.scale, angle + t.angle)
     /** Точка листа — в долях рамки: 0…1 по ширине и высоте. */
     fun inside(x: Float, y: Float): Pair<Float, Float> {

@@ -272,6 +272,8 @@ pub struct ListQuery {
     /// Только корзина.
     #[serde(default)]
     trash: bool,
+    /// Свои рисунки этой папки — все, сколько бы их ни было.
+    folder: Option<String>,
 }
 
 /// Тетрадь в списке.
@@ -423,16 +425,19 @@ pub async fn list(
          WHERE (o.owner_id = $1 OR m.account_id IS NOT NULL) AND o.type = 'ink.notebook' \
              AND o.deleted_at IS NULL AND (n.trashed_at IS NOT NULL) = $4 \
              AND ($4 = false OR o.owner_id = $1) \
+             AND ($5::text IS NULL OR (o.owner_id = $1 AND n.folder = $5)) \
              AND ($2 = '' OR position(lower($2) IN lower(o.title)) > 0 OR EXISTS ( \
                  SELECT 1 FROM ink_pages p WHERE p.notebook_id = o.id AND p.trashed_at IS NULL \
                      AND (p.search @@ websearch_to_tsquery('russian', $2) \
                          OR ($3 <> '' AND position($3 IN p.squeezed) > 0)))) \
-         ORDER BY o.updated_at DESC, o.id DESC LIMIT 500",
+         ORDER BY o.updated_at DESC, o.id DESC \
+         LIMIT CASE WHEN $5::text IS NULL THEN 500 END",
     )
     .bind(session.0.account_id)
     .bind(&q)
     .bind(&squeezed)
     .bind(query.trash)
+    .bind(query.folder)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_error)?;

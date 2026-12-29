@@ -11,6 +11,8 @@ import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.Graph
+import online.qubiteapp.app.ink.model.InkCodec
+import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkMerge
 import online.qubiteapp.app.ink.model.InkStroke
@@ -19,6 +21,7 @@ import online.qubiteapp.app.ink.model.Mate
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Place
 import online.qubiteapp.app.ink.model.TextBox
+import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.tight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -52,6 +55,37 @@ class EditsTest {
         assertNull("у текста своей прозрачности нет", page(top, text).merged(top, low))
         assertNotNull("слои одинаковые — можно", page(top.copy(opacity = 1f), text).merged(top.copy(opacity = 1f), low))
         assertNull("скрытое не показываем", page(top.copy(visible = false)).merged(top.copy(visible = false), low))
+    }
+
+    /** Ластик и лассо видят заливку так же, как глаз: по всему пути ластика и по внешнему краю, а не по числу точек. */
+    @Test fun fillsAreTouchedWhereTheyAre() {
+        val strip = Area(1, 1f, listOf(floatArrayOf(20f, 0f, 30f, 0f, 30f, 100f, 20f, 100f)))
+        assertTrue("прошли насквозь", InkGeometry.hit(strip, 10f, 50f, 40f, 50f, 2f)); assertTrue("задели краем", InkGeometry.hit(strip, 34f, 10f, 34f, 60f, 5f)); assertTrue("мимо", !InkGeometry.hit(strip, 40f, 10f, 40f, 60f, 5f))
+        val hole = FloatArray(120) { val a = it / 2 * 2 * Math.PI / 60; (50 + 15 * if (it % 2 == 0) Math.cos(a) else Math.sin(a)).toFloat() }
+        val sheet = Area(1, 1f, listOf(floatArrayOf(0f, 0f, 100f, 0f, 100f, 100f, 0f, 100f), hole))
+        fun loop(r: Float) = FloatArray(80) { val a = it / 2 * 2 * Math.PI / 40; (50 + r * if (it % 2 == 0) Math.cos(a) else Math.sin(a)).toFloat() }
+        assertTrue("обвели дырку — фон не при чём", InkGeometry.inside(listOf(sheet), loop(22f)).isEmpty()); assertEquals("обвели всё", listOf(sheet), InkGeometry.inside(listOf(sheet), loop(90f)))
+        assertTrue("в дырке заливки нет", !InkGeometry.hit(sheet, 48f, 50f, 52f, 50f, 1f))
+        val text = TextBox("слово", 20f, 0, Frame(50f, 50f, 10f, 40f)); assertTrue("быстрое движение через узкий предмет", InkGeometry.hit(text, 0f, 50f, 100f, 50f, 1f)); assertTrue(!InkGeometry.hit(text, 0f, 90f, 100f, 90f, 1f))
+    }
+
+    /** Под пальцем — то, что видно сверху: решает порядок слоёв, а не то, что нарисовали позже. */
+    @Test fun topmostIsWhatIsSeen() {
+        val square = listOf(floatArrayOf(0f, 0f, 9f, 0f, 9f, 9f)); val blue = Area(1, 1f, square, place = Place(2)); val red = Area(2, 1f, square, place = Place(1)); val hidden = Area(3, 1f, square, place = Place(3))
+        val page = Content(listOf(blue, red, hidden), listOf(Layer(1, "Низ"), Layer(2, "Верх"), Layer(3, "Скрытый", visible = false)))
+        assertEquals(blue, page.stack.last()); assertEquals(listOf(red, blue), page.stack)
+    }
+
+    /** Повернули штрих «Пером» — поворачивается и вытянутый кончик, отразили — кончик наклонён в другую сторону; ручка круглая. */
+    @Test fun nibTurnsWithTheStroke() {
+        val quarter = (Math.PI / 2).toFloat()
+        fun dot(pen: PenKind) = InkStroke(pen, 0, 10f, floatArrayOf(50f, 50f, .5f, 0f))
+        val turned = dot(PenKind.Fountain).turned(Turn.around(50f, 50f, 1f, quarter / 2)); assertEquals(quarter / 2, turned.nib, 1e-4f)
+        assertEquals("пол-оборота — тот же кончик", 0f, dot(PenKind.Fountain).turned(Turn.around(50f, 50f, 1f, quarter * 2)).nib, 1e-4f); assertEquals(0f, dot(PenKind.Fountain).turned(Turn.move(5f, 5f)).nib, 0f)
+        assertEquals(0f, dot(PenKind.Pen).turned(Turn.around(50f, 50f, 1f, quarter / 2)).nib, 0f)
+        val tip = PenKind.Fountain.tip!!; val mirrored = dot(PenKind.Fountain).mapped({ x, _ -> 100 - x }, { _, y -> y }); val same = mirrored.nib + tip + tip
+        assertEquals("в зеркале угол с другим знаком", 0.0, Math.sin(same.toDouble()), 1e-4)
+        val back = InkCodec.decode(InkCodec.encode(Content(listOf(turned)))).items.single() as InkStroke; assertEquals("угол сохраняется", turned.nib, back.nib, 0f)
     }
 
     /** Живая карточка узнаёт новое, оставаясь тем же предметом: из двух верна та, что узнала позже, — на каком бы планшете ни сливали. */
