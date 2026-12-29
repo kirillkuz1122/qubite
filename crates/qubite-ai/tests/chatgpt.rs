@@ -654,6 +654,42 @@ async fn owner_request_goes_through_responses_api_and_request_limits() {
     env.finish().await;
 }
 
+/// Человек ждёт у экрана — модель думает недолго; не умеет так — отвечает как обычно.
+#[tokio::test]
+async fn quick_answer_thinks_briefly() {
+    let env = Env::new().await;
+    let refused = serde_json::json!({ "error": {
+        "code": "subscription_sharing_unsupported_capability", "param": "reasoning.effort",
+        "message": "reasoning is not supported" } });
+    let api = api_server(vec![
+        Action::Respond(200, sse("Сразу")),
+        Action::Respond(400, refused.to_string()),
+    ])
+    .await;
+    env.connect(&api).await;
+    let (gateway, _) = env.gateway(&api).await;
+    let auth = env.owner_ai().await;
+    let quick = |id: &str| AiRequest {
+        quick: true,
+        ..request(id)
+    };
+    let first = gateway.complete(&auth, quick("q1")).await.unwrap();
+    let second = gateway.complete(&auth, quick("q2")).await.unwrap();
+    assert_eq!(
+        (first.text.as_str(), second.text.as_str()),
+        ("Сразу", "Готово")
+    );
+    let efforts: Vec<_> = api
+        .received()
+        .into_iter()
+        .filter(|r| r.line.starts_with("POST /v1/responses"))
+        .map(|r| serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["reasoning"].take())
+        .collect();
+    let low = serde_json::json!({ "effort": "low" });
+    assert_eq!(efforts, [low.clone(), low, serde_json::Value::Null]);
+    env.finish().await;
+}
+
 #[tokio::test]
 async fn subscription_is_only_for_the_one_who_connected_it() {
     let env = Env::new().await;

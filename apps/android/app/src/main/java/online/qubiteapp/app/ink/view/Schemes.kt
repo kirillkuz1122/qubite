@@ -25,7 +25,7 @@ object Schemes {
     private const val WIDEST = 260f
 
     /** Сколько места нужно блоку с таким текстом. */
-    private fun room(text: String, shape: Shape, size: Float): Pair<Float, Float> {
+    fun room(text: String, shape: Shape, size: Float): Pair<Float, Float> {
         val w = RichText.width(text.ifBlank { "  " }, size, WIDEST); val h = RichText.height(text.ifBlank { " " }, size, w + 1)
         return when (shape) {
             Shape.Diamond -> (w + PAD) * 1.6f to (h + PAD) * 1.9f
@@ -91,16 +91,21 @@ object Schemes {
         return lay(blocks, data.optJSONArray("edges")?.objects().orEmpty().map { Scheme.Link(it.optString("from"), it.optString("to"), it.optString("text").trim(), it.optBoolean("arrow", true)) }, size, color)
     }
 
-    /** Холст — в рамке схемы, единицы листа. [chosen] — выделить блок (в окне правки). */
-    fun draw(canvas: Canvas, item: Scheme, scale: Float, dark: Boolean, chosen: String? = null) {
+    /** Холст — в рамке схемы, единицы листа. [chosen] — выделить блок (в окне правки); [grown] — насколько вырос блок: меньше нуля — его ещё нет, с единицы — готов. */
+    fun draw(canvas: Canvas, item: Scheme, scale: Float, dark: Boolean, chosen: String? = null, grown: ((Int) -> Float)? = null) {
         val w = item.frame.width; val h = item.frame.height; val ink = Brushes.visible(item.color, dark)
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND; color = ink; strokeWidth = maxOf(item.size * .11f, 1f / scale) }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val boxes = item.nodes.associate { n -> n.id to RectF(n.box.left * w, n.box.top * h, n.box.right * w, n.box.bottom * h) }; val nodes = item.nodes.associateBy { it.id }
+        val order = if (grown == null) emptyMap() else item.nodes.withIndex().associate { (i, n) -> n.id to i }
         for ((i, link) in item.links.withIndex()) {
             val a = boxes[link.from] ?: continue; val b = boxes[link.to] ?: continue
+            // Стрелка тянется к блоку, пока он появляется.
+            val part = if (grown == null) 1f else grown(maxOf(order.getValue(link.from), order.getValue(link.to))).coerceIn(0f, 1f)
+            if (part == 0f) continue
             val (ax, ay) = edge(a, nodes.getValue(link.from).shape, b.centerX(), b.centerY()); val (bx, by) = edge(b, nodes.getValue(link.to).shape, a.centerX(), a.centerY())
-            canvas.drawLine(ax, ay, bx, by, line)
+            canvas.drawLine(ax, ay, ax + (bx - ax) * part, ay + (by - ay) * part, line)
+            if (part < 1) continue
             val length = hypot(bx - ax, by - ay)
             if (link.arrow && length > 4) {
                 val ux = (bx - ax) / length; val uy = (by - ay) / length; val head = minOf(item.size * .62f, length * .5f)
@@ -115,13 +120,18 @@ object Schemes {
             }
         }
         item.nodes.forEachIndexed { i, node ->
-            val b = boxes.getValue(node.id)
+            val part = if (grown == null) 1f else grown(i).coerceIn(0f, 1f)
+            if (part == 0f) return@forEachIndexed
+            val b = boxes.getValue(node.id); val saved = canvas.saveCount
+            // Блок вырастает из своей середины и проявляется.
+            if (part < 1) { canvas.saveLayerAlpha(b.left - item.size, b.top - item.size, b.right + item.size, b.bottom + item.size, (255 * part).toInt()); val k = .82f + .18f * part * (2 - part); canvas.scale(k, k, b.centerX(), b.centerY()) }
             if (node.shape != Shape.Text) { fill.color = Brushes.faded(ink, .06f); outline(canvas, b, node.shape, item.size, fill) }
             if (node.shape != Shape.Text || node.id == chosen) { val was = line.color; if (node.id == chosen) line.color = 0xFFF7883E.toInt(); outline(canvas, b, node.shape, item.size, line); line.color = was }
-            if (node.text.isBlank()) return@forEachIndexed
+            if (node.text.isBlank()) { canvas.restoreToCount(saved); return@forEachIndexed }
             val room = when (node.shape) { Shape.Diamond -> b.width() / 1.6f; Shape.Circle -> b.width() / 1.35f; Shape.Text -> b.width(); else -> b.width() - PAD }
             val layout = RichText.part(item.id, i) { RichText.build(node.text, item.size, room, true) }
             RichText.draw(canvas, layout, b.centerX() - layout.width / RichText.SCALE / 2, b.centerY() - layout.height / RichText.SCALE / 2, ink)
+            canvas.restoreToCount(saved)
         }
     }
 

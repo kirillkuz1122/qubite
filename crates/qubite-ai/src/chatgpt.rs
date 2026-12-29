@@ -895,14 +895,19 @@ impl ChatGpt {
             ));
             last["content"] = serde_json::Value::Array(parts);
         }
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "model": call.external_id,
             "instructions": instructions.join("\n\n"),
             "input": input,
             "stream": true,
             "store": false,
         });
-        for attempt in 0..2 {
+        // Человек ждёт у экрана: думать недолго.
+        if call.quick {
+            body["reasoning"] = serde_json::json!({ "effort": "low" });
+        }
+        let mut renewed = false;
+        for _ in 0..3 {
             let response = self
                 .client
                 .post(self.config.api("responses"))
@@ -933,8 +938,16 @@ impl ChatGpt {
                 return reply;
             }
             // 401 до начала потока — запрос не принят: обновить токен и один раз повторить.
-            if status == 401 && attempt == 0 {
+            if status == 401 && !renewed {
+                renewed = true;
                 token = self.access_token(call.account_id, true).await?;
+                continue;
+            }
+            // Модель или маршрут не знают про усилие — спросим без него, а не откажем человеку.
+            if status == 400 && !body["reasoning"].is_null() && text.contains("reasoning") {
+                if let Some(fields) = body.as_object_mut() {
+                    fields.remove("reasoning");
+                }
                 continue;
             }
             let error = admission_error(status, &text);

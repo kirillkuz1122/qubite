@@ -747,6 +747,8 @@ async fn model_reads_checks_and_listens() {
         reply("Передаю.\n@агент Поставь дело «№ 5» на завтра"),
         reply("@думать"),
         reply("**Ответ:** 505"),
+        reply("Рисую кота.\n@рисунок Кот\nСидит, хвост вправо"),
+        reply("size(500);\ncircle([500, 250], 120);"),
     ]));
     let voice = Arc::new(MockVoice::new().script([MockHeard::Text {
         text: "сегодня тема производная".into(),
@@ -853,11 +855,13 @@ async fn model_reads_checks_and_listens() {
     let done: Value = serde_json::from_str(done).unwrap();
     assert_eq!(
         done,
-        json!({ "text": "Передаю.", "errand": "Поставь дело «№ 5» на завтра", "to_sheet": null, "cost_usd_micros": 0 })
+        json!({ "text": "Передаю.", "errand": "Поставь дело «№ 5» на завтра", "to_sheet": null, "acts": [], "cost_usd_micros": 0 })
     );
     let sent = eyes.last_call().unwrap();
     assert!(sent.quick && sent.images.len() == 1);
     assert!(sent.messages[0].content.contains("Задай первый вопрос"));
+    // Приложение постарше рисовать за ним не умеет — и просить об этом его нечего.
+    assert!(!sent.messages[0].content.contains("@рисунок"));
     assert!(!sent.messages[0].content.contains("zakon-guka"));
     assert!(sent.messages[1].content.contains("zakon-guka"));
     // «Авто»: на трудной задаче модель просит время — второй раз она уже думает.
@@ -877,6 +881,58 @@ async fn model_reads_checks_and_listens() {
     );
     let sent = eyes.last_call().unwrap();
     assert!(!sent.quick && !sent.messages[0].content.contains("тебе дадут время"));
+    // Рисунок: сначала слова, следом — программа художника, она и рисуется по мере прихода.
+    let mut paint = talk("нарисуй кота");
+    paint["acts"] = json!(true);
+    let paint = me
+        .send(address, Method::POST, "/api/v1/ink/talk", Some(paint), true)
+        .await;
+    let stream = paint.body.as_str().unwrap();
+    let at = |what: &str| {
+        stream
+            .find(what)
+            .unwrap_or_else(|| panic!("{what}: {stream}"))
+    };
+    assert!(at("event: done") < at("event: draw\n") && at("event: draw\n") < at("event: code"));
+    assert!(at("event: code") < at("event: drawn"));
+    assert!(stream.contains(r#""kind":"picture","title":"Кот","body":"Сидит, хвост вправо""#));
+    assert!(stream.contains(r#"{"n":0,"title":"Кот"}"#) && stream.contains(r#""error":null"#));
+    assert!(stream.contains("circle([500, 250], 120);"), "{stream}");
+    let sent = eyes.last_call().unwrap();
+    assert!(sent.quick && sent.messages[0].content.contains("at(p, угол, длина)"));
+    assert!(sent.messages[1].content.contains("Сидит, хвост вправо"));
+    // Второй круг того же ответа: модель видит, что уже сказала и что из этого вышло.
+    let mut on = talk("сколько будет?");
+    on["acts"] = json!(true);
+    on["steps"] =
+        json!([{ "said": "Считаю.\n@код\nprint(6 * 7)", "got": "Программа напечатала: 42" }]);
+    let on_reply = me
+        .send(
+            address,
+            Method::POST,
+            "/api/v1/ink/talk",
+            Some(on.clone()),
+            true,
+        )
+        .await;
+    assert_eq!(on_reply.status, 200, "{}", on_reply.body);
+    let sent = eyes.last_call().unwrap();
+    assert!(
+        sent.messages[0]
+            .content
+            .contains("продолжаешь свой же ответ")
+    );
+    assert!(
+        sent.messages[1]
+            .content
+            .contains("Программа напечатала: 42")
+    );
+    on["request_id"] = json!(Uuid::now_v7());
+    on["steps"] = json!(vec![json!({ "said": "а", "got": "б" }); 5]);
+    let endless = me
+        .send(address, Method::POST, "/api/v1/ink/talk", Some(on), true)
+        .await;
+    assert_eq!(endless.status, 400, "кругов — до четырёх");
     // Модель отказала, когда поток уже открыт: ошибка — последним событием.
     let failed = me
         .send(

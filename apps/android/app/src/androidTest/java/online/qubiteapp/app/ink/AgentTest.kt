@@ -1,15 +1,20 @@
 package online.qubiteapp.app.ink
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Frame
+import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PageInfo
 import online.qubiteapp.app.ink.model.Paper
+import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
+import online.qubiteapp.app.ink.model.Scheme
+import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.box
@@ -68,6 +73,40 @@ class AgentTest : ServerTest() {
             press("Подскажи"); assertNotNull(see("Вспомни, как сила связана с удлинением."))
             press("На лист"); until("ответ на листе") { items.any { it is TextBox && it.text.startsWith("Вспомни") } }
             press("Говорить про всю тетрадь"); assertNotNull(see("О чём тетрадь"))
+        }
+        store.forget(id)
+    }
+
+    /** «Нарисуй»: линии идут, пока программа ещё пишется; схема, таблица и график — следом; всё это — один шаг отмены. */
+    @Test fun neitDrawsOnTheSheet() {
+        assumeTrue("нет сервера рядом", server())
+        enter(Person("kirill@qubite.test")); val store = InkStore.of(app); val id = book(store)
+        edit(id) {
+            val had = items.size; fun all() = on { it.doc.pages.flatMap { page -> page.items } }
+            press("Нейт, агент в тетради"); ask("нарисуй пружину"); assertNotNull("сразу говорит, что делает", heard("Рисую, как растягивается пружина.")); shoot("n7-dumaet", 0)
+            until("линии идут, пока он пишет", 60_000) { items.size > had + 6 }; shoot("n8-risuet", 0)
+            assertNotNull(see("Рисую: Пружина", 100) ?: see("Пружина", 60_000)); for (label in listOf("Закон Гука", "Что здесь что", "График y = 2x")) assertNotNull(label, see(label, 60_000))
+            until("перо ушло", 90_000) { !on { it.view.stage.busy } }; shot("n9-narisoval")
+            val made = all(); assertTrue("заливка, схема, таблица и график", made.any { it is Area } && made.any { it is Scheme } && made.any { it is Table } && made.any { it is Graph })
+            assertEquals("не поместилось — новый лист", 3, on { it.doc.pages.size }); assertTrue("своё не тронуто", on { it.doc.pages[2].items.size } == 1)
+            press("Что здесь что"); pause(900); shot("n10-pokazal")
+            press("Отменить"); until("одним шагом, вместе с листом") { all().size == had + 1 && on { it.doc.pages.size } == 2 }
+        }
+        store.forget(id)
+    }
+
+    /** Несколько дел и два круга: посчитал программой и ответил, провёл маркером по словам, написал на листе. */
+    @Test fun neitCountsMarksAndWrites() {
+        assumeTrue("нет сервера рядом", server())
+        enter(Person("kirill@qubite.test")); val store = InkStore.of(app); val id = book(store)
+        edit(id) {
+            val had = items.size
+            press("Нейт, агент в тетради"); ask("посчитай программой сумму от 1 до 100"); assertNotNull(heard("Посчитал: 5050")); assertNotNull("продолжил сам", heard("Вышло 5050."))
+            ask("выдели главное"); until("маркер на листе", 40_000) { items.any { it is InkStroke && it.pen == PenKind.Highlighter } }
+            until("перо ушло", 40_000) { !on { it.view.stage.busy } }; assertNotNull(heard("Выделил: «закон гука")); shot("n11-vydelil")
+            val line = items.filterIsInstance<InkStroke>().single { it.pen == PenKind.Highlighter }; val words = items.filterIsInstance<TextBox>().first(); assertTrue("по словам: ${line.bounds} — ${words.bounds}", line.bounds.touches(words.bounds) && line.bounds.width < 500f)
+            val before = items.size; ask("напиши закон"); assertNotNull(heard("Написал: Закон Гука", 60_000)); until("перо ушло", 40_000) { !on { it.view.stage.busy } }; assertTrue("почерком или печатно", items.size > before)
+            press("Отменить"); press("Отменить"); until("каждый ответ — свой шаг") { items.size == had }
         }
         store.forget(id)
     }

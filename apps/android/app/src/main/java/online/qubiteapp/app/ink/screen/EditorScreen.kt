@@ -210,7 +210,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     val side = remember { SideMenus(scope, with(density) { 400.dp.toPx() }, with(density) { 500.dp.toPx() }) }
     val agent = remember { Agent(activity, store, doc, view, settings, activity.lifecycleScope) }
     agent.onGraph = { pop = Pop.Graph }; agent.onNoHand = { window = Window.Hand(it) }
-    val look = { view.gaze()?.let { (x, y) -> Offset(x, y) } }
+    // Рисует сам — следит за своим стилусом.
+    val look = { (view.stage.eye ?: view.gaze())?.let { (x, y) -> Offset(x, y) } }
     // --- обучение ---
     val coach = remember { topic?.let { Coach(it, view, doc, settings, InkSettings.of(activity), side) } }
     val hand = if (coach == null) null else tourHand().value
@@ -228,9 +229,6 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     val lessons by produceState(emptyList<Lesson>(), saved, books[doc.id]?.newFiles) { value = withContext(Dispatchers.IO) { Lessons.all(store, doc.id) } }
     var player by remember { mutableStateOf<LessonPlayer?>(null) }
     var talk by remember { mutableStateOf(false) }
-    /** Планшет сейчас пишет почерком человека. */
-    var writing by remember { mutableStateOf<Timeline?>(null) }
-    writing?.let { Writing(view, doc, it) { writing = null } }
     fun listen(lesson: Lesson?, at: Long? = null) {
         view.finish(); view.select(null); pop = null; side.close()
         val made = LessonPlayer(lesson, lesson?.let { Lessons.sound(store, doc.id, it) }, Timeline(doc.pages.flatMap { it.items }))
@@ -259,7 +257,6 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onChosen = { if (side.shows(SideTab.Agent)) view.selectionPicture()?.let { agent.cut = it } }
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
-        view.onScribed = { writing = it }
         val counting = Counting(activity, view, settings, activity.lifecycleScope); val ahead = ReadAhead(activity, activity.lifecycleScope)
         view.onWrote = { at, stroke -> counting.wrote(at, stroke); if (coach == null) ahead.wrote(at) }; view.onChanged = counting::changed; doc.onTurned = { counting.changed(it, null) }
         view.onRing = { card -> scope.launch { activity.board.tick(card)?.let(::say) } }
@@ -318,6 +315,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     }
     Guided(coach?.point, menus, Modifier.fillMaxSize().background(c.bg2)) {
         val wide = maxWidth >= 900.dp
+        // На телефоне панель закрывает лист, а смотреть, как он рисует, надо на листе.
+        agent.onWork = { if (!wide) side.close() }
         val screenWidth = maxWidth; val screenHeight = maxHeight
         AndroidView({ view }, Modifier.fillMaxSize())
         // Лист отъезжает от боковой панели вместе с ней; на телефоне она закрывает лист целиком — двигать незачем.

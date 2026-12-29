@@ -57,12 +57,14 @@ object RichText {
     }
 
     /** Где на листе стоят строки: рамка текста бывает много шире написанного в ней. */
-    fun lines(item: TextBox): List<Box> = layout(item).let { made ->
+    fun lines(item: TextBox): List<Box> = rows(item).map { it.second }
+    /** Строки такими, какими их видно: что написано и где. */
+    fun rows(item: TextBox): List<Pair<String, Box>> = layout(item).let { made ->
         val f = item.frame; val c = cos(f.angle); val s = sin(f.angle)
         (0 until made.lineCount).filter { made.getLineWidth(it) > 0 }.map { n ->
             val left = made.getLineLeft(n) / SCALE; val right = made.getLineRight(n) / SCALE; val top = made.getLineTop(n) / SCALE; val bottom = made.getLineBottom(n) / SCALE
             val x = (left + right - f.width) / 2; val y = (top + bottom - f.height) / 2
-            Frame(f.cx + x * c - y * s, f.cy + x * s + y * c, right - left, bottom - top, f.angle).box
+            made.text.substring(made.getLineStart(n), made.getLineEnd(n)) to Frame(f.cx + x * c - y * s, f.cy + x * s + y * c, right - left, bottom - top, f.angle).box
         }
     }
 

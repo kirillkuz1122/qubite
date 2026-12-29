@@ -75,6 +75,7 @@ dependencies {
     implementation(libs.lifecycle.compose)
     implementation(libs.work)
     implementation(libs.webkit)
+    implementation(libs.javascript.engine)
     implementation(libs.ink.authoring)
     implementation(libs.ink.brush)
     implementation(libs.ink.strokes)
