@@ -7,19 +7,44 @@ object InkGeometry {
     /** Касается ли отрезок ластика (a→b, радиус [r]) предмета. */
     fun hit(item: InkItem, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean = when (item) {
         is InkStroke -> hit(item, ax, ay, bx, by, r)
-        is Area -> item.bounds.contains(bx, by) && within(item.rings, bx, by)
-        is Framed -> item.frame.contains(bx, by, r)
+        is Area -> sweeps(item.rings, item.bounds, ax, ay, bx, by, r)
+        is Framed -> sweeps(listOf(item.frame.corners), item.bounds, ax, ay, bx, by, r)
         is Foreign -> false
     }
 
+    /** Прошёл ли ластик по области внутри контуров [rings] или задел её край. Дырка — не область. */
+    private fun sweeps(rings: List<FloatArray>, bounds: Box, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
+        if (!bounds.touches(Box(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r))) return false
+        if (within(rings, ax, ay) || within(rings, bx, by)) return true
+        return rings.any { ring -> sides(ring).any { i -> val next = (i + 2) % ring.size; between(ring[i], ring[i + 1], ring[next], ring[next + 1], ax, ay, bx, by) <= r } }
+    }
+    private fun sides(ring: FloatArray) = 0..ring.size - 2 step 2
+
     /** Касается ли отрезок ластика (a→b, радиус [r]) штриха. */
     fun hit(stroke: InkStroke, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
-        val reach = r + stroke.size / 2
-        val sweep = Box(minOf(ax, bx) - reach, minOf(ay, by) - reach, maxOf(ax, bx) + reach, maxOf(ay, by) + reach)
-        if (!stroke.bounds.touches(sweep)) return false
-        if (stroke.count == 1) return toSegment(stroke.x(0), stroke.y(0), ax, ay, bx, by) <= reach
+        // Толщина линии уже в её рамке.
+        if (!stroke.bounds.touches(Box(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r))) return false
+        if (stroke.count == 1) return toSegment(stroke.x(0), stroke.y(0), ax, ay, bx, by) <= r + stroke.half(0)
         for (i in 1 until stroke.count)
-            if (between(stroke.x(i - 1), stroke.y(i - 1), stroke.x(i), stroke.y(i), ax, ay, bx, by) <= reach) return true
+            if (between(stroke.x(i - 1), stroke.y(i - 1), stroke.x(i), stroke.y(i), ax, ay, bx, by) <= r + maxOf(stroke.half(i - 1), stroke.half(i))) return true
+        return false
+    }
+
+    /** Закрашивают ли два предмета общее место; у текста, картинок и таблиц — по рамке. */
+    fun meets(a: InkItem, b: InkItem): Boolean = when {
+        !a.bounds.touches(b.bounds) -> false
+        a is InkStroke -> (0 until a.count).any { i -> val n = maxOf(0, i - 1); hit(b, a.x(n), a.y(n), a.x(i), a.y(i), a.half(i)) }
+        b is InkStroke -> meets(b, a)
+        a is Area && b is Area -> a.rings.any { ring -> sides(ring).any { i -> val next = (i + 2) % ring.size; hit(b, ring[i], ring[i + 1], ring[next], ring[next + 1], 0f) } } || b.rings.any { within(a.rings, it[0], it[1]) }
+        else -> true
+    }
+    /** Есть ли среди [items] два предмета с общим местом, про которые спрашивает [asks]. */
+    fun anyMeet(items: List<InkItem>, asks: (InkItem, InkItem) -> Boolean): Boolean {
+        val row = items.sortedBy { it.bounds.left }
+        for (i in row.indices) for (j in i + 1..row.lastIndex) {
+            if (row[j].bounds.left > row[i].bounds.right) break
+            if (asks(row[i], row[j]) && meets(row[i], row[j])) return true
+        }
         return false
     }
 
@@ -35,7 +60,7 @@ object InkGeometry {
         }
         for (i in 0 until dense.size / InkStroke.STRIDE) {
             val at = i * InkStroke.STRIDE
-            if (toSegment(dense[at], dense[at + 1], ax, ay, bx, by) <= r + stroke.size / 2) close()
+            if (toSegment(dense[at], dense[at + 1], ax, ay, bx, by) <= r + stroke.half(dense[at + 2], dense[at + 3])) close()
             else for (k in 0 until InkStroke.STRIDE) piece.add(dense[at + k])
         }
         close()
@@ -69,11 +94,27 @@ object InkGeometry {
             if (!item.bounds.touches(area)) return@filter false
             when (item) {
                 is InkStroke -> (if (item.count < 8) densify(item, 10f) else item.points).let { most(it, InkStroke.STRIDE, loop) }
-                is Area -> item.rings.isNotEmpty() && most(item.rings.maxBy { it.size }, 2, loop)
+                is Area -> walked(outer(item.rings)).let { it.isNotEmpty() && most(it, 2, loop) }
                 is Framed -> contains(loop, item.frame.cx, item.frame.cy)
                 else -> false
             }
         }
+    }
+    /** Внешние контуры заливки: дырка лежит внутри одного из них, а сколько в ней точек — не важно. */
+    private fun outer(rings: List<FloatArray>) = if (rings.size < 2) rings else rings.filter { one -> one.size >= 6 && rings.count { it !== one && it.size >= 6 && contains(it, one[0], one[1]) } % 2 == 0 }
+    /** Точки вдоль контуров через равные промежутки: у прямой стороны своих точек две, у дуги — сотня. */
+    private fun walked(rings: List<FloatArray>): FloatArray {
+        fun length(ring: FloatArray, i: Int) = hypot(ring[(i + 2) % ring.size] - ring[i], ring[(i + 3) % ring.size] - ring[i + 1])
+        val step = (rings.sumOf { ring -> sides(ring).sumOf { length(ring, it).toDouble() } }.toFloat() / 240).coerceAtLeast(.5f); val out = ArrayList<Float>()
+        for (ring in rings) {
+            var at = 0f
+            for (i in sides(ring)) {
+                val long = length(ring, i)
+                while (at < long) { out += ring[i] + (ring[(i + 2) % ring.size] - ring[i]) * at / long; out += ring[i + 1] + (ring[(i + 3) % ring.size] - ring[i + 1]) * at / long; at += step }
+                at -= long
+            }
+        }
+        return out.toFloatArray()
     }
     private fun most(points: FloatArray, step: Int, loop: FloatArray): Boolean {
         var hits = 0

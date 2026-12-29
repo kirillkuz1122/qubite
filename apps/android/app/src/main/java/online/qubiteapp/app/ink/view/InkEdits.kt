@@ -183,7 +183,9 @@ fun relined(items: List<InkItem>, thick: Float, smooth: Float, press: Float): Li
 }
 val InkView.lined get() = selection?.items?.any { it is InkStroke } == true
 
-fun InkView.paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); is Scheme -> it.painted(color); else -> it } }
+fun InkView.paintSelection(color: Int) = replace { it.dyed(color) }
+/** Тот же предмет другого цвета; у картинок и ссылок своего цвета нет. */
+internal fun InkItem.dyed(color: Int): InkItem = when (val it = this) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); is Scheme -> it.painted(color); else -> it }
 
 fun InkView.deleteSelection() {
     val s = selection ?: return
@@ -249,6 +251,15 @@ fun InkView.selectionPicture(): Cut? {
     return Cut(s.page, painter.picture(s.page.info, shown, s.page.picture, doc.canvas, 1400, area), area, s.ids, s.items.filterIsInstance<InkStroke>())
 }
 
+/** Открытый лист и место под тем, что на нём написано, — у чистого листа сверху. null — лист ещё не открылся. */
+fun InkView.free(): Pair<DocPage, Box>? {
+    val page = doc.pages.getOrNull(if (doc.canvas) 0 else openSheet)?.takeIf { it.content != null } ?: return null
+    val seen = if (doc.canvas) Box(ux(page, 0f), uy(page, topInset.toFloat()), ux(page, width.toFloat()), uy(page, height.toFloat())) else Box(0f, 0f, page.info.width, page.info.height)
+    val last = page.items.filter { it.bounds.touches(seen) }.box()
+    val left = maxOf(last?.left ?: 0f, seen.left + if (doc.canvas) seen.width * .12f else 46f); val low = last?.bottom?.coerceAtMost(seen.bottom) ?: (seen.top + if (doc.canvas) seen.height * .12f else 46f)
+    return page to Box(left, low, left + 460f, low)
+}
+
 // ------------------------------------------------------------ проверка решения
 
 /**
@@ -258,8 +269,8 @@ fun InkView.selectionPicture(): Cut? {
 fun InkView.sheetPicture(): Cut? {
     finish()
     val page = doc.pages.getOrNull(if (doc.canvas) 0 else openSheet) ?: return null; val content = page.content ?: return null
-    val notes = content.layers.indices.filter { content.layers[it].name == CHECKED || content.layers[it].name == COMPARED }.toSet()
-    val items = content.items.filter { it.place.layer !in notes }
+    val notes = content.layers.filter { it.name == CHECKED || it.name == COMPARED }.mapTo(HashSet()) { it.id }
+    val items = content.items.filter { content.layer(it).id !in notes }
     val written = items.box()
     if (written == null && page.info.pdfPage == null) return null
     val area = if (doc.canvas) {

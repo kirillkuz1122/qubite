@@ -25,27 +25,33 @@ import org.json.JSONObject
 object Reading {
     /** [text] — чтение, [draft] — варианты планшета: в поиске пригодятся и они. [exact] — прочитала модель, а не сам планшет. */
     class Line(val text: String, val draft: String, val box: Box, val strokes: List<InkStroke> = emptyList(), val exact: Boolean = false)
+    /** [whole] — модель прочитала всё, что могла; иначе связь или бюджет кончились, и стоит вернуться позже. */
+    class Read(val lines: List<Line>, val whole: Boolean)
 
     private const val PER_PICTURE = 12
     private const val PICTURES = 3
     private const val WIDTH = 1_900
     private const val HIGH = 104
 
-    suspend fun lines(context: Context, reader: Handwriting, strokes: List<InkStroke>): List<Line> {
+    suspend fun lines(context: Context, reader: Handwriting, strokes: List<InkStroke>): Read {
         val found = reader.lines(strokes, most = 2).mapNotNull { line -> line.strokes.box()?.let { line to it } }
-        if (found.isEmpty()) return emptyList()
-        val memory = Memory(context)
+        if (found.isEmpty()) return Read(emptyList(), true)
+        val memory = Memory(context); var whole = true
         val unread = found.filter { (line, _) -> key(line.strokes) !in memory }
         for (part in unread.chunked(PER_PICTURE * PICTURES)) {
             val own = withContext(MyHand.shade) { part.map { MyHand.draft(context, it.first.strokes) } }
             val answer = try { Think.ask(context, "lines", part.chunked(PER_PICTURE).mapIndexed { i, rows -> strips(rows.map { it.first.strokes }, i * PER_PICTURE) },
                 "Черновики планшета, первый — по прописям этого человека, буквы в нём надёжнее, но слов он не знает:\n" + part.withIndex().joinToString("\n") { (i, row) -> "${i + 1}: ${(listOf(own[i]) + row.first.variants.take(2)).filter { it.isNotBlank() }.joinToString(" | ")}" }) }
             // Без сети и без доступа к модели остаётся чтение планшета.
-            catch (error: IOException) { Log.i("QubiteSync", "модель не прочитала: ${error.message}"); break }
+            catch (error: IOException) {
+                Log.i("QubiteSync", "модель не прочитала: ${error.message}")
+                // Модель этому человеку не открыта — ждать нечего; остальное пройдёт.
+                whole = (error as? ApiException)?.status in setOf(400, 401, 403); break
+            }
             for (one in answer.data?.optJSONArray("lines")?.objects().orEmpty()) part.getOrNull(one.optInt("n") - 1)?.let { memory[key(it.first.strokes)] = one.optString("t").trim() }
         }
         memory.save()
-        return found.map { (line, box) -> val draft = line.variants.take(2); val exact = memory[key(line.strokes)]; Line(exact ?: draft.firstOrNull().orEmpty(), draft.joinToString("\n"), box, line.strokes, exact != null) }
+        return Read(found.map { (line, box) -> val draft = line.variants.take(2); val exact = memory[key(line.strokes)]; Line(exact ?: draft.firstOrNull().orEmpty(), draft.joinToString("\n"), box, line.strokes, exact != null) }, whole)
     }
 
     /**

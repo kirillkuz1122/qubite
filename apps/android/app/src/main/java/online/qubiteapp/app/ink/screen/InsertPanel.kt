@@ -88,36 +88,36 @@ import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.sideways
 
-private enum class Step { Menu, Stickers, Qubite, Graph, Table, Link, Library, Drawing }
+enum class InsertStep { Menu, Stickers, Qubite, Graph, Table, Link, Library, Drawing }
 
 /** «Вставить»: фото, наклейки, дела и документы из Qubite, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
 @Composable
-fun InsertPanel(activity: EditorActivity, view: InkView, scribe: () -> Unit, close: () -> Unit) {
-    var step by remember { mutableStateOf(Step.Menu) }
-    val title = when (step) { Step.Menu -> "Вставить"; Step.Stickers -> "Наклейки"; Step.Qubite -> "Из Qubite"; Step.Graph -> "График по формуле"; Step.Table -> "Таблица"; Step.Link -> "Ссылка или видео"; Step.Library -> "Мои рисунки"; Step.Drawing -> "Рисунок" }
+fun InsertPanel(activity: EditorActivity, view: InkView, start: InsertStep, scribe: () -> Unit, close: () -> Unit) {
+    var step by remember(start) { mutableStateOf(start) }
+    val title = when (step) { InsertStep.Menu -> "Вставить"; InsertStep.Stickers -> "Наклейки"; InsertStep.Qubite -> "Из Qubite"; InsertStep.Graph -> "График по формуле"; InsertStep.Table -> "Таблица"; InsertStep.Link -> "Ссылка или видео"; InsertStep.Library -> "Мои рисунки"; InsertStep.Drawing -> "Рисунок" }
     var drawing by remember { mutableStateOf("") }
-    Pane(title, when (step) { Step.Menu -> null; Step.Drawing -> ({ step = Step.Library }); else -> ({ step = Step.Menu }) }) {
+    Pane(title, when (step) { InsertStep.Menu -> null; InsertStep.Drawing -> ({ step = InsertStep.Library }); else -> ({ step = InsertStep.Menu }) }) {
         when (step) {
-            Step.Menu -> {
+            InsertStep.Menu -> {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })
                 SheetRow(DotIcons.Camera, "Снять камерой", "Доска, страница учебника, опыт", { close(); activity.takePhoto() })
-                SheetRow(DotIcons.Sticker, "Наклейки и украшения", "Помощники, пометки, бумажки, ленты, рамки", { step = Step.Stickers })
-                SheetRow(DotIcons.Home, "Из Qubite", "Дело, документ, проект, событие или другой рисунок", { step = Step.Qubite })
+                SheetRow(DotIcons.Sticker, "Наклейки и украшения", "Помощники, пометки, бумажки, ленты, рамки", { step = InsertStep.Stickers })
+                SheetRow(DotIcons.Home, "Из Qubite", "Дело, документ, проект, событие или другой рисунок", { step = InsertStep.Qubite })
                 SheetRow(DotIcons.Ink, "Моим почерком", "Планшет напишет ваш текст или конспект по теме", { close(); scribe() })
-                SheetRow(DotIcons.Graph, "График по формуле", "Числа в ней можно двигать", { step = Step.Graph })
+                SheetRow(DotIcons.Graph, "График по формуле", "Числа в ней можно двигать", { step = InsertStep.Graph })
                 SheetRow(DotIcons.Group, "Схема", "Блоки и стрелки, которые тянутся следом", { close(); view.newScheme() })
-                SheetRow(DotIcons.Table, "Таблица", "Писать в клетках от руки или печатать", { step = Step.Table })
-                SheetRow(DotIcons.Link, "Ссылка или видео", "Карточка с названием и картинкой", { step = Step.Link })
-                SheetRow(DotIcons.Star, "Из моей библиотеки", "Рисунки, которые вы сохранили", { step = Step.Library })
+                SheetRow(DotIcons.Table, "Таблица", "Писать в клетках от руки или печатать", { step = InsertStep.Table })
+                SheetRow(DotIcons.Link, "Ссылка или видео", "Карточка с названием и картинкой", { step = InsertStep.Link })
+                SheetRow(DotIcons.Star, "Из моей библиотеки", "Рисунки, которые вы сохранили", { step = InsertStep.Library })
                 SheetRow(DotIcons.Paste, "Вставить скопированное", "Или разведите три пальца на листе", { close(); view.paste() })
             }
-            Step.Stickers -> StickerGrid(InkSettings.of(activity).stickers) { close(); activity.stick(it) }
-            Step.Qubite -> FromQubite(activity.board) { close(); view.insertMates(it) }
-            Step.Graph -> NewGraph(view, close)
-            Step.Table -> NewTable { rows, columns -> close(); view.insertTable(rows, columns) }
-            Step.Link -> NewLink(activity, view, close)
-            Step.Library -> Library(view, { drawing = it; step = Step.Drawing }, close)
-            Step.Drawing -> SavedDrawing(drawing) { step = Step.Library }
+            InsertStep.Stickers -> StickerGrid(InkSettings.of(activity).stickers) { close(); activity.stick(it) }
+            InsertStep.Qubite -> FromQubite(activity.board) { close(); view.insertMates(it) }
+            InsertStep.Graph -> NewGraph(view, close)
+            InsertStep.Table -> NewTable { rows, columns -> close(); view.insertTable(rows, columns) }
+            InsertStep.Link -> NewLink(activity, view, close)
+            InsertStep.Library -> Library(view, { drawing = it; step = InsertStep.Drawing }, close)
+            InsertStep.Drawing -> SavedDrawing(drawing) { step = InsertStep.Library }
         }
     }
 }

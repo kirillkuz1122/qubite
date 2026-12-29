@@ -193,7 +193,8 @@ class MainActivity : ComponentActivity() {
     private var hand by mutableStateOf<HandWriting?>(null)
 
     private fun openHand() {
-        hand?.let { it.reset(); return }
+        // Перешли в другое поле: прошлое написанное — не для него.
+        hand?.let { it.reset(); cleared++; return }
         hand = HandWriting(this, lifecycleScope) { text -> tellHand(JSONObject().put("text", text)) }
     }
     /** [how] — `done` или `keyboard`: сайт вернёт полю обычную клавиатуру. */

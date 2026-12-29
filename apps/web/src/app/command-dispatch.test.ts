@@ -60,6 +60,24 @@ describe('Ответ агента на поручение', () => {
     });
   });
 
+  it('между поручением и ответом много чужих сообщений — дочитывает до своего', async () => {
+    const other = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `${from + i}`,
+        seq: from + i,
+        reply_to: null,
+      }));
+    get
+      .mockResolvedValueOnce(chat(...other(8, 50)))
+      .mockResolvedValueOnce(chat(...other(58, 3)))
+      .mockResolvedValueOnce(chat({ id: 'y', seq: 61, reply_to: 'моё', text: 'Готово' }));
+    const reply = agentReply({ id: 'моё', seq: 7 }, () => true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(reply).resolves.toBe('Готово');
+    const asked = get.mock.calls.map((call) => call[1].params.query.after);
+    expect(asked.slice(-3)).toEqual([7, 57, 60]);
+  });
+
   it('не дождался или сменился аккаунт — отвечает null и больше не спрашивает', async () => {
     get.mockResolvedValue(chat());
     const late = agentReply({ id: 'моё', seq: 7 }, () => true);

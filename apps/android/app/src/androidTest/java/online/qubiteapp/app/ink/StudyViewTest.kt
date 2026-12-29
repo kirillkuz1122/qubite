@@ -25,6 +25,7 @@ import online.qubiteapp.app.ink.model.Place
 import online.qubiteapp.app.ink.model.Scheme
 import online.qubiteapp.app.ink.screen.Graphs
 import online.qubiteapp.app.ink.view.Crib
+import online.qubiteapp.app.ink.view.PdfPages
 import online.qubiteapp.app.ink.view.Schemes
 import online.qubiteapp.app.ink.view.insertGraph
 import online.qubiteapp.app.ink.view.insertScheme
@@ -80,6 +81,9 @@ class StudyViewTest : TabletTest() {
         for (form in Crib.Form.entries) { val picture = crib.picture(form); assertTrue("$form ${picture.width}×${picture.height}", picture.height > 200); save("s4-shpargalka-${form.name.lowercase()}", picture) }
         assertEquals("чековому принтеру — ровно 384 точки", 384, crib.picture(Crib.Form.Narrow).width)
         val pdf = crib.pdf(Crib.Form.Sheet, File(app.cacheDir, "crib.pdf")); assertTrue(pdf.length() > 1_000); pdf.delete()
+        // Раздел длиннее колонки идёт дальше в следующую и на следующий лист, а не обрывается у края.
+        val long = Crib("Все формулы", listOf(Crib.Block("Формулы", List(420) { "формула номер ${it + 1}" }), Crib.Block("Одной строкой", listOf(List(2_600) { "слово" }.joinToString(" ")))))
+        val many = long.pdf(Crib.Form.Sheet, File(app.cacheDir, "crib-long.pdf")); PdfPages(many).use { assertTrue("листов ${it.count}", it.count >= 3); save("s4-shpargalka-dlinnaya", it.picture(1, 1_000)!!) }; many.delete()
         assertEquals("одинаковые разделы сливаются", 4, (crib + Crib("", listOf(Crib.Block("Силы", listOf("Трение: F = μ·N", "Лоренца: F = q·v·B")), Crib.Block("Работа", listOf("A = F·s"))))).blocks.size)
     }
 

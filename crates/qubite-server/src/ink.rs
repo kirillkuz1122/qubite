@@ -196,8 +196,11 @@ async fn reach(
     let access = if object.owner_id == account {
         InkAccess::Owner
     } else {
+        // Пустили по ссылке со сроком — срок и у доступа.
         let access: Option<String> = sqlx::query_scalar(
-            "SELECT access FROM ink_members WHERE notebook_id = $1 AND account_id = $2",
+            "SELECT m.access FROM ink_members m LEFT JOIN ink_links l ON l.id = m.link_id \
+             WHERE m.notebook_id = $1 AND m.account_id = $2 \
+                 AND (l.expires_at IS NULL OR l.expires_at > now())",
         )
         .bind(id)
         .bind(account)
@@ -269,6 +272,8 @@ pub struct ListQuery {
     /// Только корзина.
     #[serde(default)]
     trash: bool,
+    /// Свои рисунки этой папки — все, сколько бы их ни было.
+    folder: Option<String>,
 }
 
 /// Тетрадь в списке.
@@ -405,10 +410,12 @@ pub async fn list(
              CASE WHEN o.owner_id = $1 THEN n.subject ELSE '' END AS subject, \
              CASE WHEN o.owner_id = $1 THEN n.target_id END AS target_id, n.trashed_at, \
              CASE WHEN o.owner_id = $1 THEN 'owner' ELSE m.access END AS access, \
-             (SELECT count(*) FROM ink_members x WHERE x.notebook_id = o.id) AS members, \
+             (SELECT count(*) FROM ink_members x LEFT JOIN ink_links y ON y.id = x.link_id \
+                 WHERE x.notebook_id = o.id AND (y.expires_at IS NULL OR y.expires_at > now())) AS members, \
              c.page_id AS cover_page, c.revision AS cover_revision \
          FROM objects o JOIN ink_notebooks n ON n.object_id = o.id \
          LEFT JOIN ink_members m ON m.notebook_id = o.id AND m.account_id = $1 \
+             AND NOT EXISTS (SELECT 1 FROM ink_links y WHERE y.id = m.link_id AND y.expires_at <= now()) \
          LEFT JOIN LATERAL ( \
              SELECT p.page_id, p.revision FROM ink_pages p \
              WHERE p.notebook_id = o.id AND p.preview IS NOT NULL AND p.trashed_at IS NULL \
@@ -418,16 +425,19 @@ pub async fn list(
          WHERE (o.owner_id = $1 OR m.account_id IS NOT NULL) AND o.type = 'ink.notebook' \
              AND o.deleted_at IS NULL AND (n.trashed_at IS NOT NULL) = $4 \
              AND ($4 = false OR o.owner_id = $1) \
+             AND ($5::text IS NULL OR (o.owner_id = $1 AND n.folder = $5)) \
              AND ($2 = '' OR position(lower($2) IN lower(o.title)) > 0 OR EXISTS ( \
                  SELECT 1 FROM ink_pages p WHERE p.notebook_id = o.id AND p.trashed_at IS NULL \
                      AND (p.search @@ websearch_to_tsquery('russian', $2) \
                          OR ($3 <> '' AND position($3 IN p.squeezed) > 0)))) \
-         ORDER BY o.updated_at DESC, o.id DESC LIMIT 500",
+         ORDER BY o.updated_at DESC, o.id DESC \
+         LIMIT CASE WHEN $5::text IS NULL THEN 500 END",
     )
     .bind(session.0.account_id)
     .bind(&q)
     .bind(&squeezed)
     .bind(query.trash)
+    .bind(query.folder)
     .fetch_all(state.db.pool())
     .await
     .map_err(db_error)?;
@@ -641,6 +651,27 @@ pub async fn create(
                 && !object.is_deleted() =>
         {
             object
+        }
+        // Прописи и библиотека рисунков живут под постоянным ID (UUID версии 3): удалили и завели
+        // снова — та же тетрадь, но чистая.
+        Some(object)
+            if object.owner_id == account
+                && object.object_type == NOTEBOOK
+                && input.id.get_version_num() == 3 =>
+        {
+            sqlx::query("DELETE FROM ink_pages WHERE notebook_id = $1")
+                .bind(object.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            sqlx::query("UPDATE ink_notebooks SET trashed_at = NULL WHERE object_id = $1")
+                .bind(object.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            objects::restore(&mut tx, object.id, object.revision, account)
+                .await
+                .map_err(object_error)?
         }
         Some(_) => {
             return Err(ApiError::new(
@@ -1115,7 +1146,9 @@ async fn place_page(
     let mut tx = conn.begin().await.map_err(db_error)?;
     let object = reach_locked(&mut tx, account, id, InkAccess::Edit).await?;
     let changed = sqlx::query(
+        // Версия растёт и от перестановки: по ней другие устройства узнают, что лист переехал.
         "UPDATE ink_pages SET position = coalesce($3, position), \
+             revision = revision + (coalesce($3, position) <> position)::int, \
              trashed_at = CASE WHEN $4 THEN coalesce(trashed_at, now()) \
                  WHEN $4 = false THEN NULL ELSE trashed_at END \
          WHERE notebook_id = $1 AND page_id = $2",
@@ -1163,6 +1196,13 @@ pub async fn purge(pool: &sqlx::PgPool) -> Result<u64, sqlx::Error> {
             .execute(pool)
             .await?
             .rows_affected();
+    // Листа больше нет — и сказанное о нём ни к чему.
+    sqlx::query(
+        "DELETE FROM ink_comments c WHERE NOT EXISTS (SELECT 1 FROM ink_pages p \
+             WHERE p.notebook_id = c.notebook_id AND p.page_id = c.page_id)",
+    )
+    .execute(pool)
+    .await?;
     let books = sqlx::query(
         "UPDATE objects o SET deleted_at = now(), revision = revision + 1, updated_at = now() \
          FROM ink_notebooks n WHERE n.object_id = o.id AND o.deleted_at IS NULL \

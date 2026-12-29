@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -261,18 +262,21 @@ fun BoxScope.Flyout(onClose: () -> Unit, wide: Boolean, aside: Boolean = false, 
 }
 
 /**
- * Окошко у точки экрана [at] — у кончика пера: вырастает из неё вверх, а не помещается — вниз. Лист под ним рабочий: коснулись —
- * хозяин сам его уберёт. Класть в [Keep].
+ * Окошко у места [place] окна: у кончика пера, у кнопки. Вырастает из него вверх или вниз ([below]), а не помещается — в другую
+ * сторону. Лист под ним рабочий: коснулись — хозяин сам его уберёт. Класть в [Keep].
  */
 @Composable
-fun BoxScope.Near(at: Offset, content: @Composable () -> Unit) {
+fun BoxScope.Near(place: Rect, below: Boolean = false, content: @Composable () -> Unit) {
     val glide = rememberGlide()
     Box(Modifier.align(Alignment.TopStart).layout { measurable, limits ->
-        val made = measurable.measure(limits.copy(minWidth = 0, minHeight = 0)); val gap = 28.dp.roundToPx(); val edge = 8.dp.roundToPx()
-        val x = (at.x.roundToInt() - made.width / 2).coerceIn(edge, (limits.maxWidth - made.width - edge).coerceAtLeast(edge)); val above = at.y.roundToInt() - made.height - gap
-        layout(limits.maxWidth, limits.maxHeight) { made.placeWithLayer(x, if (above > edge) above else (at.y.roundToInt() + gap).coerceAtMost((limits.maxHeight - made.height - edge).coerceAtLeast(edge))) {
+        val edge = 8.dp.roundToPx(); val gap = (if (below) 8.dp else 28.dp).roundToPx()
+        val made = measurable.measure(limits.copy(minWidth = 0, minHeight = 0, maxHeight = (limits.maxHeight - edge * 2).coerceAtLeast(0)))
+        val x = (place.center.x.roundToInt() - made.width / 2).coerceIn(edge, (limits.maxWidth - made.width - edge).coerceAtLeast(edge))
+        val up = place.top.roundToInt() - made.height - gap; val down = place.bottom.roundToInt() + gap; val low = down + made.height + edge <= limits.maxHeight
+        val under = if (below) low || up < edge else up < edge && low
+        layout(limits.maxWidth, limits.maxHeight) { made.placeWithLayer(x, (if (under) down else up).coerceIn(edge, (limits.maxHeight - made.height - edge).coerceAtLeast(edge))) {
             val v = glide.at; alpha = v.coerceIn(0f, 1f); scaleX = .7f + .3f * v; scaleY = scaleX
-            transformOrigin = TransformOrigin(((at.x - x) / made.width).coerceIn(0f, 1f), if (above > edge) 1f else 0f)
+            transformOrigin = TransformOrigin(((place.center.x - x) / made.width).coerceIn(0f, 1f), if (under) 0f else 1f)
         } }
     }) { content() }
 }

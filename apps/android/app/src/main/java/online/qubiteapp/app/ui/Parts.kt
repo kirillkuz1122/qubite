@@ -117,7 +117,7 @@ fun IconButton(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Spot(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true, chosen: Boolean = false, fill: Boolean = false, content: @Composable BoxScope.(Boolean) -> Unit) {
-    val c = LocalColors.current
+    val c = LocalColors.current; val menus = LocalMenus.current
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState(); val hovered by touch.collectIsHoveredAsState()
     val scale by animateFloatAsState(if (pressed) .86f else 1f, Motion.button, label = "press")
@@ -127,7 +127,7 @@ fun Spot(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolea
             .ring(touch, shape).clip(shape)
             .background(if (fill) c.orange else if (chosen) c.panel2 else Color.Transparent)
             // Задержали — человек спрашивает, что это: показать подпись, а не нажимать.
-            .combinedClickable(touch, null, enabled, role = Role.Button, onLongClick = { held = true }, onClick = onClick)
+            .combinedClickable(touch, null, enabled, role = Role.Button, onLongClick = { held = true }, onClick = { menus.open = null; onClick() })
             .semantics { contentDescription = label; selected = chosen },
         contentAlignment = Alignment.Center,
     ) { content(hovered); Tip(label, touch, held) { held = false } }

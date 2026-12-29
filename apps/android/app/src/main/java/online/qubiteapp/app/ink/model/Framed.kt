@@ -16,6 +16,11 @@ data class Frame(val cx: Float, val cy: Float, val width: Float, val height: Flo
         val w = width * c + height * s; val h = width * s + height * c
         return Box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
     }
+    /** Углы по кругу: x, y, x, y… */
+    val corners: FloatArray get() {
+        val c = cos(angle); val s = sin(angle)
+        return FloatArray(8) { i -> val dx = if (i / 2 == 1 || i / 2 == 2) width / 2 else -width / 2; val dy = if (i / 2 >= 2) height / 2 else -height / 2; if (i % 2 == 0) cx + dx * c - dy * s else cy + dx * s + dy * c }
+    }
     fun turned(t: Turn) = Frame(t.x(cx, cy), t.y(cx, cy), width * t.scale, height * t.scale, angle + t.angle)
     /** Точка листа — в долях рамки: 0…1 по ширине и высоте. */
     fun inside(x: Float, y: Float): Pair<Float, Float> {
@@ -25,6 +30,11 @@ data class Frame(val cx: Float, val cy: Float, val width: Float, val height: Flo
     fun contains(x: Float, y: Float, by: Float = 0f): Boolean {
         val (u, v) = inside(x, y)
         return u * width in -by..width + by && v * height in -by..height + by
+    }
+    /** Рамка вместе с полями вокруг неё; поля повёрнуты вместе с ней. */
+    fun around(left: Float, top: Float, right: Float, bottom: Float): Box {
+        val c = cos(angle); val s = sin(angle); val dx = (right - left) / 2; val dy = (bottom - top) / 2
+        return Frame(cx + dx * c - dy * s, cy + dx * s + dy * c, width + left + right, height + top + bottom, angle).box
     }
     /** Та же левая верхняя точка, другой размер: текст стал длиннее. */
     fun resized(width: Float, height: Float): Frame {
@@ -48,7 +58,9 @@ sealed class Framed : InkItem() {
     abstract val frame: Frame
     /** Вид в файле страницы: номера не менять. */
     abstract val kind: Int
-    final override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { frame.box }
+    final override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { drawn }
+    /** Всё, что закрашивает предмет: у графика подписи стоят и за рамкой. */
+    protected open val drawn: Box get() = frame.box
     /** Та же вещь, но другая рамка, место или ID. Пустые аргументы — как было. */
     abstract fun copy(frame: Frame = this.frame, place: Place = this.place, id: UUID = UUID.randomUUID()): Framed
     abstract fun toJson(): JSONObject
@@ -194,6 +206,14 @@ class Graph(
 
     val values: Map<String, Double> get() = params.associate { it.name to it.value }
     override val kind get() = GRAPH
+    /** Кегль подписей — от размера графика, но на маленьком всё равно читается. */
+    val em get() = (minOf(frame.width, frame.height) * .042f).coerceIn(9f, 22f)
+    // Числа осей выходят за край на кегль, под рамкой — формулы и параметры, по строке.
+    override val drawn: Box get() {
+        val rows = curves.size + if (params.isEmpty()) 0 else 1
+        val longest = maxOf(curves.maxOfOrNull { it.text.length } ?: 0, params.sumOf { it.name.length + 12 }) * em * .7f
+        return frame.around(em, em, maxOf(em, longest - frame.width), em * (.8f + 1.45f * rows))
+    }
     override fun copy(frame: Frame, place: Place, id: UUID) = Graph(curves, params, span, frame, place, id)
     fun with(curves: List<Curve> = this.curves, params: List<Param> = this.params, span: Span = this.span) = Graph(curves, params, span, frame, place)
     override fun toJson(): JSONObject = JSONObject()

@@ -20,7 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.hand.Note
-import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.math.Solve
 import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.Box
@@ -38,6 +37,7 @@ import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.Mark
 import online.qubiteapp.app.ink.view.Schemes
+import online.qubiteapp.app.ink.view.free
 import online.qubiteapp.app.ink.view.insertGraph
 import online.qubiteapp.app.ink.view.insertScheme
 import online.qubiteapp.app.ink.view.insertText
@@ -65,8 +65,10 @@ enum class Pace(val key: String, val title: String) { Auto("auto", "авто"), 
  */
 @Stable
 class Agent(private val context: Context, private val store: InkStore, private val doc: InkDocument, private val view: InkView, val settings: InkSettings, private val scope: CoroutineScope) {
-    /** [errand] — что он передал главному агенту Qubite, [done] — что тот ответил. */
-    data class Turn(val question: String, val answer: String, val errand: String = "", val done: String = "", val want: Want? = null)
+    /** Сообщение в разговоре с главным агентом: ответ на [id] ждём после [seq]. */
+    data class Ticket(val id: String, val seq: Long)
+    /** [errand] — что он передал главному агенту Qubite, [ticket] — принятое поручение, [done] — что тот ответил; пусто — ещё не ответил. */
+    data class Turn(val question: String, val answer: String, val errand: String = "", val done: String = "", val want: Want? = null, val ticket: Ticket? = null, val key: UUID = UUID.randomUUID())
 
     val turns = mutableStateListOf<Turn>()
     /** О чём спросили сейчас; null — он свободен. */
@@ -96,7 +98,14 @@ class Agent(private val context: Context, private val store: InkStore, private v
     private var feeling: Job? = null
     private val file = File(checkNotNull(store.files(doc.id).parentFile), "talk.json")
 
-    init { scope.launch { val old = withContext(Dispatchers.IO) { load() }; if (turns.isEmpty()) turns += old } }
+    init { scope.launch {
+        val old = withContext(Dispatchers.IO) { load() }; if (turns.isEmpty()) turns += old
+        // Тетрадь закрыли, пока главный агент делал дело: ответ мог уже прийти.
+        for (turn in turns.toList()) if (turn.errand.isNotEmpty() && turn.done.isEmpty()) {
+            // Второй раз не посылаем: вдруг дошло, и дело станет двойным.
+            if (turn.ticket != null) launch { pass(turn) } else turns[turns.indexOf(turn)] = turn.copy(done = "Не уверен, что поручение дошло: загляни в раздел «Агент».")
+        }
+    } }
 
     // ------------------------------------------------------------ разговор
 
@@ -126,8 +135,8 @@ class Agent(private val context: Context, private val store: InkStore, private v
 
     /** Спросить словами или кнопкой. [deep] — подумать подольше. */
     fun ask(question: String, want: Want = Want.Talk, deep: Boolean = false) {
-        // Вычисление считает сама программа, сразу и без сети.
-        if (want == Want.Talk && !deep) Solve.line(question)?.let { add(Turn(question, it)); return }
+        // Вычисление считает сама программа, сразу и без сети. Но «4» в ответ на его вопрос — это ответ, а не пример.
+        if (want == Want.Talk && !deep && !quizzed) Solve.line(question)?.let { add(Turn(question, it)); return }
         turn(question) {
             view.finish()
             val cut = cut; val open = view.openSheet
@@ -149,7 +158,9 @@ class Agent(private val context: Context, private val store: InkStore, private v
             val reply = last ?: throw IOException("поток оборвался")
             val errand = reply.text("errand"); val sheet = reply.text("to_sheet"); words = reply.getString("text")
             if (sheet.isNotEmpty()) write(sheet)
-            Turn(question, words.ifBlank { if (sheet.isEmpty() && errand.isEmpty()) "Не знаю, что сказать. Спроси иначе." else "" }, errand, if (errand.isEmpty()) "" else pass(errand), want)
+            // Ответ остаётся в разговоре сразу, а поручение ждёт своего ответа отдельно: можно спрашивать дальше.
+            Turn(question, words.ifBlank { if (sheet.isEmpty() && errand.isEmpty()) "Не знаю, что сказать. Спроси иначе." else "" }, errand, want = want)
+                .also { if (errand.isNotEmpty()) scope.launch { pass(it) } }
         }
     }
     private fun JSONObject.text(name: String) = if (isNull(name)) "" else optString(name).trim()
@@ -160,19 +171,32 @@ class Agent(private val context: Context, private val store: InkStore, private v
     /** Тот же вопрос, но с раздумьями. */
     fun deeper() { val last = turns.lastOrNull() ?: return; ask("Подумай глубже: ${last.question}", last.want ?: Want.Talk, deep = true) }
 
-    /** Поручение — главному агенту Qubite: дела, напоминания и память ведёт он, его действия видны в «Ленте» и откатываются. */
-    private suspend fun pass(errand: String): String = withContext(Dispatchers.IO) {
-        doing = "Передаю агенту Qubite"
-        try {
-            val sent = api.send("POST", "/api/v1/agent/chat", JSONObject().put("text", errand.take(3_900)))
-            val id = sent.getString("id"); val seq = sent.getLong("seq")
-            // Главный агент думает основательно и бывает занят: ждём до трёх минут.
-            repeat(90) {
-                delay(2_000)
-                api.get("/api/v1/agent/chat?after=$seq").getJSONArray("messages").objects().firstOrNull { it.optString("reply_to") == id }?.let { return@withContext it.getString("text") }
-            }
-            "Поручение принято, ответ будет в разделе «Агент»."
-        } catch (error: ApiException) { "Агент Qubite не взял поручение: ${error.message}" }
+    /**
+     * Поручение — главному агенту Qubite: дела, напоминания и память ведёт он, его действия видны в «Ленте» и откатываются. Пропала
+     * связь, пока ждали, — спрашиваем дальше: дело он уже делает, второй раз просить не нужно.
+     */
+    private suspend fun pass(turn: Turn) {
+        fun keep(change: (Turn) -> Turn) { val at = turns.indexOfFirst { it.key == turn.key }; if (at >= 0) { turns[at] = change(turns[at]); save() } }
+        val ticket = turn.ticket ?: try {
+            withContext(Dispatchers.IO) { api.send("POST", "/api/v1/agent/chat", JSONObject().put("text", turn.errand.take(3_900))) }.let { Ticket(it.getString("id"), it.getLong("seq")) }
+        } catch (error: ApiException) { keep { it.copy(done = "Агент Qubite не взял поручение: ${error.message}") }; return }
+        catch (error: IOException) { keep { it.copy(done = "Не передал: нет связи с Qubite. Попроси ещё раз, когда появится сеть.") }; return }
+        keep { it.copy(ticket = ticket) }
+        var after = ticket.seq
+        // Главный агент думает основательно и бывает занят: ждём до трёх минут.
+        repeat(90) {
+            delay(2_000)
+            try {
+                while (true) {
+                    val news = withContext(Dispatchers.IO) { api.get("/api/v1/agent/chat?after=$after&limit=$PORTION") }.getJSONArray("messages").objects()
+                    news.firstOrNull { it.optString("reply_to") == ticket.id }?.let { reply -> keep { it.copy(done = reply.getString("text")) }; fresh = true; return }
+                    after = news.lastOrNull()?.getLong("seq") ?: break
+                    if (news.size < PORTION) break
+                }
+            } catch (error: ApiException) { if (error.status == 401 || error.status == 403) { keep { it.copy(done = "Поручение принято, ответ будет в разделе «Агент».") }; return } }
+            catch (error: IOException) { Log.i("QubiteAgent", "жду агента: ${error.message}") }
+        }
+        keep { it.copy(done = "Поручение принято, ответ будет в разделе «Агент».") }
     }
 
     /** Написать на листе его почерком, а пока прописей нет — печатными буквами. */
@@ -184,7 +208,11 @@ class Agent(private val context: Context, private val store: InkStore, private v
         }
     }
     /** Напечатать на листе: под тем, о чём спрашивали. */
-    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, readable(text.lines().filterNot { it.trimStart().startsWith("```") }.joinToString("\n"))) }
+    fun print(text: String) {
+        // Ограда кода на листе ни к чему: там остаётся только сама схема.
+        val clean = readable(text.lines().filterNot { it.trimStart().startsWith("```") }.joinToString("\n"))
+        cut?.let { view.insertText(it.page, it.area, clean) } ?: view.free()?.let { (page, under) -> view.insertText(page, under, clean) }
+    }
 
     // ------------------------------------------------------------ задачи с местом на листе
 
@@ -264,17 +292,19 @@ class Agent(private val context: Context, private val store: InkStore, private v
     // ------------------------------------------------------------ память
 
     private fun save() {
-        val now = JSONArray(turns.takeLast(KEEP).map { JSONObject().put("q", it.question).put("a", it.answer).put("errand", it.errand).put("done", it.done).put("want", it.want?.key.orEmpty()) }).toString()
+        val now = JSONArray(turns.takeLast(KEEP).map { JSONObject().put("q", it.question).put("a", it.answer).put("errand", it.errand).put("done", it.done).put("want", it.want?.key.orEmpty()).apply { it.ticket?.let { t -> put("ticket", t.id); put("seq", t.seq) } } }).toString()
         scope.launch(Dispatchers.IO) { synchronized(file) { try { file.parentFile?.mkdirs(); val temp = File(file.path + ".tmp"); temp.writeText(now); temp.renameTo(file) } catch (error: IOException) { Log.w("QubiteAgent", "разговор не сохранён", error) } } }
     }
     private fun load(): List<Turn> = try {
-        if (!file.exists()) emptyList() else JSONArray(file.readText()).objects().map { one -> Turn(one.getString("q"), one.getString("a"), one.optString("errand"), one.optString("done"), Want.entries.firstOrNull { it.key == one.optString("want") }) }
+        if (!file.exists()) emptyList() else JSONArray(file.readText()).objects().map { one -> Turn(one.getString("q"), one.getString("a"), one.optString("errand"), one.optString("done"), Want.entries.firstOrNull { it.key == one.optString("want") }, one.optString("ticket").takeIf { it.isNotEmpty() }?.let { Ticket(it, one.optLong("seq")) }) }
     } catch (error: IOException) { emptyList() } catch (error: JSONException) { emptyList() }
 
     private companion object {
         const val HINT = "Подсказка"
         const val ENOUGH_ASKING = "Хватит вопросов. Скажи, что я знаю, а что повторить"
         const val KEEP = 60
+        /** Столько сообщений главного агента за раз. */
+        const val PORTION = 50
         /** Меньше стольких букв — писать его почерком нечем. */
         const val HAND = 15
         /** Меньше стольких знаков — в тетради ещё нечего читать. */

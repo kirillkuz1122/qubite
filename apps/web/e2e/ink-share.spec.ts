@@ -35,6 +35,8 @@ const pages = SHEETS.map((id, i) => ({
 /** Тетрадь с листами, комментариями, ссылками и историей; всё живёт в памяти теста. */
 async function mock(page: Page) {
   const state = {
+    /** С чем просили открыть тетрадь у себя. */
+    joined: null as Record<string, unknown> | null,
     access: 'owner',
     subject: '',
     target_id: null as string | null,
@@ -99,7 +101,10 @@ async function mock(page: Page) {
       state.left = path;
       return route.fulfill({ status: 204 });
     }
-    if (path === '/join') return json({ id: ID, access: 'edit' });
+    if (path === '/join') {
+      state.joined = body();
+      return json({ id: ID, access: 'edit' });
+    }
     if (path === `/${ID}`) {
       if (method === 'PATCH') Object.assign(state, body());
       return json(book());
@@ -314,7 +319,7 @@ test('PDF тетради скачивается на компьютер', async 
 });
 
 test('тетрадь по ссылке: пароль, комментарий гостя и своя копия адреса', async ({ page }, info) => {
-  await mockDocs(page);
+  const { account } = (await mockDocs(page)).sync;
   const state = await mock(page);
   // Гость: вход не нужен.
   await page.route('**/api/auth/me', (route) =>
@@ -339,7 +344,11 @@ test('тетрадь по ссылке: пароль, комментарий г�
   expect(state.comments.at(-1)?.author).toBe('Аня (по ссылке)');
   await shot(page, info.project.name, 'po-ssylke');
 
-  // Пропуск помнится: перезагрузка пароль не спрашивает.
+  // Пропуск помнится: перезагрузка пароль не спрашивает. Человек тем временем вошёл — и открывает
+  // тетрадь у себя тем же пропуском.
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: account }));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Физика' })).toBeVisible();
+  await page.getByRole('button', { name: 'Открыть у себя' }).click();
+  await expect.poll(() => state.joined?.pass).toBe('пропуск');
 });

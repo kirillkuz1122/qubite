@@ -19,6 +19,7 @@ import {
   changedAt,
   inkBin,
   inkFolders,
+  inkInFolder,
   pagePicture,
   type InkAction,
   useInkAction,
@@ -273,6 +274,8 @@ function CardMenu({
   onChange: () => void;
 }) {
   const edit = useInkEdit(item, folders, onChange);
+  const navigate = useNavigate();
+  const { id } = item;
   return (
     <>
       <Menu
@@ -280,7 +283,18 @@ function CardMenu({
         variant="quiet"
         label={`Ещё: ${item.title}`}
         align="end"
-        items={edit.items}
+        items={[
+          ...(item.access === 'owner' && !item.trashed_at
+            ? [
+                {
+                  label: 'Открыть другому',
+                  icon: 'team' as const,
+                  onPick: () => void navigate({ href: `/ink/${id}?pane=access` }),
+                },
+              ]
+            : []),
+          ...edit.items,
+        ]}
       />
       {edit.sheets}
     </>
@@ -411,12 +425,13 @@ function FolderMenu({
   const [title, setTitle] = useState<string | null>(null);
   const action = useInkAction();
   const toast = useToast();
-  const mine = items.filter((item) => item.access === 'owner').map((item) => item.id);
-  const each = (what: (id: string) => InkAction, done: () => void) =>
+  /** [ids] — вернуть те же рисунки: в папке их уже нет. */
+  const each = (what: (id: string) => InkAction, done: (ids: string[]) => void, ids?: string[]) =>
     void (async () => {
       try {
-        for (const id of mine) await action.mutateAsync(what(id));
-        done();
+        const all = ids ?? (await inkInFolder(name, items));
+        for (const id of all) await action.mutateAsync(what(id));
+        done(all);
       } catch {
         toast.show('Получилось не со всеми рисунками. Попробуйте ещё раз.', { tone: 'bad' });
       }
@@ -434,10 +449,10 @@ function FolderMenu({
             label: 'Убрать папку, рисунки оставить',
             icon: 'folder',
             onPick: () =>
-              each(move(''), () => {
+              each(move(''), (ids) => {
                 onName('');
                 toast.show(`Папки «${name}» больше нет, рисунки на месте`, {
-                  undo: () => each(move(name), () => onName(name)),
+                  undo: () => each(move(name), () => onName(name), ids),
                   undoLabel: 'Вернуть',
                 });
               }),
@@ -449,13 +464,14 @@ function FolderMenu({
             onPick: () =>
               each(
                 (id) => ({ id, do: 'trash' }),
-                () => {
+                (ids) => {
                   onName('');
-                  toast.show(`Папка «${name}» в корзине: ${mine.length}`, {
+                  toast.show(`Папка «${name}» в корзине: ${ids.length}`, {
                     undo: () =>
                       each(
                         (id) => ({ id, do: 'restore' }),
                         () => onName(name),
+                        ids,
                       ),
                     undoLabel: 'Вернуть',
                   });

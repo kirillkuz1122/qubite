@@ -77,7 +77,7 @@ object Mates {
 
     /** Та же карточка с новостями; null — всё и так верно. Левый верхний угол и ширина прежние, высота — по тексту. */
     fun fresh(old: Card, title: String, note: String, mate: Mate): Card? =
-        if (old.title == title && old.note == note && old.mate == mate) null else old.known(title, note, mate, old.frame.resized(old.frame.width, look(title, note, mate).height * old.frame.width / WIDTH))
+        if (old.title == title && old.note == note && old.mate == mate.copy(at = old.mate?.at ?: 0)) null else old.known(title, note, mate.copy(at = System.currentTimeMillis()), old.frame.resized(old.frame.width, look(title, note, mate).height * old.frame.width / WIDTH))
 
     /** Точка листа — в кольце дела: по нему отмечают «готово». */
     fun ring(card: Card, x: Float, y: Float): Boolean {

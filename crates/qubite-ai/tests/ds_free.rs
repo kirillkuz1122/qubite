@@ -11,7 +11,7 @@ use qubite_ai::{
     ds_free::{self, DsFree, DsFreeConfig},
 };
 use qubite_kernel::Secret;
-use qubite_policy::{Flags, ModuleId, ModulePatch, Subject, UseAi};
+use qubite_policy::{Authorized, Flags, ModuleId, ModulePatch, Subject, UseAi};
 use qubite_testkit::{
     TestDb,
     fake_http::{self, Action, FakeHttp},
@@ -22,11 +22,15 @@ const KEY: &str = "ds-free-test-key";
 const MODEL: &str = "ds_free:deepseek-v4.1-flash";
 
 fn adapter(base_url: String) -> Arc<DsFree> {
+    patient(base_url, Duration::from_secs(5))
+}
+
+fn patient(base_url: String, patience: Duration) -> Arc<DsFree> {
     Arc::new(
         DsFree::new(DsFreeConfig {
             base_url,
             api_key: Secret::new(KEY),
-            patience: Duration::from_secs(5),
+            patience,
         })
         .unwrap(),
     )
@@ -174,10 +178,8 @@ async fn stream_shows_text_and_hides_reasoning() {
     assert!(matches!(error, Err(ProviderError::Unknown(_))), "{error:?}");
 }
 
-#[tokio::test]
-async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
-    let (test_db, db) = TestDb::migrated().await;
-    let pool = db.pool();
+/// Владелец с бюджетом, модели ds-free и бесплатная запасная `mock-spare`.
+async fn ready(pool: &sqlx::PgPool) -> (Uuid, Authorized<UseAi>) {
     let owner = qubite_auth::owner::create(
         pool,
         &qubite_auth::Passwords::default(),
@@ -227,6 +229,15 @@ async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
         .unwrap();
     catalog::ensure_ds_free(pool).await.unwrap();
     catalog::ensure_ds_free(pool).await.unwrap(); // второй запуск ничего не ломает
+    let listens: String =
+        sqlx::query_scalar("SELECT model_id FROM ai_model_defaults WHERE task = 'voice.stt'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        listens, "ds_free:gigachat-asr",
+        "речь — тоже через свой сервис"
+    );
     assert_eq!(
         catalog::split_model_id(MODEL),
         ("ds_free", "deepseek-v4.1-flash")
@@ -241,7 +252,95 @@ async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
     .execute(pool)
     .await
     .unwrap();
+    (owner, auth)
+}
 
+fn request(id: &str) -> AiRequest {
+    AiRequest {
+        request_id: id.into(),
+        model: MODEL.into(),
+        prompt: "Разбери мысль".into(),
+        untrusted: vec![Untrusted::new("inbox", format!("молоко {id}"))],
+        input_tokens: 0,
+        max_output_tokens: 100,
+        job_id: None,
+        quick: false,
+    }
+}
+
+#[tokio::test]
+async fn silent_model_gives_way_to_the_spare() {
+    let (test_db, db) = TestDb::migrated().await;
+    let pool = db.pool();
+    let (owner, auth) = ready(pool).await;
+    let fake = FakeHttp::start([], Action::Hang).await;
+    let gateway = |spare: MockStep| {
+        Gateway::new(pool.clone(), AiConfig::default())
+            .with_provider(
+                ds_free::PROVIDER_ID,
+                patient(fake.base_url(), Duration::from_millis(200)),
+            )
+            .with_provider("mock", Arc::new(MockProvider::new(spare)))
+            .with_spare("mock-spare")
+    };
+    let answers = || MockStep::Reply {
+        text: "Запасной ответ".into(),
+        tokens_in: 1,
+        tokens_out: 1,
+    };
+    let reply = gateway(answers())
+        .complete(&auth, request("one"))
+        .await
+        .unwrap();
+    assert_eq!(reply.text, "Запасной ответ");
+    assert_eq!(fake.received().len(), 1, "молчащую второй раз не ждём");
+    let (status, code): (String, String) =
+        sqlx::query_as("SELECT status, error_code FROM ai_calls WHERE request_id = 'one'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (status.as_str(), code.as_str()),
+        ("failed_not_sent", "timeout")
+    );
+
+    // Ответ запасной потерялся по дороге — это отдельная новость, а не «модель недоступна».
+    let lost = gateway(MockStep::DropAfterSend)
+        .complete(&auth, request("two"))
+        .await;
+    assert!(
+        matches!(lost, Err(AiError::ResultUnknown { .. })),
+        "{lost:?}"
+    );
+
+    // Просят сто токенов, а рассуждающая модель может выдать тысячи: резерв считает их все.
+    let console = qubite_policy::decide_owner(pool, &Subject::account(owner, None))
+        .await
+        .unwrap();
+    admin::set_limit(
+        pool,
+        &console,
+        &LimitScope::User(owner),
+        Period::Day,
+        Metric::Tokens,
+        20_000,
+    )
+    .await
+    .unwrap();
+    let tight = gateway(answers()).complete(&auth, request("three")).await;
+    assert!(
+        matches!(tight, Err(AiError::BudgetExhausted { .. })),
+        "{tight:?}"
+    );
+    db.close().await;
+    test_db.drop_db().await;
+}
+
+#[tokio::test]
+async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
+    let (test_db, db) = TestDb::migrated().await;
+    let pool = db.pool();
+    let (_, auth) = ready(pool).await;
     let busy = || Action::Respond(503, "{}".into());
     let heard = Action::Respond(
         200,
@@ -266,19 +365,9 @@ async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
         .with_spare("mock-spare");
     assert_eq!(
         gateway.call_timeout(),
-        Duration::from_secs(5),
-        "HTTP ждёт самую терпеливую модель"
+        Duration::from_millis(5_000 + 2_000 + 500),
+        "HTTP ждёт самую терпеливую модель, а за ней — запасную"
     );
-    let request = |id: &str| AiRequest {
-        request_id: id.into(),
-        model: MODEL.into(),
-        prompt: "Разбери мысль".into(),
-        untrusted: vec![Untrusted::new("inbox", format!("молоко {id}"))],
-        input_tokens: 0,
-        max_output_tokens: 100,
-        job_id: None,
-        quick: false,
-    };
 
     // Занят → повтор → ответ. Условная цена не списана, и модель не заблокирована.
     let reply = gateway.complete(&auth, request("one")).await.unwrap();

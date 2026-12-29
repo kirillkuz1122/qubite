@@ -19,6 +19,8 @@ import androidx.ink.brush.behavior.TargetNode
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
+import androidx.ink.strokes.StrokeInput
+import kotlin.math.PI
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 
@@ -36,8 +38,9 @@ object Brushes {
         faded(visible(color, darkPaper), if (pen == PenKind.Highlighter) .4f * opacity else opacity)
     fun faded(color: Int, opacity: Float) = if (opacity >= 1f) color else color and 0xFFFFFF or ((opacity.coerceIn(0f, 1f) * (color ushr 24)).toInt() shl 24)
 
-    /** Два слоя карандаша: насколько просвечивает каждый. */
-    val PENCIL_COATS = listOf(.55f, .42f)
+    /** Слой карандаша: [ink] — насколько он плотен, [light]…[heavy] — какую долю этого оставляет нажим, от лёгкого до сильного. */
+    class PencilCoat(val ink: Float, val light: Float, val heavy: Float)
+    val PENCIL = listOf(PencilCoat(.75f, .35f, .9f), PencilCoat(.55f, .3f, 1f))
 
     private data class Key(val pen: PenKind, val color: Int, val size: Float)
     private val brushes = object : LruCache<Key, Brush>(64) {}
@@ -48,6 +51,23 @@ object Brushes {
             family = if (pen == PenKind.Highlighter) StockBrushes.highlighter(version = StockBrushes.HighlighterVersion.V1) else families.getValue(pen),
             colorIntArgb = key.color, size = size.coerceAtLeast(.1f), epsilon = .1f,
         ).also { brushes.put(key, it) }
+    }
+
+    /** Отклик кончика карандаша на наклон ([PencilSide]). */
+    private fun lean(target: TargetNode.Target, flat: Float) = BrushBehavior(listOf(TargetNode(
+        target = target, targetModifierRangeStart = 1f, targetModifierRangeEnd = flat,
+        input = SourceNode(SourceNode.Source.TILT_IN_RADIANS, PencilSide.UPRIGHT, PencilSide.FLAT),
+    )))
+    /** Движок не даёт кончику вырасти больше чем вдвое, поэтому сам кончик крупнее во столько раз, а отклик на нажим мельче. */
+    private const val GROWN = 2.5f
+    private const val LIGHTER = .5f
+
+    /** Плотность слоя карандаша [coat] в точке [i], 0…1: считается так же, как её считает движок, пока линию ведут. */
+    fun density(s: InkStroke, coat: PencilCoat, i: Int) = (coat.ink * (coat.light + (coat.heavy - coat.light) * s.pressure(i)) * (1 - (1 - LIGHTER) * PencilSide.at(s.lean, s.time(i)))).coerceIn(0f, 1f)
+    /** Плотность карандаша вся разом: оба слоя, в среднем по линии. */
+    fun pale(s: InkStroke): Float {
+        if (s.count == 0) return 1f
+        return 1 - PENCIL.fold(1f) { rest, coat -> rest * (1 - (0 until s.count).sumOf { density(s, coat, it).toDouble() }.toFloat() / s.count) }
     }
 
     private fun pressure(target: TargetNode.Target, low: Float, high: Float) = BrushBehavior(listOf(TargetNode(
@@ -68,13 +88,15 @@ object Brushes {
             PenKind.Pencil to BrushFamily(
                 coats = listOf(
                     BrushCoat(
-                        tip = BrushTip(scaleX = 1.1f, scaleY = .72f, rotationDegrees = -22f, behaviors = listOf(
-                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f, 1.25f), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .35f, .9f))),
-                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[0])))),
+                        tip = BrushTip(scaleX = 1.1f * GROWN, scaleY = .72f * GROWN, rotationDegrees = -22f, behaviors = listOf(
+                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f / GROWN, 1.25f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[0].light, PENCIL[0].heavy),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, PencilSide.WIDER), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
+                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[0].ink)))),
                     BrushCoat(
-                        tip = BrushTip(scaleX = .53f, scaleY = .42f, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
-                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f, 1.45f), pressure(TargetNode.Target.OPACITY_MULTIPLIER, .3f, 1f))),
-                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL_COATS[1])))),
+                        tip = BrushTip(scaleX = .53f * GROWN, scaleY = .42f * GROWN, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
+                            pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f / GROWN, 1.45f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[1].light, PENCIL[1].heavy),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, PencilSide.WIDER * PencilSide.LOOSE), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
+                        paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[1].ink)))),
                 ), inputModel = model, developerComment = "Qubite: карандаш"),
         )
     }
@@ -86,8 +108,10 @@ object Brushes {
     @SuppressLint("RestrictedApi")
     fun renderer(): CanvasStrokeRenderer = CanvasStrokeRenderer.create(forcePathRendering = true)
 
-    fun MutableStrokeInputBatch.point(x: Float, y: Float, pressure: Float, millis: Long) =
-        add(InputToolType.STYLUS, x, y, millis, pressure = pressure)
+    /** [lean] — наклон 0…1; меньше нуля — его не записывали. В одной линии он есть либо у всех точек, либо ни у одной. */
+    fun MutableStrokeInputBatch.point(x: Float, y: Float, pressure: Float, millis: Long, lean: Float = -1f) =
+        add(InputToolType.STYLUS, x, y, millis, pressure = pressure, tiltRadians = tilt(lean))
+    fun tilt(lean: Float) = if (lean < 0) StrokeInput.NO_TILT else lean * (PI.toFloat() / 2)
 
     /** Геометрия штриха: ~0,4 мс. Цвет здесь не важен: из неё берут только контур ([InkShapes]). */
     fun mesh(stroke: InkStroke): Stroke {
@@ -96,7 +120,7 @@ object Brushes {
         for (i in 0 until stroke.count) {
             // Два одинаковых подряд замера движок не принимает.
             time = maxOf(time + 1, stroke.time(i).toLong())
-            inputs.point(stroke.x(i), stroke.y(i), stroke.pressure(i), time)
+            inputs.point(stroke.x(i), stroke.y(i), stroke.pressure(i), time, stroke.lean?.let { leanAt(it, stroke.time(i)) } ?: -1f)
         }
         return Stroke(of(stroke.pen, stroke.color, stroke.size, darkPaper = false), inputs)
     }

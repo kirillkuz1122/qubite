@@ -59,6 +59,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -100,8 +102,9 @@ fun TextEditor(typing: Typing, view: InkView, settings: InkSettings, done: () ->
     val focus = remember { FocusRequester() }
     val finish by rememberUpdatedState { view.typed(typing, text.text, size, color, center, look) }
     LaunchedEffect(typing) { focus.requestFocus() }
-    // Закрыли любым способом — напечатанное остаётся.
+    // Закрыли любым способом — напечатанное остаётся; ушли из приложения — сохраняем сразу: оттуда могут и не вернуться.
     DisposableEffect(typing) { onDispose { finish() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { finish(); done() }
     // Клавиатура закрыла место — лист подъезжает.
     val keys = WindowInsets.ime.getBottom(density); var moved by remember { mutableIntStateOf(0) }
     LaunchedEffect(keys, typing) { if (keys > 0) { view.keepVisible(typing.page, typing.frame.box, keys + with(density) { 72.dp.roundToPx() }); moved++ } }

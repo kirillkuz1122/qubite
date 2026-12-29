@@ -70,8 +70,11 @@ shot("01-qubite"); alive("Qubite")
 # 2. Рисование: пустая библиотека и новая тетрадь
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(3); shot("02-pusto"); alive("библиотека")
 # 2а. Приглашение и обучение: уроки в движении, все значки
-if tap("Показать"): time.sleep(3); shot("02-obuchenie"); tap("Щипок тремя пальцами"); time.sleep(3); shot("02-obuchenie-shchipok"); tap("Все значки"); time.sleep(1); shot("02-znachki"); tap("Закрыть"); alive("обучение")
+if tap("Показать"): time.sleep(3); shot("02-obuchenie"); reach("Чем кисти отличаются"); time.sleep(3); shot("02-obuchenie-kisti"); tap("Все значки"); time.sleep(1); shot("02-znachki"); tap("Закрыть"); alive("обучение")
 tap("Новый рисунок"); shot("03-novyi"); tap("Тетрадь"); time.sleep(3); shot("04-tetrad"); alive("тетрадь")
+# Главный ряд короткий: списки выпадают из кнопок. Дальше ищем инструменты по кнопкам — включаем все.
+tap("Инструменты"); shot("04-instrumenty"); away(); tap("Ручка"); shot("04-kist"); away()
+tap("Ещё"); reach("Перо, жесты и кнопки"); reach("Все сразу"); shot("04-vse-knopki"); away()
 
 # 3. Письмо стилусом: волна, квадрат с удержанием, маркер
 cx, cy = w // 2, h // 2
@@ -111,7 +114,7 @@ tap("Вставить"); tap("Схема"); time.sleep(1.5); shot("32-shema"); t
 # 3г. Бумага, листы, кнопка пера, проверка пера, лупа
 tap("Ещё"); tap("Бумага"); shot("25-bumaga"); reach("A5"); time.sleep(1); shot("25-a5"); tap("A4"); tap("Закрыть"); alive("бумага")
 tap("Все листы"); time.sleep(2); shot("26-listy"); tap("Новый лист"); time.sleep(2); shot("26-dva-lista"); tap("Действия с листом 2"); tap("В корзину"); time.sleep(1.5); shot("26-korzina"); tap("Закрыть панель"); alive("листы")
-tap("Ещё"); tap("Кнопка пера и жесты"); shot("27-zhesty"); tap("Держать кнопку пера"); shot("27-vybor"); tap("Лазерная указка"); time.sleep(.5); reach("Проверить перо: нажим, наклон, задержка"); time.sleep(1)
+tap("Ещё"); reach("Перо, жесты и кнопки"); reach("Кнопка пера и жесты"); shot("27-zhesty"); tap("Держать кнопку пера"); shot("27-vybor"); tap("Лазерная указка"); time.sleep(.5); reach("Проверить перо: нажим, наклон, задержка"); time.sleep(1)
 pen([(cx - 500 + i * 25, cy + 200 + (i % 5) * 30) for i in range(40)]); shot("27-proverka-pera"); tap("Закрыть"); tap("Закрыть"); alive("проверка пера")
 tap("Ручка"); tap("Инструменты"); reach("Окно для мелкого письма"); time.sleep(2); pen([(300 + i * 12, h - 260 + (i % 4) * 30) for i in range(30)]); time.sleep(1); shot("28-lupa"); alive("лупа"); tap("Закрыть окно письма")
 tap("Весь лист"); time.sleep(1)
@@ -147,7 +150,7 @@ else: failures.append("в тёмной теме нет тетради")
 sh("wm size 1080x2340; wm density 420"); sh(f"am force-stop {PKG}")
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(4); shot("19-telefon")
 if tap("Как это работает"):
-    time.sleep(1); shot("19-telefon-uroki"); tap("Четыре пера"); time.sleep(3); shot("19-telefon-urok"); tap("Попробовать"); time.sleep(4); shot("19-telefon-proba"); tap("Закончить"); tap("Ко всем урокам"); tap("Закрыть"); alive("обучение на телефоне")
+    time.sleep(1); shot("19-telefon-uroki"); tap("Чем кисти отличаются"); time.sleep(3); shot("19-telefon-urok"); tap("Попробовать"); time.sleep(4); shot("19-telefon-proba"); tap("Закончить"); tap("Ко всем урокам"); tap("Закрыть"); alive("обучение на телефоне")
 tap("Новый рисунок"); tap("Черновик без краёв"); time.sleep(3); shot("20-telefon-chernovik"); alive("телефон")
 tap("Нейт, агент в тетради"); time.sleep(1.5); shot("20-telefon-neit"); tap("Закрыть панель"); alive("Нейт на телефоне")
 sh("wm size reset; wm density reset; cmd uimode night no")

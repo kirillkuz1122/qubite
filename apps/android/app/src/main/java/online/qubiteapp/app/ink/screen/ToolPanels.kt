@@ -96,10 +96,10 @@ fun ShapesPanel(settings: InkSettings) = Pane("Фигуры") {
 }
 
 /** Длинные названия на плитке не помещаются. */
-private val SHORT = mapOf(ShapeKind.Triangle to "Треуг.", ShapeKind.Corner to "Угол 90°", ShapeKind.Rect to "Прямоуг.", ShapeKind.Slanted to "Параллел.", ShapeKind.Pentagon to "5 углов", ShapeKind.Hexagon to "6 углов", ShapeKind.Curve to "Кривая")
+internal val SHORT = mapOf(ShapeKind.Triangle to "Треуг.", ShapeKind.Corner to "Угол 90°", ShapeKind.Rect to "Прямоуг.", ShapeKind.Slanted to "Параллел.", ShapeKind.Pentagon to "5 углов", ShapeKind.Hexagon to "6 углов", ShapeKind.Curve to "Кривая")
 
 @Composable
-private fun Sample(kind: ShapeKind, color: Color) = Canvas(Modifier.size(44.dp, 32.dp)) {
+internal fun Sample(kind: ShapeKind, color: Color) = Canvas(Modifier.size(44.dp, 32.dp)) {
     val w = size.width; val h = size.height; val pad = 3.dp.toPx()
     val at = when {
         kind == ShapeKind.Curve -> floatArrayOf(pad, h * .8f, w * .3f, h * .15f, w * .62f, h * .8f, w - pad, h * .2f)
@@ -120,7 +120,11 @@ private fun Sample(kind: ShapeKind, color: Color) = Canvas(Modifier.size(44.dp, 
 @Composable
 fun KitPanel(settings: InkSettings, view: InkView, loupe: () -> Unit, pen: () -> Unit, close: () -> Unit) = Pane("Инструменты") {
     val c = LocalColors.current
-    QText("Чертить по краю", QText.small, c.mute, Modifier.padding(bottom = 8.dp))
+    if (!settings.fullBar) {
+        SheetRow(DotIcons.Text, "Текст", "Печатать прямо на листе", { settings.tool = Tool.Text; close() })
+        SheetRow(DotIcons.Fill, "Заливка", "Или перетащите цвет из ряда внутрь контура", { settings.tool = Tool.Fill; close() })
+    }
+    QText("Чертить по краю", QText.small, c.mute, Modifier.padding(top = if (settings.fullBar) 0.dp else 12.dp, bottom = 8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (kind in RuleKind.entries) Tile(when (kind) { RuleKind.Ruler -> "Линейка"; RuleKind.Even -> "45°"; RuleKind.Sharp -> "30° и 60°"; RuleKind.Protractor -> "Трансп." }, view.rule?.kind == kind, Modifier.weight(1f), {
             val again = view.rule?.kind == kind
@@ -143,7 +147,7 @@ fun KitPanel(settings: InkSettings, view: InkView, loupe: () -> Unit, pen: () ->
 }
 
 @Composable
-private fun RuleSketch(kind: RuleKind, color: Color) = Canvas(Modifier.size(44.dp, 32.dp)) {
+internal fun RuleSketch(kind: RuleKind, color: Color) = Canvas(Modifier.size(44.dp, 32.dp)) {
     val w = size.width; val h = size.height; val line = Stroke(1.8.dp.toPx(), join = StrokeJoin.Round)
     val path = Path()
     when (kind) {

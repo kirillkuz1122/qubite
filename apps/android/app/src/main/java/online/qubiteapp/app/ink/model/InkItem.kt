@@ -1,12 +1,16 @@
 package online.qubiteapp.app.ink.model
 
 import java.util.UUID
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import online.qubiteapp.app.ink.engine.PencilSide
 
 /**
  * Предмет на листе: штрих, заливка… Неизменяемый: сдвинул, перекрасил или стёр кусок — это новый предмет с новым [id].
@@ -77,9 +81,9 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
 
 fun Iterable<InkItem>.box(): Box? = filter { it !is Foreign }.fold(null as Box?) { all, item -> all?.union(item.bounds) ?: item.bounds }
 
-/** Чем пишем. [code] хранится в файлах: номера не менять. */
-enum class PenKind(val code: Int, val title: String) {
-    Pen(0, "Ручка"), Fountain(1, "Перо"), Pencil(2, "Карандаш"), Highlighter(3, "Маркер");
+/** Чем пишем. [code] хранится в файлах: номера не менять. [tip] — под каким углом стоит вытянутый кончик, радианы; null — он круглый. */
+enum class PenKind(val code: Int, val title: String, val tip: Float? = null) {
+    Pen(0, "Ручка"), Fountain(1, "Перо", -35f * PI.toFloat() / 180), Pencil(2, "Карандаш", -22f * PI.toFloat() / 180), Highlighter(3, "Маркер", 150f * PI.toFloat() / 180);
 
     companion object { fun of(code: Int) = entries.firstOrNull { it.code == code } ?: Pen }
 }
@@ -97,6 +101,12 @@ class InkStroke(
     val raw: FloatArray? = null,
     /** Сколько dp экрана было в единице листа, когда писали: сглаживание считается в dp. */
     val zoom: Float = 1f,
+    /** Наклон пера по времени ([online.qubiteapp.app.ink.engine.LeanLog]); есть только у карандаша. */
+    val lean: FloatArray? = null,
+    /** Как на самом деле давили, точка в точку с [points]: там нажим уже выровнен и сужен к концам. null — не менялся. */
+    val press: FloatArray? = null,
+    /** На сколько радиан повёрнут кончик пера: штрих повернули — поворачивается и он, иначе у «Пера» менялась бы толщина линии. */
+    val nib: Float = 0f,
 ) : InkItem() {
     val count get() = points.size / STRIDE
     fun x(i: Int) = points[i * STRIDE]
@@ -104,31 +114,43 @@ class InkStroke(
     fun pressure(i: Int) = points[i * STRIDE + 2]
     fun time(i: Int) = points[i * STRIDE + 3]
 
-    override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { (Box.of(points, STRIDE) ?: Box(0f, 0f, 0f, 0f)).grown(size) }
+    /** Половина ширины следа там, где давили [pressure] в мгновение [ms]: карандаш, который держат боком, в несколько раз шире себя. */
+    fun half(pressure: Float, ms: Float) = if (pen != PenKind.Pencil) size / 2 else size * (.18f + .72f * pressure) * (1 + (PencilSide.WIDER * PencilSide.LOOSE - 1) * PencilSide.at(lean, ms)) + .6f
+    fun half(i: Int) = half(pressure(i), time(i))
+    /** Рамка самой линии, без её толщины. */
+    val core: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { Box.of(points, STRIDE) ?: Box(0f, 0f, 0f, 0f) }
+    override val bounds: Box by lazy(LazyThreadSafetyMode.PUBLICATION) { core.grown(if (lean == null) size else maxOf(size, (0 until count).maxOfOrNull { half(it) } ?: 0f)) }
 
     /** x, y, x, y… — для распознавания фигур и попаданий. */
     fun outline() = FloatArray(count * 2) { points[it / 2 * STRIDE + it % 2] }
 
     private fun with(color: Int = this.color, size: Float = this.size, points: FloatArray = this.points, place: Place = this.place, opacity: Float = this.opacity,
-        raw: FloatArray? = this.raw, zoom: Float = this.zoom) = InkStroke(pen, color, size, points, shape, UUID.randomUUID(), place, opacity, raw, zoom)
+        raw: FloatArray? = this.raw, zoom: Float = this.zoom, press: FloatArray? = this.press, nib: Float = this.nib) = InkStroke(pen, color, size, points, shape, UUID.randomUUID(), place, opacity, raw, zoom, lean, press, nib)
 
     override fun at(place: Place) = with(place = place)
     fun painted(color: Int) = with(color = color)
-    fun drawn(points: FloatArray, raw: FloatArray?) = with(points = points, raw = raw)
+    /** Прозрачнее: [by] — доля прежней плотности. */
+    fun faded(by: Float) = with(opacity = opacity * by)
+    fun drawn(points: FloatArray, raw: FloatArray?, press: FloatArray? = null) = with(points = points, raw = raw, press = press)
     /** Та же линия толще в [times] раз; остальное — если меняли и движение. */
-    fun thicker(times: Float, points: FloatArray = this.points, raw: FloatArray? = this.raw, zoom: Float = this.zoom) = with(size = size * times, points = points, raw = raw, zoom = zoom)
+    fun thicker(times: Float, points: FloatArray = this.points, raw: FloatArray? = this.raw, zoom: Float = this.zoom, press: FloatArray? = this.press) = with(size = size * times, points = points, raw = raw, zoom = zoom, press = press)
     override fun turned(turn: Turn): InkStroke {
         val copy = points.copyOf()
         for (i in copy.indices step STRIDE) { copy[i] = turn.x(points[i], points[i + 1]); copy[i + 1] = turn.y(points[i], points[i + 1]) }
         val hand = raw?.let { r -> FloatArray(r.size) { i -> if (i % 2 == 0) turn.x(r[i], r[i + 1]) else turn.y(r[i - 1], r[i]) } }
-        return with(size = size * turn.scale, points = copy, raw = hand, zoom = zoom / turn.scale)
+        return with(size = size * turn.scale, points = copy, raw = hand, zoom = zoom / turn.scale, nib = tipped(nib + turn.angle))
     }
+    /** Кончик, повёрнутый на пол-оборота, — тот же самый: угол — от −90° до 90°. У круглого кончика угла нет. */
+    private fun tipped(angle: Float) = if (pen.tip == null) 0f else (angle - PI.toFloat() * (angle / PI.toFloat()).roundToInt()).let { if (abs(it) < 1e-3f) 0f else it }
 
     /** Каждая точка — на новое место: отражение и другие преобразования, которых нет у [Turn]. */
     fun mapped(x: (Float, Float) -> Float, y: (Float, Float) -> Float): InkStroke {
         val copy = points.copyOf()
         for (i in copy.indices step STRIDE) { copy[i] = x(points[i], points[i + 1]); copy[i + 1] = y(points[i], points[i + 1]) }
-        return with(points = copy, raw = raw?.let { r -> FloatArray(r.size) { i -> if (i % 2 == 0) x(r[i], r[i + 1]) else y(r[i - 1], r[i]) } })
+        // Куда теперь смотрит кончик: в зеркале он наклонён в другую сторону.
+        val tip = pen.tip; val at = bounds
+        val turned = if (tip == null) 0f else { val a = tip + nib; val dx = cos(a); val dy = sin(a); atan2(y(at.cx + dx, at.cy + dy) - y(at.cx, at.cy), x(at.cx + dx, at.cy + dy) - x(at.cx, at.cy)) - tip }
+        return with(points = copy, raw = raw?.let { r -> FloatArray(r.size) { i -> if (i % 2 == 0) x(r[i], r[i + 1]) else y(r[i - 1], r[i]) } }, nib = tipped(turned))
     }
 
     companion object {
@@ -139,8 +161,8 @@ class InkStroke(
     }
 }
 
-/** Рамка без учёта толщины линии: по ней фигуры ровняются друг с другом. */
-val InkItem.tight: Box get() = if (this is InkStroke) bounds.grown(-size) else bounds
+/** Рамка без учёта толщины линии и подписей: по ней фигуры ровняются друг с другом. */
+val InkItem.tight: Box get() = when (this) { is InkStroke -> core; is Framed -> frame.box; else -> bounds }
 
 /** Заливка: область внутри контуров [rings] (x, y, x, y…); контур внутри контура — дырка. */
 class Area(
@@ -152,6 +174,7 @@ class Area(
     override fun turned(turn: Turn) =
         Area(color, opacity, rings.map { r -> FloatArray(r.size) { i -> if (i % 2 == 0) turn.x(r[i], r[i + 1]) else turn.y(r[i - 1], r[i]) } }, place = place)
     fun painted(color: Int) = Area(color, opacity, rings, place = place)
+    fun faded(by: Float) = Area(color, opacity * by, rings, place = place)
 }
 
 /** Предмет из более новой версии приложения: показать не умеем, но и не теряем. */

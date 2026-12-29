@@ -9768,6 +9768,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Свои рисунки этой папки — все, сколько бы их ни было.",
+            "required": false,
+            "schema": {
+              "type": ["string", "null"]
+            }
           }
         ],
         "responses": {
@@ -17667,6 +17676,10 @@
         "type": "object",
         "required": ["token"],
         "properties": {
+          "pass": {
+            "type": ["string", "null"],
+            "description": "Или пропуск, который дали после верного пароля: страницу обновили, а пароль уже не помнят."
+          },
           "password": {
             "type": ["string", "null"]
           },

@@ -368,6 +368,15 @@ pub async fn ensure_ds_free(pool: &PgPool) -> Result<()> {
         .execute(pool)
         .await?;
     }
+    // Распознавание речи миграция отдала ElevenLabs. Свой сервис подключён, а человек сам ничего
+    // не выбирал — голос идёт через него (D-1160).
+    sqlx::query(
+        "UPDATE ai_model_defaults SET model_id = $1, changed_at = now() \
+         WHERE task = 'voice.stt' AND changed_by IS NULL AND model_id LIKE 'elevenlabs/%'",
+    )
+    .bind(model_id_for(ds_free::PROVIDER_ID, ds_free::STT_MODEL))
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

@@ -5801,6 +5801,8 @@ export interface components {
       updated_at: string;
     };
     InkJoin: {
+      /** @description Или пропуск, который дали после верного пароля: страницу обновили, а пароль уже не помнят. */
+      pass?: string | null;
       password?: string | null;
       token: string;
     };
@@ -15770,6 +15772,8 @@ export interface operations {
         q?: string | null;
         /** @description Только корзина. */
         trash?: boolean;
+        /** @description Свои рисунки этой папки — все, сколько бы их ни было. */
+        folder?: string | null;
       };
       header?: never;
       path?: never;
