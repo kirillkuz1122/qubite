@@ -60,7 +60,10 @@ test.describe('телефон', { tag: '@gestures-touch' }, () => {
     await expect(page.getByRole('combobox', { name: 'Строка Command' })).toBeFocused();
     await page.touchscreen.tap(180, 60);
 
-    await page.getByRole('dialog', { name: 'Готово' }).getByRole('button').tap();
+    await page
+      .getByRole('dialog', { name: 'Готово' })
+      .getByRole('button', { name: 'Поехали' })
+      .tap();
     // показали один раз — больше само не приходит
     await page.reload();
     await nav.waitFor();

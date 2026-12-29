@@ -4,7 +4,15 @@
  * Ничего не закрывает собой экран: всё, о чём рассказ, работает тут же.
  */
 import { loop } from '@qubite/motion';
-import { Button, Companion, DotText, Gang, type CompanionHandle, type NavItem } from '@qubite/ui';
+import {
+  Button,
+  Companion,
+  DotText,
+  Gang,
+  Sheet,
+  type CompanionHandle,
+  type NavItem,
+} from '@qubite/ui';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TourKind } from './seen';
@@ -49,12 +57,8 @@ export function Tour({
   }
   const hello = stage === 'hello';
   return (
-    <div className="tour-hall">
-      <section
-        className="tour-card tour-hello"
-        role="dialog"
-        aria-label={hello ? 'Знакомство' : 'Готово'}
-      >
+    <Sheet open onClose={onEnd} title={hello ? 'Знакомство' : 'Готово'} className="tour-sheet">
+      <div className="tour-hello">
         <Gang pitch={3.2} label="Элик, Прото, Нейт и Фоти" />
         <DotText text={hello ? 'ПРИВЕТ!' : 'ВОТ И ВСЁ!'} pitch={4} repel={0} />
         <p>
@@ -76,8 +80,8 @@ export function Tour({
             {hello ? 'Показать' : 'Поехали'}
           </Button>
         </div>
-      </section>
-    </div>
+      </div>
+    </Sheet>
   );
 }
 

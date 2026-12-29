@@ -1,5 +1,5 @@
 import { MASS } from '@qubite/motion';
-import { forwardRef, useEffect, useLayoutEffect, useRef } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useRef, type FocusEvent } from 'react';
 import { COMMAND_COLOR, type ParsedCommand } from './command';
 import { DotIcon, type IconName } from './icons';
 import type { ColorName } from './tokens';
@@ -44,6 +44,8 @@ export interface CommandSuggestProps {
         onPick: (id: string | null) => void;
       }
     | undefined;
+  /** Фокус уходит из карточки подсказок (например, с чипа). */
+  onBlur?: (e: FocusEvent<HTMLDivElement>) => void;
   className?: string;
 }
 
@@ -56,7 +58,17 @@ export const suggestOptionId = (listId: string, index: number) => `${listId}-${i
  */
 export const CommandSuggest = forwardRef<HTMLDivElement, CommandSuggestProps>(
   function CommandSuggest(
-    { parsed, hits = [], heading, active = -1, listId = 'q-suggest', onPick, chips, className },
+    {
+      parsed,
+      hits = [],
+      heading,
+      active = -1,
+      listId = 'q-suggest',
+      onPick,
+      chips,
+      onBlur,
+      className,
+    },
     ref,
   ) {
     const bg = useRef<HTMLDivElement>(null);
@@ -125,6 +137,7 @@ export const CommandSuggest = forwardRef<HTMLDivElement, CommandSuggestProps>(
         ref={ref}
         className={['q-suggest', className].filter(Boolean).join(' ')}
         data-open={visible || undefined}
+        onBlur={onBlur}
       >
         <div ref={bg} className="q-suggest-bg" />
         {/* уходящая карточка доигрывает исчезание со старым текстом, но её уже нет для диктора и пальца */}

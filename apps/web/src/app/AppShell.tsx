@@ -415,6 +415,18 @@ export function AppShell() {
     change('');
     input.current?.blur();
   }, [change, setOpen]);
+  const inCommand = (target: EventTarget | null) =>
+    target instanceof Node && (target === input.current || !!card.current?.contains(target));
+  const leaveCommand = (next: EventTarget | null) => {
+    if (inCommand(next)) return;
+    focusOn(null);
+    setFocused(false);
+    setTimeout(() => {
+      if (voiceNow.current.phase !== 'idle') return;
+      // Ушли из пустой строки и чипов — строка сворачивается, выбранный чип не ждёт следующего раза.
+      if (!input.current?.value && !inCommand(document.activeElement) && !wide) closeCmd();
+    }, 150);
+  };
   const finish = () => {
     change('');
     setTimeout(() => (wide ? input.current?.blur() : closeCmd()), 120);
@@ -629,16 +641,7 @@ export function AppShell() {
         setFocused(true);
         focusOn(() => (input.current ? caretPoint(input.current) : null));
       }}
-      onBlur={() => {
-        focusOn(null);
-        setFocused(false);
-        setTimeout(() => {
-          if (voiceNow.current.phase !== 'idle') return;
-          // Ушли из пустой строки — она сворачивается, а выбранный чип не ждёт следующего раза.
-          if (!input.current?.value && document.activeElement !== input.current && !wide)
-            closeCmd();
-        }, 150);
-      }}
+      onBlur={(e) => leaveCommand(e.relatedTarget)}
     />
   );
 
@@ -793,6 +796,7 @@ export function AppShell() {
               }
             : undefined
         }
+        onBlur={(e) => leaveCommand(e.relatedTarget)}
         className={wide ? 'suggest wide' : 'suggest'}
       />
       {wide ? (

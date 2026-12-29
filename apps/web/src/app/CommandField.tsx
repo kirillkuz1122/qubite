@@ -1,5 +1,5 @@
 import { IconButton, Swap, type DockAction } from '@qubite/ui';
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useRef, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
 import { splitKind } from './command';
 import { CommandVoiceLive } from './VoiceCapture';
 import { useVoice } from './voice-context';
@@ -19,7 +19,7 @@ export interface CommandFieldProps {
   onChange: (v: string) => void;
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
   onFocus: () => void;
-  onBlur: () => void;
+  onBlur: (e: FocusEvent<HTMLInputElement>) => void;
   /** Говорят, пока держат оранжевую кнопку. */
   held?: boolean;
   /** Кнопка в конце строки; на телефоне её роль у оранжевой кнопки дока. */
