@@ -60,7 +60,7 @@ object Updates {
      * Xiaomi молча отменяет установку, о которой приложение просит само (29.12.2026, Redmi владельца), а с окном установки, как у
      * скачанного файла, ставит.
      */
-    private val byWindow = BY_WINDOW || Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")
+    private val byWindow by lazy { BY_WINDOW || Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco") }
     private val now = MutableStateFlow(State())
     val state: StateFlow<State> = now
     private val http by lazy { OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
