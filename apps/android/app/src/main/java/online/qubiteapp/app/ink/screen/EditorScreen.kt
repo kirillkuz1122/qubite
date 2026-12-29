@@ -75,7 +75,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
-import online.qubiteapp.app.dev.LabActivity
 import online.qubiteapp.app.ink.agent.Agent
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.lesson.Lesson
@@ -108,6 +107,7 @@ import online.qubiteapp.app.ink.view.Counting
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.ReadAhead
 import online.qubiteapp.app.ink.view.Typing
 import online.qubiteapp.app.ink.view.copyOut
 import online.qubiteapp.app.ink.view.copySelection
@@ -121,9 +121,7 @@ import online.qubiteapp.app.ink.view.paste
 import online.qubiteapp.app.ink.view.selectionPicture
 import online.qubiteapp.app.ink.view.steady
 import online.qubiteapp.app.ink.view.steadyable
-import online.qubiteapp.app.ink.view.unlockAll
 import online.qubiteapp.app.shell.MainActivity
-import online.qubiteapp.app.shell.VersionRow
 import online.qubiteapp.app.ui.Atom
 import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.BigSheet
@@ -151,19 +149,16 @@ import online.qubiteapp.app.ui.Option
 import online.qubiteapp.app.ui.Picker
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
-import online.qubiteapp.app.ui.QSwitch
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Said
-import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.SystemBars
 import online.qubiteapp.app.ui.Toast
-import online.qubiteapp.app.ui.Unfold
 import online.qubiteapp.app.ui.sideways
 
 /** Окно поверх листа. */
-private sealed interface Window {
+internal sealed interface Window {
     data object More : Window
     data object Pages : Window
     data object Rename : Window
@@ -265,8 +260,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
         view.onScribed = { writing = it }
-        val counting = Counting(activity, view, settings, activity.lifecycleScope)
-        view.onWrote = counting::wrote; view.onChanged = counting::changed; doc.onTurned = { counting.changed(it, null) }
+        val counting = Counting(activity, view, settings, activity.lifecycleScope); val ahead = ReadAhead(activity, activity.lifecycleScope)
+        view.onWrote = { at, stroke -> counting.wrote(at, stroke); if (coach == null) ahead.wrote(at) }; view.onChanged = counting::changed; doc.onTurned = { counting.changed(it, null) }
         view.onRing = { card -> scope.launch { activity.board.tick(card)?.let(::say) } }
         view.onDeed = { deed ->
             if (deed == Deed.Bare) { bare = !bare; pop = null; side.close() }
@@ -411,7 +406,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         Keep(pop) { kind ->
             val close = { pop = null }
-            Flyout(close, wide, aside = kind == Pop.Graph || kind == Pop.Line) {
+            Flyout(close, wide, aside = kind == Pop.Graph || kind == Pop.Line, bottom = if (coach != null && !loupe) 204.dp else 0.dp) {
                 when (kind) {
                     Pop.Tool -> Tuning(settings, if (settings.fullBar) null else ({ pop = Pop.Steady }))
                     Pop.Line -> LinePanel(view)
@@ -516,59 +511,6 @@ private fun Rename(title: String, wide: Boolean, save: (String) -> Unit, close: 
 fun ShareRow(context: Context, book: Notebook) {
     if (book.created) SheetRow(DotIcons.Team, "Открыть другому", "Ссылка: смотреть, комментировать или рисовать вместе", { MainActivity.open(context, "/ink/${book.id}?pane=access") })
     else SheetRow(DotIcons.Team, "Открыть другому", "Сначала рисунок должен дойти до сервера: войдите в Qubite и дождитесь сети", {}, LocalColors.current.dim)
-}
-
-/** «Ещё»: про этот рисунок — сразу, привычки и настройки — свёрнуты. */
-@Composable
-private fun More(
-    activity: EditorActivity, store: InkStore, doc: InkDocument, view: InkView, settings: InkSettings, page: Int, wide: Boolean, access: Access,
-    share: (String, suspend () -> File) -> Unit, open: (Window) -> Unit, hide: () -> Unit, comment: () -> Unit, close: () -> Unit,
-) = Sheet("Рисунок", close, wide) {
-    val c = LocalColors.current; val online = store[doc.id]?.created == true
-    var giving by remember { mutableStateOf(false) }; var tuning by remember { mutableStateOf(false) }
-    SheetRow(DotIcons.Learn, "Как это работает", "Каждая кнопка и жест в движении, и попробовать самому", { open(Window.Tour) })
-    // Рисовать вдвоём — не настройка: искать это в глубине меню не должны.
-    if (access == Access.Owner) store[doc.id]?.let { ShareRow(activity, it) }
-    val give = @Composable {
-        Unfold("Поделиться файлом", "PDF, картинка", giving, { giving = it }) {
-            SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
-            SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
-        }
-    }
-    val past = @Composable {
-        if (online && access >= Access.Comment) SheetRow(DotIcons.Talk, "Комментарии", "К месту на листе: ваши и тех, кому открыто", comment)
-        if (online) SheetRow(DotIcons.History, "История листа", "Посмотреть прошлый вид" + (if (doc.closed) "" else " и вернуть его"), { open(Window.History) })
-    }
-    val about = @Composable {
-        VersionRow(activity.application as QubiteApp)
-        SheetRow(DotIcons.Loupe, "Для разработки", "Показать программе свои щипки, чтобы она понимала их лучше", { LabActivity.open(activity) })
-    }
-    if (doc.closed) { past(); give(); SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист", hide); about(); return@Sheet }
-    SheetRow(DotIcons.Paper, "Бумага", if (doc.canvas) "Клетка, цвет, своя основа" else "Клетка, поля, цвет, размер, своя основа", { open(Window.Paper) })
-    if (!doc.canvas) SheetRow(DotIcons.Sheets, "Все листы", "Переставить, скопировать, корзина", { open(Window.Pages) })
-    past()
-    if (online && access == Access.Owner) SheetRow(DotIcons.Link, "К чему относится", "Предмет, домашка или проект", { MainActivity.open(activity, "/ink/${doc.id}?pane=place") })
-    SheetRow(DotIcons.Check, "Шпаргалка", "Главное с листа: PDF или лента чекового принтера", { open(Window.Crib) })
-    if (doc.pages.any { it.info.pdfPage != null }) SheetRow(DotIcons.Upload, "Рабочая тетрадь из учебника", "Задания со страниц и место для решения", { open(Window.Workbook) })
-    SheetRow(DotIcons.Ink, "Мой почерк", "Какие буквы программа уже знает и чему учится", { open(Window.MyHand) })
-    doc.pages.getOrNull(page)?.let { at -> if (at.items.any { it.place.locked }) SheetRow(DotIcons.Lock, "Открепить всё на листе", null, { close(); view.unlockAll(at) }) }
-    SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист. То же — коснуться четырьмя пальцами", hide)
-    give()
-    // Настраивают один раз: каждый день этот список не нужен.
-    Unfold("Перо, жесты и кнопки", if (settings.fullBar) "все кнопки" else "главные кнопки", tuning, { tuning = it }) {
-        QText("Кнопки над листом", QText.small, c.ink, Modifier.padding(bottom = 8.dp))
-        Segmented(listOf(false to "Главные", true to "Все сразу"), settings.fullBar, { settings.fullBar = it }, Modifier.fillMaxWidth())
-        QText("Главные: кисти за одной кнопкой, остальное — в «Инструментах». Зажмите кнопку, ведите и отпустите на нужном.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
-        SheetRow(DotIcons.Pen, "Кнопка пера и жесты", "И проверка нажима, наклона, задержки", { open(Window.Pen) })
-        QSwitch("Тёмная бумага", "Только на этом устройстве, чернила посветлеют", settings.darkPaper) { settings.darkPaper = it; view.repaper() }
-        QSwitch("Рисовать пальцем", if (settings.fingerDraws) "Один палец рисует, двумя двигают лист" else "Сейчас пальцы двигают лист", settings.fingerDraws) { settings.fingerDraws = it; settings.penSeen = true }
-        QSwitch("Ровные фигуры", "Замрите в конце линии, и она выровняется", settings.holdShapes) { settings.holdShapes = it }
-        QSwitch("Обвёл и задержал — выделилось", "Без лассо: обведите написанное и замрите", settings.loopSelects) { settings.loopSelects = it }
-        QSwitch("Зачеркнул — стёрлось", null, settings.scribbleErases) { settings.scribbleErases = it }
-        QSwitch("Считать на листе", "Пример и «=» — ответ допишется сам, вашим почерком", settings.counts) { settings.counts = it }
-    }
-    about()
-    QText("Перо — из открытого проекта Folio (Allient, Apache 2.0).", QText.small, c.dim, Modifier.padding(top = 12.dp))
 }
 
 /** Что сделать с обведённым: сверху — просьбы Нейту в одно касание, под ними — правка. */

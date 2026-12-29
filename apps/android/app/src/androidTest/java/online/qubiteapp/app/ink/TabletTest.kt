@@ -169,7 +169,7 @@ abstract class TabletTest {
         fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type) = send(listOf(event(action, at, type, index, second)))
         private fun send(events: List<MotionEvent>) { on { for (e in events) it.view.dispatchTouchEvent(e) }; events.forEach(MotionEvent::recycle) }
         private fun event(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type): MotionEvent {
-            clock += 8
+            clock = maxOf(clock + 8, SystemClock.uptimeMillis())
             val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = if (i == 0) type else second } }
             val coords = Array(at.size) { i -> MotionEvent.PointerCoords().apply { x = at[i].first; y = at[i].second; pressure = .6f; size = 1f; if (props[i].toolType == MotionEvent.TOOL_TYPE_STYLUS) setAxisValue(MotionEvent.AXIS_TILT, tilt) } }
             return MotionEvent.obtain(clock, clock, action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), at.size, props, coords, 0, 0, 1f, 1f, 0, 0,
@@ -187,7 +187,7 @@ abstract class TabletTest {
         }
         /** Перо висит над экраном, не касаясь. */
         fun hover(x: Float, y: Float) {
-            clock += 8
+            clock = maxOf(clock + 8, SystemClock.uptimeMillis())
             val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }); val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y })
             val e = MotionEvent.obtain(clock, clock, MotionEvent.ACTION_HOVER_MOVE, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
             on { it.view.onHoverEvent(e) }

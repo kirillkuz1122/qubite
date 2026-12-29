@@ -36,7 +36,7 @@ object Reading {
     suspend fun lines(context: Context, reader: Handwriting, strokes: List<InkStroke>): Read {
         val found = reader.lines(strokes, most = 2).mapNotNull { line -> line.strokes.box()?.let { line to it } }
         if (found.isEmpty()) return Read(emptyList(), true)
-        val memory = Memory(context); var whole = true
+        val memory = memory(context); var whole = true
         val unread = found.filter { (line, _) -> key(line.strokes) !in memory }
         for (part in unread.chunked(PER_PICTURE * PICTURES)) {
             val own = withContext(MyHand.shade) { part.map { MyHand.draft(context, it.first.strokes) } }
@@ -59,7 +59,7 @@ object Reading {
      * сразу, чтобы не открывать память на каждый.
      */
     fun known(context: Context, sheets: List<List<InkStroke>>): List<List<Pair<Box, String?>>> {
-        val memory = Memory(context)
+        val memory = memory(context)
         return sheets.map { strokes -> Handwriting.lines(strokes.filter(Handwriting::reads)).mapNotNull { line -> line.box()?.let { it to memory[key(line)] } } }
     }
 
@@ -82,16 +82,20 @@ object Reading {
         return bitmap
     }
 
-    /** Что уже прочитано: последние несколько тысяч строк. */
+    @Volatile private var kept: Memory? = null
+    /** Файл читается один раз: к прочитанному обращаются на каждый пример. */
+    private fun memory(context: Context) = kept ?: synchronized(this) { kept ?: Memory(context.applicationContext).also { kept = it } }
+
+    /** Что уже прочитано: последние несколько тысяч строк. Пишут и читают из разных потоков. */
     private class Memory(context: Context) {
         private val file = File(context.filesDir, "ink-read.json")
         private val known = LinkedHashMap<String, String>()
         private var changed = false
         init { try { if (file.exists()) JSONObject(file.readText()).let { o -> for (k in o.keys()) known[k] = o.getString(k) } } catch (_: Exception) { known.clear() } }
-        operator fun contains(key: String) = key in known
-        operator fun get(key: String) = known[key]
-        operator fun set(key: String, text: String) { known[key] = text; changed = true }
-        fun save() {
+        @Synchronized operator fun contains(key: String) = key in known
+        @Synchronized operator fun get(key: String) = known[key]
+        @Synchronized operator fun set(key: String, text: String) { known[key] = text; changed = true }
+        @Synchronized fun save() {
             if (!changed) return
             while (known.size > 6_000) known.remove(known.keys.first())
             try { val temp = File(file.path + ".tmp"); temp.writeText(JSONObject(known as Map<*, *>).toString()); temp.renameTo(file) } catch (_: IOException) {}

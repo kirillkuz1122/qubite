@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -31,7 +32,7 @@ fun Modifier.pointed(label: String): Modifier {
     if (LocalGuide.current != label) return this
     val c = LocalColors.current; val near = remember { BringIntoViewRequester() }
     val glow by rememberInfiniteTransition(label = "guide").animateFloat(.35f, 1f, infiniteRepeatable(tween(BEAT_MS), RepeatMode.Reverse), label = "glow")
-    LaunchedEffect(Unit) { near.bringIntoView() }
+    LaunchedEffect(label) { withFrameNanos { }; near.bringIntoView() }
     return bringIntoViewRequester(near).drawWithContent {
         val wide = 2.5.dp.toPx(); val round = CornerRadius(10.dp.toPx())
         drawRoundRect(c.orange, alpha = .16f * glow, cornerRadius = round)

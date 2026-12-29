@@ -47,6 +47,9 @@ class SumsTest {
     @Test fun answersAreExact() {
         for ((text, answer) in listOf("12·8=" to "96", "0,1+0,2 =" to "0,3", "S = 5·3 =" to "15", "10:4=" to "2,5", "(3+4)·2=" to "14", "2^10=" to "1024", "√16=" to "4", "7−12=" to "−5", "5²=" to "25", "2 кг · 9,8 м/с² =" to "19,6 Н"))
             assertEquals(text, answer, Count.answer(text))
+        assertEquals("значение — в той же строке", "12", Count.answer("x = 5; 2x + 2 =")); assertNull("не определение", Count.answer("5 = 5; 2x + 2 ="))
+        assertEquals(mapOf("x" to 5.0, "y" to 2.0), Count.givens("x = 5; y=2")); assertNull(Count.givens("x = 5; 2 + 2"))
+        assertEquals("прописную от строчной не отличить", mapOf("M" to 1.0, "m" to 2.0, "v" to 3.0, "V" to 3.0, "F" to 4.0), Count.twins(mapOf("m" to 2.0, "M" to 1.0, "v" to 3.0, "F" to 4.0)))
         for (text in listOf("5=", "F =", "x·3=", "7/0=", "2+=", "=", "масса =", "12,5 =")) assertNull(text, Count.answer(text))
         val known = mapOf("x" to 5.0, "a" to 2.0); assertEquals("15", Count.answer("x·3=", known)); assertEquals("7", Count.answer("x+a=", known)); assertEquals("5", Count.answer("x =", known)); assertNull(Count.answer("x+b=", known))
         assertEquals("x" to 5.0, Count.given("x = 5")); assertEquals("v0" to -2.5, Count.given("v₀ = −2,5")); assertNull(Count.given("x = 5 + 3")); assertNull(Count.given("масса = 5"))
@@ -87,6 +90,20 @@ class SumsTest {
         assertNull("одно число — не пример, а букв этого человека ещё не знаем", draft(row("125", 30f, 3), letters, sums))
         for (text in listOf("2+2=", "2x+6=14", "x=5·3", "√16=4", "3/4")) assertEquals(text, Count.sense(text))
         for (text in listOf("125", "=5", "2+=", "2==3", "x=y", "1=2=3=4")) assertNull(text, Count.sense(text))
+    }
+
+    /** Снимок владельца 29.12.2026: «x = 5   2x + 2 =» в одной строке. Сначала значение, потом пример — а не «52x + 2». */
+    @Test fun lineMayHoldSeveralStatements() {
+        // «x» — двумя штрихами наискось, как умножение; буквой он становится, только если ему дали значение.
+        val own = Hand("01234567890123456789,=+×x−".mapIndexed { i, c -> c to sign(if (c == 'x') '×' else c, 24f, Random(i)) }, emptyList()); val sums = Sums(own, emptyMap())
+        fun put(text: String, seed: Int, x0: Float) = row(text.replace('x', '×'), 30f, seed, x0)
+        for (gap in listOf(30f, 45f)) {
+            val first = put("x=5", 11, 100f); val second = put("2x+2", 12, first.box()!!.right + gap); val all = (first + second).mapIndexed { i, s -> s.at(Place(born = 1_000L * (i + 1))) }
+            val read = sums.read(all, setOf('x'), whole = true) { Count.answer("$it=") }
+            assertEquals("x=5;2x+2", read?.text); assertEquals("12", read?.meaning)
+        }
+        val row = put("x=5", 13, 100f) + put("2x+2=", 14, 400f); assertEquals("далеко — это разные записи", listOf(6, 8), Sums.phrases(row).map { it.size })
+        assertTrue(Sums.equal(row)); assertFalse(Sums.equal(put("2x+2", 15, 0f)))
     }
 
     @Test fun findsTheExampleOnTheSheet() {

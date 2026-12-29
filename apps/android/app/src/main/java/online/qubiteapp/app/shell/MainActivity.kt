@@ -39,6 +39,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,10 +77,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
-import online.qubiteapp.app.dev.LabActivity
 import online.qubiteapp.app.SITE
 import online.qubiteapp.app.copy.Copier
 import online.qubiteapp.app.copy.CopyActivity
+import online.qubiteapp.app.dev.LabActivity
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
 import online.qubiteapp.app.ink.hand.MyHand
@@ -92,6 +95,7 @@ import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.Motion
 import online.qubiteapp.app.ui.Notice
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
@@ -104,6 +108,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var frame: FrameLayout
     private var offline by mutableStateOf(false)
+    /** Страница ещё ничего не нарисовала: поверх неё — своя заставка, такая же, как у сайта. */
+    private var waiting by mutableStateOf(true)
     /** Растёт после отправки: место для письма пора очистить. */
     private var cleared by mutableIntStateOf(0)
     /** «Позже»: до следующего запуска не напоминать. */
@@ -291,7 +297,9 @@ class MainActivity : ComponentActivity() {
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
             if (request.isForMainFrame && response.statusCode >= 502) { failed = true; offline = true }
         }
+        override fun onPageCommitVisible(view: WebView, url: String?) { waiting = false }
         override fun onPageFinished(view: WebView, url: String?) {
+            waiting = false
             if (!failed) offline = false
             // Кто вошёл — нужно рисованию: у каждого аккаунта свои тетради.
             if (ours(url?.toUri())) view.evaluateJavascript(WHO, null)
@@ -412,6 +420,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Over() {
         val c = LocalColors.current
+        AnimatedVisibility(waiting && !offline, enter = EnterTransition.None, exit = fadeOut(Motion.sheet)) { Waiting({ web.reload() }) { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) } }
         if (offline) Box(Modifier.fillMaxSize().background(c.bg).padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 QText("НЕТ СЕТИ", QText.dots, c.ink)

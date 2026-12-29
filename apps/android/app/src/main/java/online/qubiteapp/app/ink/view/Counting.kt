@@ -6,8 +6,12 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -57,15 +61,26 @@ class Counting(private val context: Context, private val view: InkView, private 
     private val jobs = HashMap<UUID, Job>()
     private val met = HashSet<String>()
 
+    /** Прочитанное планшетом: [text] — пример без «=», [sure] — другого смысла в нём нет, [guesses] — черновик для модели. */
+    private class Seen(val text: String?, val sure: Boolean, val guesses: List<String>)
+    private val seen = object : LinkedHashMap<Pair<Set<Long>, Map<String, Double>>, Seen>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Pair<Set<Long>, Map<String, Double>>, Seen>) = size > SEEN }
+    /** Что сказано в записи «x = 5»: пусто — ничего. */
+    private val said = object : LinkedHashMap<Set<Long>, Map<String, Double>>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Set<Long>, Map<String, Double>>) = size > SEEN }
+    /** О чём уже спросили модель, не дожидаясь «=». */
+    private val asked = object : LinkedHashMap<Set<Long>, Deferred<String?>>() { override fun removeEldestEntry(eldest: Map.Entry<Set<Long>, Deferred<String?>>) = (size > ASKED).also { if (it) eldest.value.cancel() } }
+    private var ahead: Job? = null
+
+    init { if (settings.counts) scope.launch(MyHand.swift) { MyHand.sums(context) } }
+
     /** Написан штрих. */
     fun wrote(page: DocPage, stroke: InkStroke) {
         if (!settings.counts || page.content == null) return
         val area = stroke.tight; meet(page, area)
-        val ink = ink(page); val last = ink.takeLast(2)
+        val ink = ink(page); val last = ink.takeLast(2); ahead?.cancel()
         if (last.size == 2 && last[1].id == stroke.id && stroke.place.born - last[0].place.born < PAIR_MS && Sums.equals(last[0], last[1])) { count(page, last, SETTLE_MS); return }
         // Пишут дальше сразу за «=» — ответ не нужен; дописали в сам пример — пересчитать.
         for ((key, job) in jobs) if (job.isActive && done[key] == null && follows(ink, key, area)) job.cancel()
-        again(page, listOf(area))
+        again(page, listOf(area)); prepare(page, ink)
     }
 
     /** Лист изменился иначе; [gone] — что с него ушло, null — отменили или вернули шаг. */
@@ -125,6 +140,20 @@ class Counting(private val context: Context, private val view: InkView, private 
         }
     }
 
+    /** Пример ещё пишут, а он уже читается: к «=» ответ готов. Планшет не уверен — заодно спросить и модель. */
+    private fun prepare(page: DocPage, ink: List<InkStroke>) {
+        val last = ink.lastOrNull() ?: return
+        ahead = scope.launch {
+            delay(AHEAD_MS)
+            val body = withContext(MyHand.swift) { Sums.before(listOf(last), ink, ink.takeLast(8).maxOf { it.tight.height }) + last }
+            if (body.size !in 3..MOST) return@launch
+            val area = body.box() ?: return@launch; val look = look(body); val one = glance(body, look, givens(page, area))
+            if (one.sure || !counted(one) || look in asked) return@launch
+            delay(THINK_MS)
+            asked[look] = scope.async { exact(body, one) }
+        }
+    }
+
     private fun count(page: DocPage, mark: List<InkStroke>, wait: Long) {
         val key = key(mark); val times = mark.map { it.place.born }
         if (key in refused) return
@@ -137,7 +166,7 @@ class Counting(private val context: Context, private val view: InkView, private 
             var known = givens(page, area); val was = done[key]
             // Пример тот же, и буквы равны тому же — ответ верен.
             if (was != null && was.body == own && was.uses == known) return@launch
-            val text = try { read(body + now, known) } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.w("QubiteSums", "пример не прочитан", error); null }
+            val text = try { read(body, own, known) { view.wondering(key, page, now) } } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.w("QubiteSums", "пример не прочитан", error); null } finally { view.wondering(key, null, now) }
             var answer = text?.let { Count.answer(it, known) }; var waits = 0
             // Буква пока ничему не равна — может быть, строку с её значением ещё читают.
             while (answer == null && text?.any(Char::isLetter) == true && waits++ < WAITS) { delay(WAIT_MS); known = givens(page, area); answer = Count.answer(text, known) }
@@ -150,24 +179,58 @@ class Counting(private val context: Context, private val view: InkView, private 
         }
     }
 
-    /** Прочитать пример: свои буквы — сразу, а когда они не уверены, спросить модель, показав ей черновик. */
-    private suspend fun read(line: List<InkStroke>, known: Map<String, Double>): String? {
-        val (mine, guesses) = withContext(MyHand.shade) { MyHand.sums(context).let { sums -> sums.read(line, known.keys.filter { it.length == 1 }.mapTo(HashSet()) { it[0] }) { Count.answer(it, known) } to sums.guesses } }
-        if (mine != null && mine.sure > SURE) return mine.text
-        // Ни цифр, ни знаков — это не пример, а начало формулы: «F =».
-        if (mine == null && guesses.none { g -> g.any(Char::isDigit) && g.dropLast(1).any { it in "+−·:/^√" } }) return null
-        val told = "Это пример для счёта. Планшет прочитал: ${(listOfNotNull(mine?.text) + guesses).distinct().joinToString("  или  ")}. Верни только сам пример, как написан."
+    /** Прочитать пример [line]: свои буквы — сразу, а когда они не уверены, спросить модель; [waits] — ответа придётся подождать. */
+    private suspend fun read(line: List<InkStroke>, look: Set<Long>, known: Map<String, Double>, waits: () -> Unit): String? {
+        val one = glance(line, look, known)
+        if (one.sure || !counted(one)) return one.text
+        waits()
+        val pre = asked[look]
         val exact = withTimeoutOrNull(MODEL_MS) {
-            try { MyHand.picture(line)?.let { Think.ask(context, "read", listOf(it), told).text.trim() } } catch (error: IOException) { null }
+            val got = if (pre != null) try { pre.await() } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
+            } else null
+            if (got != null) got else {
+                if (pre != null && asked[look] === pre) asked.remove(look)
+                exact(line, one)
+            }
         }
-        return exact?.takeIf { Count.answer(it, known) != null || it.any(Char::isLetter) && it.any(Char::isDigit) } ?: mine?.text
+        return exact?.takeIf { Count.answer(it, known) != null || it.any(Char::isLetter) && it.any(Char::isDigit) } ?: one.text
     }
 
-    /** Чему равны буквы: «x = 5» выше на этом листе. Берём из уже прочитанного и напечатанного. */
-    private suspend fun givens(page: DocPage, area: Box): Map<String, Double> = withContext(MyHand.shade) {
-        val read = Reading.known(context, listOf(ink(page))).first().mapNotNull { (box, text) -> text?.let { box to it } }
-        val typed = page.items.filterIsInstance<TextBox>().flatMap { t -> t.text.lines().map { t.bounds to it } }
-        (read + typed).filter { (box, _) -> box.cy < area.cy }.sortedBy { (box, _) -> box.cy }.mapNotNull { (_, text) -> Count.given(text) }.toMap()
+    private suspend fun glance(line: List<InkStroke>, look: Set<Long>, known: Map<String, Double>): Seen {
+        val key = look to known.toMap()
+        seen[key]?.let { return it }
+        return withContext(MyHand.swift) {
+            val sums = MyHand.sumsNow(context); val names = known.keys.filter { it.length == 1 }.mapTo(HashSet(if (Sums.equal(line)) LETTERS else emptySet())) { it[0] }
+            val out = sums.inspect(line, names, whole = true) { Count.answer("$it=", known) }
+            Seen(out.read?.text, out.read != null && out.read.sure > SURE, out.guesses)
+        }.also { seen[key] = it }
+    }
+    /** Есть ли тут что считать. Ни цифр, ни знаков — это не пример, а начало формулы: «F =». */
+    private fun counted(one: Seen) = one.text != null || one.guesses.any { g -> g.any(Char::isDigit) && g.any { it in "+−·:/^√" } }
+
+    private suspend fun exact(line: List<InkStroke>, one: Seen): String? {
+        val told = "Это пример для счёта. Планшет прочитал: ${(listOfNotNull(one.text) + one.guesses).distinct().joinToString("  или  ")}. Верни только сам пример, как написан; несколько записей в строке раздели знаком «;»."
+        return try { MyHand.picture(line)?.let { Think.ask(context, "read", listOf(it), told).text.trim() } } catch (error: IOException) { null }
+    }
+
+    /**
+     * Чему равны буквы: «x = 5» выше на этом листе или левее в той же строке. Написанное читает сам планшет, тут же; чего он не
+     * разобрал, берём из прочитанного моделью, остальное — из напечатанного.
+     */
+    private suspend fun givens(page: DocPage, area: Box): Map<String, Double> {
+        fun before(box: Box) = box.cy < area.cy - area.height * .4f && box.bottom < area.bottom || box.right < area.left && box.cy in area.top..area.bottom
+        val ink = ink(page); val typed = page.items.filterIsInstance<TextBox>().map { it.bounds to it.text.lines().mapNotNull(Count::given).toMap() }
+        return withContext(MyHand.swift) {
+            val told = Reading.known(context, listOf(ink)).first().mapNotNull { (box, text) -> text?.let(Count::givens)?.let { box to it } }
+            val own = Handwriting.lines(ink).flatMap(Sums::phrases).filter { it.size in 3..GIVEN }.mapNotNull { row -> row.box()?.takeIf { before(it) && Sums.equal(row) }?.let { it to given(row) } }
+            Count.twins((told + typed + own).filter { (box, _) -> before(box) }.sortedBy { (box, _) -> box.cy }.fold(emptyMap()) { all, (_, one) -> all + one })
+        }
+    }
+    /** Букву потом ищут среди названных, поэтому сомнение в ней не страшно, а вот число должно быть одно. */
+    private fun given(row: List<InkStroke>): Map<String, Double> = said.getOrPut(look(row)) {
+        MyHand.sumsNow(context).read(row, LETTERS, whole = true) { Count.givens(it)?.values?.joinToString() }?.takeIf { it.sure > SURE }?.let { Count.givens(it.text) }.orEmpty()
     }
 
     private suspend fun put(page: DocPage, mark: List<InkStroke>, body: List<InkStroke>, answer: String, key: UUID, uses: Map<String, Double>) {
@@ -211,12 +274,23 @@ class Counting(private val context: Context, private val view: InkView, private 
         /** Цифра во столько раз выше строчной буквы. */
         const val RISE = 1.5f
         const val PAIR_MS = 3_000L
-        const val SETTLE_MS = 420L
+        /** Вдруг после «=» сразу пишут дальше: тогда ответ не нужен. */
+        const val SETTLE_MS = 260L
+        /** Перо подняли на столько — прочитать, что уже есть; ещё через столько — спросить модель. */
+        const val AHEAD_MS = 180L
+        const val THINK_MS = 500L
+        const val SEEN = 300
+        const val ASKED = 3
+        /** Столько штрихов бывает в примере и в «x = 12,5». */
+        const val MOST = 40
+        const val GIVEN = 14
+        /** Имена величин. Прописные, похожие на строчные, — те же ([Count.twins]). */
+        val LETTERS = ("abcdefghijklmnpqrstuvwxyz" + "ABDEFGHILNQRT").toSet()
         const val EDIT_MS = 700L
         const val MODEL_MS = 6_000L
         /** Сколько раз и как часто проверять, не прочиталось ли значение буквы. */
         const val WAITS = 6
-        const val WAIT_MS = 2_500L
+        const val WAIT_MS = 1_500L
         const val SURE = .22f
     }
 }
