@@ -295,8 +295,8 @@ object InkSync {
         store.saveCover(id, PagePainter { store.file(id, it) }.picture(page, content, background, book.canvas, COVER))
     }
 
-    /** Лист, который модель не дочитала: каким он был, когда пробовали и какой черновик отдали. */
-    private class Unread(val edits: Long, val at: Long, val text: String)
+    /** Лист, который модель не дочитала: каким он был, когда пробовали; [text] — черновик, который сервер уже получил. */
+    private class Unread(val edits: Long, val at: Long, val text: String?)
     private val unread = HashMap<String, Unread>()
     /** Не чаще раза в столько пробуем дочитать: модель может быть занята, а бюджет — кончиться до завтра. */
     private const val AGAIN_MS = 15 * 60_000L
@@ -322,7 +322,8 @@ object InkSync {
                     val all = lines + typed; val text = all.joinToString("\n") { it.text + (if (it.draft.isEmpty()) "" else "\n" + it.draft) }.take(200_000)
                     // Черновик планшета поиску уже отдан, а нового модель так и не сказала — второй раз не пересылаем.
                     val before = unread[page.id]?.takeIf { it.edits == page.edits.toLong() }?.text
-                    if (read.whole) unread -= page.id else unread[page.id] = Unread(page.edits.toLong(), SystemClock.elapsedRealtime(), text)
+                    fun tried(sent: String?) { unread[page.id] = Unread(page.edits.toLong(), SystemClock.elapsedRealtime(), sent) }
+                    if (read.whole) unread -= page.id else tried(before)
                     if (!read.whole && before == text) continue
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
                         .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
@@ -332,6 +333,8 @@ object InkSync {
                     val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
                         catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
                     store.sent(id, ready, revision)
+                    // Только теперь: оборвалась отправка — в следующий раз пошлём ещё раз.
+                    if (!read.whole) tried(text)
                     if (read.whole) store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
                 }
             }

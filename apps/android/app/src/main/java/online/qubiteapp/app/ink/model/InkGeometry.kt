@@ -22,12 +22,29 @@ object InkGeometry {
 
     /** Касается ли отрезок ластика (a→b, радиус [r]) штриха. */
     fun hit(stroke: InkStroke, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
-        val reach = r + stroke.size / 2
-        val sweep = Box(minOf(ax, bx) - reach, minOf(ay, by) - reach, maxOf(ax, bx) + reach, maxOf(ay, by) + reach)
-        if (!stroke.bounds.touches(sweep)) return false
-        if (stroke.count == 1) return toSegment(stroke.x(0), stroke.y(0), ax, ay, bx, by) <= reach
+        // Толщина линии уже в её рамке.
+        if (!stroke.bounds.touches(Box(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r))) return false
+        if (stroke.count == 1) return toSegment(stroke.x(0), stroke.y(0), ax, ay, bx, by) <= r + stroke.half(0)
         for (i in 1 until stroke.count)
-            if (between(stroke.x(i - 1), stroke.y(i - 1), stroke.x(i), stroke.y(i), ax, ay, bx, by) <= reach) return true
+            if (between(stroke.x(i - 1), stroke.y(i - 1), stroke.x(i), stroke.y(i), ax, ay, bx, by) <= r + maxOf(stroke.half(i - 1), stroke.half(i))) return true
+        return false
+    }
+
+    /** Закрашивают ли два предмета общее место; у текста, картинок и таблиц — по рамке. */
+    fun meets(a: InkItem, b: InkItem): Boolean = when {
+        !a.bounds.touches(b.bounds) -> false
+        a is InkStroke -> (0 until a.count).any { i -> val n = maxOf(0, i - 1); hit(b, a.x(n), a.y(n), a.x(i), a.y(i), a.half(i)) }
+        b is InkStroke -> meets(b, a)
+        a is Area && b is Area -> a.rings.any { ring -> sides(ring).any { i -> val next = (i + 2) % ring.size; hit(b, ring[i], ring[i + 1], ring[next], ring[next + 1], 0f) } } || b.rings.any { within(a.rings, it[0], it[1]) }
+        else -> true
+    }
+    /** Есть ли среди [items] два предмета с общим местом, про которые спрашивает [asks]. */
+    fun anyMeet(items: List<InkItem>, asks: (InkItem, InkItem) -> Boolean): Boolean {
+        val row = items.sortedBy { it.bounds.left }
+        for (i in row.indices) for (j in i + 1..row.lastIndex) {
+            if (row[j].bounds.left > row[i].bounds.right) break
+            if (asks(row[i], row[j]) && meets(row[i], row[j])) return true
+        }
         return false
     }
 
@@ -43,7 +60,7 @@ object InkGeometry {
         }
         for (i in 0 until dense.size / InkStroke.STRIDE) {
             val at = i * InkStroke.STRIDE
-            if (toSegment(dense[at], dense[at + 1], ax, ay, bx, by) <= r + stroke.size / 2) close()
+            if (toSegment(dense[at], dense[at + 1], ax, ay, bx, by) <= r + stroke.half(dense[at + 2], dense[at + 3])) close()
             else for (k in 0 until InkStroke.STRIDE) piece.add(dense[at + k])
         }
         close()
