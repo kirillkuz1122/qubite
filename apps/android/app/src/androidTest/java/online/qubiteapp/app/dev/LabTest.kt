@@ -43,7 +43,8 @@ class LabTest : TabletTest() {
     private fun records(): List<JSONObject> = store.files(id).listFiles { f -> f.extension == "json" }.orEmpty().map { JSONObject(it.readText()) }
     private fun recorded(): JSONObject { val end = SystemClock.uptimeMillis() + 15_000; while (records().isEmpty()) { check(SystemClock.uptimeMillis() < end) { "записи нет" }; SystemClock.sleep(200) }; return records().single() }
 
-    @Test fun shownGesturesAreKept() = told(name.methodName) {
+    // Тело в скобках: последний вызов отдаёт не Unit, а JUnit принимает только тесты без ответа.
+    @Test fun shownGesturesAreKept() { told(name.methodName) {
         store.forget(id)
         ActivityScenario.launch<LabActivity>(Intent(app, LabActivity::class.java)).use {
             assertNotNull(see(Trial.Paste.title)); shoot("l1-dlya-razrabotki")
@@ -56,7 +57,7 @@ class LabTest : TabletTest() {
         assertTrue("все касания на месте: ${shot.getJSONArray("frames").length()}", shot.getJSONArray("frames").length() >= 12)
         assertTrue("среди рисунков её не видно, но на сервер уйдёт", store[id]!!.let { it.service && it.newFiles.size == 1 })
         store.forget(id)
-    }
+    } }
 
     /** «Записывать, пока рисую»: щипок на листе попадает в записи вместе с тем, что лист понял. */
     @Test fun gesturesOnTheSheetAreKeptToo() {

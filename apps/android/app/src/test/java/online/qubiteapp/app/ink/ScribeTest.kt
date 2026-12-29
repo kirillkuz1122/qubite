@@ -163,6 +163,8 @@ class ScribeTest {
         // Внутри степени бывают свои скобки, а после числа без скобок степень кончается.
         val own = letter('1', 1f, Random(0)).size; val nested = scribe().write("м^((1+1)/1)1").strokes
         assertTrue("последняя единица — на строке", nested.takeLast(own).box()!!.bottom > -4f && nested.dropLast(own).drop(m).all { it.tight.bottom < 0f })
+        // Индекс из букв: подстрочной — как есть, а какой в шрифте нет — через «_».
+        boxes("м_а", m).let { (_, down) -> assertTrue("ниже строки", down.bottom > 2f && down.height < 15f) }; assertEquals(listOf("i", "n"), scribe().missing("мᵢ₊₁ м_(n) 5_"))
         assertTrue("м^2м — вторая «м» на строке", scribe().write("м^2м").strokes.takeLast(m).box()!!.bottom > -4f)
     }
 
