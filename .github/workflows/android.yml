@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths: ['apps/android/**', '.github/workflows/android.yml']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ['apps/android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
