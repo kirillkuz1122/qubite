@@ -6482,6 +6482,18 @@ export interface components {
       kind: string;
       title: string;
     };
+    /** @description Рисунок на лист: разбирает и раскладывает его устройство. */
+    InkDraw: {
+      /** @description Схема — Mermaid (`flowchart`), таблица — строки Markdown, график — формулы через «;». */
+      body: string;
+      kind: components['schemas']['InkDrawKind'];
+      title: string;
+    };
+    /**
+     * @description Что нарисовать.
+     * @enum {string}
+     */
+    InkDrawKind: 'scheme' | 'table' | 'graph';
     InkHeard: {
       /** Format: int64 */
       cost_usd_micros: number;
@@ -6751,6 +6763,8 @@ export interface components {
     InkTalked: {
       /** Format: int64 */
       cost_usd_micros: number;
+      /** @description Попросили нарисовать — вот эти рисунки, по порядку. */
+      draw: components['schemas']['InkDraw'][];
       /** @description Поручение главному агенту Qubite — отправить в `POST /api/v1/agent/chat`. */
       errand?: string | null;
       /** @description Что показать: без служебных строк. */

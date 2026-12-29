@@ -19957,6 +19957,28 @@
         },
         "additionalProperties": false
       },
+      "InkDraw": {
+        "type": "object",
+        "description": "Рисунок на лист: разбирает и раскладывает его устройство.",
+        "required": ["kind", "title", "body"],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Схема — Mermaid (`flowchart`), таблица — строки Markdown, график — формулы через «;»,\nрисунок — что на нём должно быть."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InkDrawKind"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "InkDrawKind": {
+        "type": "string",
+        "description": "Что нарисовать.",
+        "enum": ["scheme", "table", "graph", "picture"]
+      },
       "InkHeard": {
         "type": "object",
         "required": ["text", "cost_usd_micros"],
@@ -20594,11 +20616,18 @@
       "InkTalked": {
         "type": "object",
         "description": "Последнее событие потока, `done`: ответ целиком.",
-        "required": ["text", "cost_usd_micros"],
+        "required": ["text", "draw", "cost_usd_micros"],
         "properties": {
           "cost_usd_micros": {
             "type": "integer",
             "format": "int64"
+          },
+          "draw": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkDraw"
+            },
+            "description": "Попросили нарисовать — вот эти рисунки, по порядку."
           },
           "errand": {
             "type": ["string", "null"],

@@ -864,6 +864,8 @@ impl AppState {
         ink::talk::InkWant,
         ink::talk::InkPace,
         ink::talk::InkTalked,
+        ink::talk::InkDraw,
+        ink::talk::InkDrawKind,
         ink::InkAnswer,
         ink::board::InkBoardAsk,
         ink::board::InkBoard,
