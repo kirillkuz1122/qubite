@@ -535,4 +535,36 @@ async fn ink_tidy_guards_stale_young_empty_and_agent_reverted() {
     assert_eq!(tidy_undo.status, 409, "{}", tidy_undo.body);
     let kept = me.get(address, &format!("/api/v1/ink/{nb_auto}")).await;
     assert_eq!(kept.body["title"], "Своё новое имя");
+
+    // 4. Реальное применение предложения убрать старую пустышку в корзину (проверка attachments).
+    let nb_empty_trash = Uuid::now_v7();
+    create_notebook(&mut me, address, nb_empty_trash, "Черновик, 20 декабря").await;
+    put_page(&mut me, address, nb_empty_trash, EMPTY_QINK_V2, "").await;
+    sqlx::query("UPDATE objects SET updated_at = now() - interval '30 hours' WHERE id = $1")
+        .bind(nb_empty_trash)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let run_trash = me
+        .post_json(address, "/api/v1/ink/tidy/run", json!({}))
+        .await;
+    assert_eq!(run_trash.status, 200, "{}", run_trash.body);
+    let trash_item_id = run_trash.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "trash" && i["notebook_id"] == nb_empty_trash.to_string())
+        .expect("предложение корзины")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let trashed = me
+        .post_json(
+            address,
+            "/api/v1/ink/tidy/apply",
+            json!({ "items": [{ "id": trash_item_id }] }),
+        )
+        .await;
+    assert_eq!(trashed.status, 200, "{}", trashed.body);
+    assert_eq!(trashed.body["applied"], 1);
 }

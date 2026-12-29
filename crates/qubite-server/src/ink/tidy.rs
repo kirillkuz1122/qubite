@@ -1055,12 +1055,14 @@ pub async fn run_for_account(
 
 /// Под блокировкой убеждаемся, что тетрадь действительно пуста, прежде чем убрать её в корзину.
 async fn notebook_still_empty(tx: &mut PgConnection, notebook_id: Uuid) -> Result<bool, ApiError> {
-    let has_pdf: bool =
-        sqlx::query_scalar("SELECT pdf_path IS NOT NULL FROM ink_notebooks WHERE object_id = $1")
-            .bind(notebook_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
+    let has_pdf: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM attachments WHERE object_id = $1 AND name = $2)",
+    )
+    .bind(notebook_id)
+    .bind(super::PDF_NAME)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
     if has_pdf {
         return Ok(false);
     }
@@ -1104,6 +1106,9 @@ async fn apply_batch(
         Vec::new();
     let mut applied_item_ids: Vec<Uuid> = Vec::new();
     let mut stale_item_ids: Vec<Uuid> = Vec::new();
+    // Если в одном пакете идут сразу название и папка для одной тетради, первый шаг
+    // повышает `objects.revision` — запоминаем свежую версию, чтобы второй шаг не отбросило.
+    let mut expected_revs: HashMap<Uuid, i64> = HashMap::new();
     let mut used_agent = false;
 
     if let Some(run) = &agent_run {
@@ -1123,7 +1128,11 @@ async fn apply_batch(
             else {
                 continue;
             };
-            if object.revision != action.revision {
+            let want_rev = expected_revs
+                .get(&object.id)
+                .copied()
+                .unwrap_or(action.revision);
+            if object.revision != want_rev {
                 if let Some(id) = action.item_id {
                     stale_item_ids.push(id);
                 }
@@ -1175,6 +1184,15 @@ async fn apply_batch(
                 Ok(_) => {
                     used_agent = true;
                     applied += 1;
+                    if let Some(new_rev) =
+                        sqlx::query_scalar::<_, i64>("SELECT revision FROM objects WHERE id = $1")
+                            .bind(object.id)
+                            .fetch_optional(&mut *tx)
+                            .await
+                            .map_err(db_error)?
+                    {
+                        expected_revs.insert(object.id, new_rev);
+                    }
                     steps_to_save.push((
                         object.id,
                         action.kind,
@@ -1197,7 +1215,11 @@ async fn apply_batch(
             else {
                 continue;
             };
-            if object.revision != action.revision {
+            let want_rev = expected_revs
+                .get(&object.id)
+                .copied()
+                .unwrap_or(action.revision);
+            if object.revision != want_rev {
                 if let Some(id) = action.item_id {
                     stale_item_ids.push(id);
                 }
@@ -1256,6 +1278,15 @@ async fn apply_batch(
                 }
             };
             applied += 1;
+            if let Some(new_rev) =
+                sqlx::query_scalar::<_, i64>("SELECT revision FROM objects WHERE id = $1")
+                    .bind(object.id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db_error)?
+            {
+                expected_revs.insert(object.id, new_rev);
+            }
             steps_to_save.push((
                 object.id,
                 action.kind,
