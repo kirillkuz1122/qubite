@@ -1235,16 +1235,16 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (doc.closed) { act = Act.Ignore; onNote("Эту тетрадь вам дали только смотреть"); return }
         clicked = 0; kind = settings.pen
         var tool = settings.tool; var straight = settings.straight
-        if (e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER) tool = Tool.Erase
+        if (e.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER) { tool = Tool.Erase; straight = false }
         else if (e.buttonState and (PEN_BUTTONS or MotionEvent.BUTTON_SECONDARY) != 0) {
             val deed = settings.penButton
-            if (deed == Deed.Last) tool = settings.lastTool
+            if (deed == Deed.Last) { tool = settings.lastTool; straight = false }
             else if (deed.tool != null) { tool = deed.tool; straight = deed == Deed.Straight; if (deed == Deed.Marker) kind = PenKind.Highlighter }
             else if (deed != Deed.Nothing) { act = Act.Ignore; perform(deed); return }
         }
         if (loupe) { if (tool != Tool.Erase) tool = Tool.Write; onPen(null) }
         // Ровная линия — та же фигура «Линия», только на один раз; по линейке она и так ровная.
-        val shape = if (straight && rule == null) { tool = Tool.Shape; ShapeKind.Line } else settings.shape
+        val shape = if (straight && tool == Tool.Write && rule == null) { tool = Tool.Shape; ShapeKind.Line } else settings.shape
         draft?.let { d ->
             // Выбрали другую фигуру — начинается новая, даже если перо попало в точку прошлой.
             grip = if (tool == Tool.Shape && d.kind == shape) d.grip(ux(d.page, x), uy(d.page, y), dp(24f) / scale) else -1

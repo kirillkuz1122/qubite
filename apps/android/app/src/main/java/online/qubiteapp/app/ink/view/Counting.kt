@@ -9,7 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -61,7 +63,7 @@ class Counting(private val context: Context, private val view: InkView, private 
 
     /** Прочитанное планшетом: [text] — пример без «=», [sure] — другого смысла в нём нет, [guesses] — черновик для модели. */
     private class Seen(val text: String?, val sure: Boolean, val guesses: List<String>)
-    private val seen = object : LinkedHashMap<Pair<Set<Long>, Set<String>>, Seen>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Pair<Set<Long>, Set<String>>, Seen>) = size > SEEN }
+    private val seen = object : LinkedHashMap<Pair<Set<Long>, Map<String, Double>>, Seen>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Pair<Set<Long>, Map<String, Double>>, Seen>) = size > SEEN }
     /** Что сказано в записи «x = 5»: пусто — ничего. */
     private val said = object : LinkedHashMap<Set<Long>, Map<String, Double>>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Set<Long>, Map<String, Double>>) = size > SEEN }
     /** О чём уже спросили модель, не дожидаясь «=». */
@@ -182,12 +184,18 @@ class Counting(private val context: Context, private val view: InkView, private 
         val one = glance(line, look, known)
         if (one.sure || !counted(one)) return one.text
         waits()
-        val exact = withTimeoutOrNull(MODEL_MS) { asked[look]?.await() ?: exact(line, one) }
+        val pre = asked[look]
+        val exact = withTimeoutOrNull(MODEL_MS) {
+            if (pre != null) try { pre.await() } catch (_: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                exact(line, one)
+            } else exact(line, one)
+        }
         return exact?.takeIf { Count.answer(it, known) != null || it.any(Char::isLetter) && it.any(Char::isDigit) } ?: one.text
     }
 
     private suspend fun glance(line: List<InkStroke>, look: Set<Long>, known: Map<String, Double>): Seen {
-        val key = look to known.keys
+        val key = look to known.toMap()
         seen[key]?.let { return it }
         return withContext(MyHand.swift) {
             val sums = MyHand.sumsNow(context); val names = known.keys.filter { it.length == 1 }.mapTo(HashSet(if (Sums.equal(line)) LETTERS else emptySet())) { it[0] }
