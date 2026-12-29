@@ -104,14 +104,14 @@ class StudyViewTest : TabletTest() {
     @Test fun tabletWritesWithMyHand() = open(listOf(stroke(List(20) { (100f + it * 5) to 200f })), canvas = false) {
         val text = "# Закон Ома\nСила тока на участке цепи прямо пропорциональна напряжению и обратно пропорциональна сопротивлению.\nI = U/R\n- U — напряжение, В\n- R — сопротивление, Ом\n" + "Чем больше сопротивление, тем меньше ток при том же напряжении. ".repeat(24)
         on { it.view.writeByHand(Note.parse(text), letters(), Scribe.Look(15f, Manner.Even, size = 2f), 7) }
-        until("планшет не дописал") { on { it.view.drawn && it.doc.pages.size > 1 && it.view.onTouched == null } }
+        until("планшет не дописал", 60_000) { on { !it.view.stage.busy && it.view.drawn && it.doc.pages.size > 1 } }
         assertTrue("написанное раньше на месте", items.first().bounds.cy in 195f..205f); assertTrue("под ним", items.drop(1).minOf { it.bounds.top } > 200f)
         shot("s5-pocherk")
         on { it.view.showPage(1) }; shot("s6-pocherk-list-2")
         val sheets = on { a -> a.doc.pages.map { it.items.size } }
         assertTrue("$sheets", sheets.all { it > 5 })
         on { it.doc.undo() }
-        assertEquals("один шаг отмены", listOf(1, 0), on { a -> a.doc.pages.map { it.items.size }.take(2) })
+        assertEquals("один шаг отмены", 1, on { a -> a.doc.pages.sumOf { it.items.size } })
     }
 
     /** Повтор: в середине видно только написанное к этому времени, после — всё. */

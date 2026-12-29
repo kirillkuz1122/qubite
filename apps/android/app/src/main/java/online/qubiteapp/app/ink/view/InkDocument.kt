@@ -165,12 +165,11 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         private var step: Step? = null
         private val made = ArrayList<DocPage>()
         /** Шаг отменили, пока он рос: остальное не нужно. */
-        var dead = false; private set
+        val dead get() = step.let { mine -> mine != null && done.none { it === mine } }
 
         /** Добавить на лист и убрать с него [gone]; false — уже незачем или некуда. */
         fun put(page: DocPage, items: List<InkItem>, gone: Set<UUID> = emptySet()): Boolean {
             val now = page.content; val old = step; val at = if (old == null) -1 else done.indexOfLast { it === old }
-            if (old != null && at < 0) dead = true
             if (dead || now == null || closed || page !in pages || items.isEmpty() && gone.isEmpty()) return false
             fun Content.changed() = with((if (gone.isEmpty()) this.items else this.items.filterNot { it.id in gone }) + items)
             val was = old?.edits?.firstOrNull { it.page == page.info.id }; val before = was?.before ?: now; val whole = (was?.after ?: now).changed()
