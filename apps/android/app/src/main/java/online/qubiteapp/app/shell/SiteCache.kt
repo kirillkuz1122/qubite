@@ -73,9 +73,9 @@ object SiteCachePlan {
 }
 
 /**
- * Фоновая копия файлов сайта на устройстве: приложение заранее скачивает `/precache.json` и `/assets/*`
+ * Фоновая копия файлов сайта на устройстве: приложение заранее скачивает `/precache.json` и `/assets/…`
  * в свою папку, чтобы после обновления сервера сайт открывался мгновенно, без минутного ожидания через VPN.
- * Файлы в `/assets/*` содержат хеш в имени и не меняются.
+ * Файлы в `/assets/…` содержат хеш в имени и не меняются.
  */
 object SiteCache {
     private const val TAG = "QubiteSiteCache"
@@ -141,7 +141,7 @@ object SiteCache {
 
     /**
      * Отдать хешированный файл сборки с диска, не ходя в сеть. Вызывается из `WebViewClient` и
-     * `ServiceWorkerClient`: для `/assets/*` копия всегда точна (хеш в имени).
+     * `ServiceWorkerClient`: для `/assets/…` копия всегда точна (хеш в имени).
      */
     fun serve(context: Context, uri: Uri): WebResourceResponse? {
         val path = uri.path.orEmpty()
