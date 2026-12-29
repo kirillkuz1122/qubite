@@ -1149,6 +1149,7 @@ function failTask(task: Task, message: string, network = false, forget = false):
   task.abortCurrent = null;
   if (forget) {
     task.keepRecord = false;
+    task.requestId = null;
     if (task.uploadId) forgetUpload(task.uploadId);
   }
   emit();
@@ -1299,6 +1300,7 @@ async function syncFromServer(task: Task, token: number): Promise<'next' | 'chec
   if (result.kind === 'missing') {
     // Сервер загрузку не помнит — начинаем с начала с тем же файлом.
     forgetUpload(uploadId);
+    task.requestId = null;
     task.uploadId = null;
     task.loaded = 0;
     task.chunk = CHUNK_START;
@@ -1314,6 +1316,7 @@ async function syncFromServer(task: Task, token: number): Promise<'next' | 'chec
   if (reply.state === 'failed') {
     // Прошлая попытка не принята — новый POST с тем же файлом.
     forgetUpload(reply.id);
+    task.requestId = null;
     task.uploadId = null;
     task.loaded = 0;
     task.chunk = CHUNK_START;

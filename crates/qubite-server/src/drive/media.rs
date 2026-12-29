@@ -813,7 +813,11 @@ async fn read_head(drive: &Drive, job: &Job) -> std::result::Result<Vec<u8>, Why
         .await?;
     let body = axum::body::to_bytes(opened.body, SNIFF_LIMIT as usize)
         .await
-        .map_err(|error| Why::File(format!("не прочитал начало файла: {error}")))?;
+        .map_err(|_| {
+            Why::Store(StoreError::Offline(
+                "файл оборвался при чтении начала".to_owned(),
+            ))
+        })?;
     Ok(body.to_vec())
 }
 
@@ -1680,7 +1684,7 @@ async fn run_served(
     };
     let refused = source.take_refusal();
     match (result, refused) {
-        (Ok(out), Some(why)) if !out.status.success() => Err(why),
+        (Ok(out), Some(why)) if !out.success => Err(why),
         (Err(_), Some(why)) => Err(why),
         (other, _) => other,
     }
@@ -2617,6 +2621,7 @@ exif-ifd2-OffsetTimeOriginal: +03:00 (6, ASCII, 7 components, 7 bytes)
         });
         let (stream, _) = listener.accept().await.unwrap();
         let store = Store::local(PathBuf::from("/nonexistent"));
+        let refused = Mutex::new(None);
         answer_connection(
             stream,
             &store,
@@ -2624,6 +2629,7 @@ exif-ifd2-OffsetTimeOriginal: +03:00 (6, ASCII, 7 components, 7 bytes)
             10,
             "/tok",
             "http://127.0.0.1:1/tok",
+            &refused,
         )
         .await;
         let answer = client.await.unwrap();

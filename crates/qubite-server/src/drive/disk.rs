@@ -72,6 +72,8 @@ struct Running {
 pub struct Disk {
     root: PathBuf,
     running: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Running>>>>,
+    /// Общий замок по хешу: не даёт уборке удалить файл, который одновременно завершает загрузка.
+    blobs: Mutex<HashMap<[u8; 32], Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Disk {
@@ -79,6 +81,7 @@ impl Disk {
         Self {
             root: root.into(),
             running: Mutex::default(),
+            blobs: Mutex::default(),
         }
     }
 
@@ -113,6 +116,21 @@ impl Disk {
     fn forget(&self, id: Uuid) {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         running.remove(&id);
+    }
+
+    fn blob_slot(&self, sha: Sha256) -> Arc<tokio::sync::Mutex<()>> {
+        let mut blobs = self.blobs.lock().unwrap_or_else(PoisonError::into_inner);
+        blobs.entry(sha.0).or_default().clone()
+    }
+
+    fn forget_blob(&self, sha: Sha256) {
+        let mut blobs = self.blobs.lock().unwrap_or_else(PoisonError::into_inner);
+        if blobs
+            .get(&sha.0)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            blobs.remove(&sha.0);
+        }
     }
 
     /// Сколько места на диске и сколько свободно.
@@ -206,6 +224,8 @@ impl Disk {
         )
         .await?;
         let place = self.path(Place::whole(sha));
+        let blob = self.blob_slot(sha);
+        let guard = blob.lock().await;
         if fs::try_exists(&place).await? {
             // Свежая дата не даст ночной уборке удалить содержимое, которое снова понадобилось.
             touch(place).await?;
@@ -213,6 +233,9 @@ impl Disk {
         } else {
             settle(&part, &place).await?;
         }
+        drop(guard);
+        drop(blob);
+        self.forget_blob(sha);
         drop(run);
         self.forget(id);
         Ok(done)
@@ -292,12 +315,22 @@ impl Disk {
     /// Убрать содержимое и всё, что из него сделано. Моложе `older` — не трогает и отвечает
     /// `false`: такой файл мог только что понадобиться новой загрузке.
     pub async fn remove(&self, sha: Sha256, older: Duration) -> Result<bool> {
+        let blob = self.blob_slot(sha);
+        let guard = blob.lock().await;
         let whole = self.path(Place::whole(sha));
         match fs::metadata(&whole).await {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
+            Err(error) => {
+                drop(guard);
+                drop(blob);
+                self.forget_blob(sha);
+                return Err(error.into());
+            }
             Ok(meta) => {
                 if meta.modified()?.elapsed().unwrap_or_default() < older {
+                    drop(guard);
+                    drop(blob);
+                    self.forget_blob(sha);
                     return Ok(false);
                 }
             }
@@ -305,6 +338,9 @@ impl Disk {
         for part in [Part::Whole, Part::Small, Part::Large, Part::Light] {
             missing_ok(fs::remove_file(self.path(Place { sha256: sha, part })).await)?;
         }
+        drop(guard);
+        drop(blob);
+        self.forget_blob(sha);
         Ok(true)
     }
 
