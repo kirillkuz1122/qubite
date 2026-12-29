@@ -53,9 +53,9 @@ class StageTest : TabletTest() {
     }
 
     @Test fun touchShowsTheRestAtOnce() = open(emptyList(), canvas = false) {
-        on { val page = it.doc.pages[0]; it.view.stage.run { open(); aim(page, area); add(page, List(12) { i -> wave(150f + i * 60, 1_500f) }); add(page, List(12) { i -> wave(170f + i * 60, 1_500f) }) } }
-        until("рисует") { items.isNotEmpty() }; assertTrue(items.size < 24)
-        val (x, y) = on { it.view.toScreen(it.doc.pages[0], area.cx, area.top + 60) }; tap(x, y); assertEquals("коснулись — всё сразу", 24, items.size)
+        on { val page = it.doc.pages[0]; it.view.stage.run { open(); aim(page, area); repeat(2) { add(page, List(60) { i -> wave(150f + i * 13, 1_500f) }) } } }
+        until("рисует") { items.isNotEmpty() }; assertTrue(items.size < 120)
+        val (x, y) = on { it.view.toScreen(it.doc.pages[0], area.cx, area.top + 60) }; tap(x, y); assertEquals("коснулись — всё сразу", 120, items.size)
         on { it.view.stage.end() }; until("перо ушло") { !on { it.view.stage.busy } }
     }
 
