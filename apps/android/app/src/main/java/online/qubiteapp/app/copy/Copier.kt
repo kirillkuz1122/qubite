@@ -138,7 +138,17 @@ object Copier {
     suspend fun phones(context: Context): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         try {
             val api = Api(context); fun folders(parent: String?) = children(api, parent).filter { it.getString("kind") == "folder" }
-            folders(null).firstOrNull { it.getString("name") == HOME }?.let { home -> folders(home.getString("id")).map { it.getString("id") to it.getString("name") }.toList() }.orEmpty()
+            val listed = folders(null).firstOrNull { it.getString("name") == HOME }?.let { home ->
+                folders(home.getString("id")).map { it.getString("id") to it.getString("name") }.toList()
+            }.orEmpty()
+            // Если папку этого телефона переложили или переименовали «Телефоны», всё равно показываем её в списке возврата.
+            val savedId = api.account?.let { Ledger.of(context, it)[Ledger.ROOT] }
+            if (savedId == null || listed.any { it.first == savedId }) return@withContext listed
+            val own = try {
+                api.get("$ITEMS/$savedId").getJSONObject("item").takeIf { it.getString("kind") == "folder" && it.isNull("trashed_at") }
+                    ?.let { savedId to it.getString("name") }
+            } catch (_: IOException) { null }
+            if (own != null) listOf(own) + listed else listed
         } catch (_: IOException) { emptyList() }
     }
 
@@ -200,20 +210,20 @@ object Copier {
             if (!alive) throw Halt(Stop.Deleted)
             return id
         }
-        fun folder(base: String, parent: String?): String {
+        fun folder(base: String, parent: String?, reuse: Boolean): String {
             for (attempt in 1..20) {
                 val candidate = if (attempt == 1) base else "$base ($attempt)"
                 try {
                     return api.send("POST", "/api/v1/drive/folders", JSONObject().put("name", candidate).put("parent_id", parent ?: JSONObject.NULL)).getString("id")
                 } catch (error: ApiException) {
-                    // Уже есть: переиспользуем существующую папку; если имя занято файлом — пробуем свободное.
+                    // Для общей «Телефоны» переиспользуем папку; для конкретного устройства заводим отдельную, чтобы два телефона с одинаковой моделью не затирали друг друга.
                     if (error.status != 409) throw error
-                    children(api, parent).firstOrNull { it.getString("kind") == "folder" && it.getString("name") == candidate }?.let { return it.getString("id") }
+                    if (reuse) children(api, parent).firstOrNull { it.getString("kind") == "folder" && it.getString("name") == candidate }?.let { return it.getString("id") }
                 }
             }
             throw Halt(Stop.Offline)
         }
-        return folder(Phone.name(context), folder(HOME, null)).also { ledger[Ledger.ROOT] = it }
+        return folder(Phone.name(context), folder(HOME, null, reuse = true), reuse = false).also { ledger[Ledger.ROOT] = it }
     }
 
     /** Всё, что лежит в папке Диска. */
