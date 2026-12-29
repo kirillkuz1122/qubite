@@ -900,6 +900,9 @@ kbd {
   justify-content: space-between;
 }
 .q-range-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--q-orange-ink);
   font-size: 13px;
 }
@@ -948,6 +951,17 @@ kbd {
   margin: 0;
   opacity: 0;
   cursor: pointer;
+}
+/* закреплён: прокрутка страницы проходит сквозь него */
+.q-range.locked .q-range-track {
+  pointer-events: none;
+}
+.q-range.locked .q-range-val {
+  color: var(--q-mute);
+}
+.q-range.locked .q-range-fill,
+.q-range.locked .q-range-thumb {
+  background: var(--q-dim);
 }
 .q-range input:focus-visible ~ .q-range-thumb,
 .q-range-track:has(input:focus-visible) .q-range-thumb {

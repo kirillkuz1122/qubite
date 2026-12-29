@@ -1,6 +1,7 @@
 import { loop, rubber } from '@qubite/motion';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { feelOf } from './feel';
+import { DotIcon } from './icons';
 import { useSpring } from './useSpring';
 
 export interface RangeProps {
@@ -11,6 +12,8 @@ export interface RangeProps {
   onChange: (value: number) => void;
   /** как показать значение справа (по умолчанию — проценты) */
   format?: (value: number) => string;
+  /** закреплён: значение видно, а палец и прокрутка проходят насквозь */
+  locked?: boolean;
   /** что-нибудь под ползунком: например, образцы точек */
   children?: ReactNode;
 }
@@ -27,6 +30,7 @@ export function Range({
   max,
   onChange,
   format = (v) => `${v}%`,
+  locked = false,
   children,
 }: RangeProps) {
   const frac = (v: number) => (max === min ? 0 : (v - min) / (max - min));
@@ -75,10 +79,13 @@ export function Range({
   };
 
   return (
-    <label className="q-range">
+    <label className={locked ? 'q-range locked' : 'q-range'}>
       <span className="q-range-head">
         <span>{label}</span>
-        <span className="q-range-val">{format(value)}</span>
+        <span className="q-range-val">
+          {locked && <DotIcon name="lock" size={14} />}
+          {format(value)}
+        </span>
       </span>
       <span className="q-range-track">
         <span className="q-range-rail" ref={rail}>
@@ -91,6 +98,7 @@ export function Range({
           max={max}
           step={1}
           value={value}
+          disabled={locked}
           aria-label={label}
           onChange={(e) => onChange(Number(e.target.value))}
           onPointerDown={(e) => {

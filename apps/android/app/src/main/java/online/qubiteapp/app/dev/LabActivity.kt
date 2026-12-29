@@ -108,7 +108,7 @@ class LabActivity : ComponentActivity() {
                     // Случайное касание одним пальцем — не щипок.
                     if (trial != Trial.Other && gesture.most < 2) return@GesturePad
                     val pull = gesture.judge()
-                    shots += Shot(trial.key, current[0], if (abs(pull) < 1) "none" else if (pull > 0) "paste" else "copy", gesture)
+                    shots += Shot(trial.key, current[0], if (gesture.stolen != null) "stolen" else if (abs(pull) < 1) "none" else if (pull > 0) "paste" else "copy", gesture)
                     if (shots.size >= trial.goal) done()
                 }
             }, Modifier.fillMaxSize())
@@ -123,8 +123,8 @@ class LabActivity : ComponentActivity() {
                 val center = QText.body.copy(textAlign = TextAlign.Center)
                 QText(trial.ask, center, c.ink); QText(hint, center, c.orangeInk)
                 shots.lastOrNull()?.let { last ->
-                    val right = when (trial) { Trial.Copy, Trial.Paste -> last.said == trial.key; else -> last.said == "none" }
-                    QText(if (right) "Сейчас программа поняла верно" else "Сейчас программа не поняла — такие записи и нужны", QText.small.copy(textAlign = TextAlign.Center), if (right) c.mute else c.orangeInk)
+                    val right = when (trial) { Trial.Copy, Trial.Paste -> last.said == trial.key || last.said == "stolen"; else -> last.said == "none" }
+                    QText(if (right && last.said == "stolen") "Этот щипок забрал планшет, но на листе программа его узнает" else if (right) "Сейчас программа поняла верно" else "Сейчас программа не поняла — такие записи и нужны", QText.small.copy(textAlign = TextAlign.Center), if (right) c.mute else c.orangeInk)
                 }
             }
         }

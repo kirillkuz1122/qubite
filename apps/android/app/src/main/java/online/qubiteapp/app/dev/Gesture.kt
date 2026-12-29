@@ -4,6 +4,8 @@ import android.view.MotionEvent
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import online.qubiteapp.app.ink.engine.Landing
+import online.qubiteapp.app.ink.engine.Stolen
 import online.qubiteapp.app.ink.engine.Trio
 import org.json.JSONArray
 
@@ -20,6 +22,12 @@ class Frame(val time: Int, val what: Char, val who: Int, val fingers: List<Finge
 class Gesture(val frames: List<Frame>) {
     /** Больше всего касаний сразу. */
     val most get() = frames.maxOfOrNull { it.fingers.size } ?: 0
+
+    /** Щипок, который забрал планшет: лист узнаёт его по обстановке. */
+    val stolen: Stolen.Place? get() {
+        val end = frames.lastOrNull { it.what == 'c' } ?: return null
+        return Stolen.place(frames.filter { it.what == 'd' }.mapNotNull { f -> f.fingers.firstOrNull { it.id == f.who }?.let { Landing(f.time.toLong(), it.x, it.y) } }, end.time.toLong())
+    }
 
     /** Кадр — `[время, вид, палец, id, x, y, пятно, нажим, чем, …]`: по шесть чисел на касание. */
     fun toJson() = JSONArray(frames.map { f ->

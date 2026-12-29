@@ -62,9 +62,38 @@ test('характер элемента выбирается и запомина
   await expect(pick).toHaveAttribute('aria-checked', 'true');
 });
 
+/* Прокрутка настроек сдвигала форму, размер и живость: теперь они закреплены, пока не попросят (D-1231). */
+test('ползунки вида закреплены, «По умолчанию» возвращает задуманное', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('qubite.look.v1'))
+      localStorage.setItem('qubite.look.v1', JSON.stringify({ round: 20, size: 110, tempo: 130 }));
+  });
+  await page.goto('/settings');
+  const [shape, size, tempo] = ['Форма точки', 'Размер точки', 'Живость'].map((name) =>
+    page.getByRole('slider', { name }),
+  );
+  for (const one of [shape!, size!, tempo!]) await expect(one).toBeDisabled();
+  await shape!.scrollIntoViewIfNeeded();
+  const box = (await shape!.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
+  await expect(shape!).toHaveValue('20');
+  const back = page.getByRole('button', { name: 'По умолчанию' });
+  await back.click();
+  await expect(shape!).toHaveValue('50');
+  await expect(size!).toHaveValue('95');
+  await expect(tempo!).toHaveValue('100');
+  await expect(back).toBeDisabled();
+  await page.getByRole('switch', { name: 'Закрепить ползунки' }).click();
+  await shape!.fill('30');
+  await page.reload();
+  await expect(shape!).toBeEnabled();
+  await expect(shape!).toHaveValue('30');
+});
+
 test('настройки движения: живость, облегчённый режим, меньше движения', async ({ page }) => {
   await page.goto('/settings');
   const tempo = page.getByRole('slider', { name: 'Живость' });
+  await page.getByRole('switch', { name: 'Закрепить ползунки' }).click();
   await tempo.fill('130');
   await expect(page.getByText('130%')).toBeVisible();
   await page.getByRole('switch', { name: 'Облегчённый режим' }).click();

@@ -113,6 +113,7 @@ test('настройки: тема и форма точки меняются и 
   await page.goto('/settings');
   await page.getByRole('radio', { name: 'Светлая' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('switch', { name: 'Закрепить ползунки' }).click();
   await page.getByRole('slider', { name: 'Форма точки' }).fill('0');
   await expect(page.locator('html')).toHaveCSS('--q-round', '0');
   await page.reload();

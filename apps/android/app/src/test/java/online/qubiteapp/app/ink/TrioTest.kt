@@ -1,9 +1,12 @@
 package online.qubiteapp.app.ink
 
 import kotlin.math.abs
+import online.qubiteapp.app.ink.engine.Landing
+import online.qubiteapp.app.ink.engine.Stolen
 import online.qubiteapp.app.ink.engine.Trio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,5 +35,12 @@ class TrioTest {
         trio.move(2, 0f, 0f, 99f); assertTrue(trio.pull > 1); assertFalse(trio.holds(1))
         assertFalse("ещё не щипок — двумя пальцами двигают лист", trio(false, 100f, 102f).holds(2))
         trio.start(false); assertFalse(trio.on); assertEquals(0f, trio.pull, 0f)
+    }
+
+    /** Три пальца почти разом планшет забирает себе: лист видит два и отмену. Поздняя отмена — перо или край экрана, а не щипок. */
+    @Test fun pinchTakenByTheTabletIsStillAPinch() {
+        val two = listOf(Landing(1_000, 100f, 200f), Landing(1_012, 300f, 200f)); val at = Stolen.place(two, 1_030)!!
+        assertEquals(200f, at.x, 0f); assertEquals(200f, at.y, 0f); assertEquals("пальцы от середины", 100f, at.apart, 0f)
+        assertNull("отменили позже", Stolen.place(two, 1_200)); assertNull("один палец", Stolen.place(two.take(1), 1_010))
     }
 }
