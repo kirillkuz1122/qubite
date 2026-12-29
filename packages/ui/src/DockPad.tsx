@@ -258,6 +258,14 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
       listening,
     );
     window.addEventListener('pointermove', move, listening);
+    window.addEventListener(
+      'touchmove',
+      (event) => {
+        // Плитка уже в руке — не отдаём жест нативной прокрутке переполненной сетки.
+        if (press?.mode === 'carry' && event.cancelable) event.preventDefault();
+      },
+      { capture: true, passive: false, signal: mounted.signal },
+    );
     window.addEventListener('pointerup', up, listening);
     window.addEventListener(
       'pointercancel',

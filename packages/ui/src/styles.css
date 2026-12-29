@@ -1201,6 +1201,9 @@ kbd {
   cursor: pointer;
   touch-action: pan-y;
 }
+.q-pad-box.q-edit .q-pad-tile {
+  touch-action: none;
+}
 .q-pad-tile > span {
   max-width: 100%;
   overflow: hidden;

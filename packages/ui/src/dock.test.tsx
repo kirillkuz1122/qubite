@@ -298,10 +298,14 @@ describe('оранжевая кнопка', () => {
     wait(330);
     expect(talk.start).toHaveBeenCalledTimes(1);
     fireEvent.pointerUp(window, at);
-    fireEvent.click(button());
+    fireEvent.click(button(), { detail: 1 });
     expect(talk.end).toHaveBeenLastCalledWith(false);
     // то же касание не открывает строку для письма
     expect(open).not.toHaveBeenCalled();
+    // а клавиатурный Enter/Space (detail === 0) после удержания работает
+    fireEvent.click(button(), { detail: 0 });
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockClear();
 
     fireEvent.pointerDown(button(), at);
     wait(330);

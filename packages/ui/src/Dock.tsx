@@ -360,8 +360,8 @@ export function Dock<T extends string>({
           cmdPress.onPointerDown(e);
           talk.down(e);
         }}
-        onClick={() => {
-          if (talk.used()) return;
+        onClick={(e) => {
+          if (talk.used(e.detail)) return;
           if (open && action) action.onClick();
           else onOpenChange(true);
         }}
@@ -426,7 +426,15 @@ function useTalk(onTalk: DockProps<string>['onTalk']) {
     window.addEventListener('pointerup', (one) => end(one, false), listening);
     window.addEventListener('pointercancel', (one) => end(one, true), listening);
   };
-  return { down, used: () => spoke.current };
+  return {
+    down,
+    used: (detail: number) => {
+      const was = spoke.current;
+      spoke.current = false;
+      // Клавиатура (Enter/Space) приходит с detail === 0 — её не гасим.
+      return was && detail !== 0;
+    },
+  };
 }
 
 function DockButton({
