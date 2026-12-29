@@ -136,20 +136,21 @@ fun Tools(
                 Option(DotIcons.Eraser, "Штрих целиком", "Задели — исчез весь", settings.eraseWhole) { settings.eraseWhole = true; settings.tool = Tool.Erase },
                 Option(DotIcons.Minus, "Только под собой", "Как резинкой", !settings.eraseWhole) { settings.eraseWhole = false; settings.tool = Tool.Erase },
             ), { choose(Tool.Erase, Pop.Tool) }, chosen = settings.tool == Tool.Erase)
-            IconButton(DotIcons.Lasso, "Лассо", { choose(Tool.Lasso, null) }, chosen = settings.tool == Tool.Lasso)
+            if (full) IconButton(DotIcons.Lasso, "Лассо", { choose(Tool.Lasso, null) }, chosen = settings.tool == Tool.Lasso)
             if (full) IconButton(DotIcons.Fill, "Заливка", { choose(Tool.Fill, Pop.Tool) }, chosen = settings.tool == Tool.Fill)
             Many(DotIcons.Shapes, "Фигуры", ShapeKind.entries.map { kind ->
                 Option(null, kind.title, SHORT[kind], settings.tool == Tool.Shape && settings.shape == kind, { Sample(kind, it) }) { settings.shape = kind; settings.tool = Tool.Shape }
             }, { if (settings.tool != Tool.Shape) { settings.tool = Tool.Shape; open(Pop.Shapes) } else toggle(Pop.Shapes) }, chosen = settings.tool == Tool.Shape, columns = 4)
             if (full) IconButton(DotIcons.Text, "Текст", { choose(Tool.Text, null) }, chosen = settings.tool == Tool.Text)
             // Что взяли из «Инструментов», видно на самой кнопке.
-            val rare = when (settings.tool) { Tool.Tape -> DotIcons.Tape; Tool.Laser -> DotIcons.Laser; Tool.Pick -> DotIcons.Pipette; Tool.Text -> DotIcons.Text.takeIf { !full }; Tool.Fill -> DotIcons.Fill.takeIf { !full }; else -> null }
+            val rare = when (settings.tool) { Tool.Lasso -> DotIcons.Lasso.takeIf { !full }; Tool.Tape -> DotIcons.Tape; Tool.Laser -> DotIcons.Laser; Tool.Pick -> DotIcons.Pipette; Tool.Text -> DotIcons.Text.takeIf { !full }; Tool.Fill -> DotIcons.Fill.takeIf { !full }; else -> null }
             Many(rare ?: DotIcons.Ruler, "Инструменты", kit(settings, view, full, loupe), { toggle(Pop.Kit) }, chosen = rare != null || pop == Pop.Kit || busy || settings.symmetry != Symmetry.None)
             Many(DotIcons.Plus, "Вставить", add, { toggle(Pop.Insert) }, chosen = pop == Pop.Insert)
-            if (settings.tool.colored) { line(); Colors(settings, pop == Pop.Colors, pour) { toggle(Pop.Colors) } }
+            // Цвета всегда на месте: ими и заливают, и возвращаются к перу, а ряд не прыгает от каждого инструмента.
+            line(); Colors(settings, pop == Pop.Colors, pour) { toggle(Pop.Colors) }
             if (full) {
                 line()
-                if (writes || settings.tool == Tool.Shape) Thickness(settings, pop == Pop.Tool) { toggle(Pop.Tool) }
+                Thickness(settings, pop == Pop.Tool, enabled = writes || settings.tool == Tool.Shape) { toggle(Pop.Tool) }
                 SteadyButton(settings, pop == Pop.Steady, roomy) { toggle(Pop.Steady) }
             }
         }
@@ -159,6 +160,7 @@ fun Tools(
 /** Всё, что не поместилось в ряд: кладут на лист, чтобы чертить, и редкие инструменты. */
 private fun kit(settings: InkSettings, view: InkView, full: Boolean, loupe: () -> Unit): List<Option> = buildList {
     if (!full) {
+        add(Option(DotIcons.Lasso, "Лассо", "Или просто обведите и замрите", settings.tool == Tool.Lasso) { settings.tool = Tool.Lasso })
         add(Option(DotIcons.Text, "Текст", "Печатать прямо на листе", settings.tool == Tool.Text) { settings.tool = Tool.Text })
         add(Option(DotIcons.Fill, "Заливка", "Или перетащите цвет из ряда внутрь контура", settings.tool == Tool.Fill) { settings.tool = Tool.Fill })
     }
@@ -200,10 +202,10 @@ private fun RowScope.Colors(settings: InkSettings, on: Boolean, pour: (Int, Offs
     }) {
         AnimatedContent(settings.palette.name, Modifier.graphicsLayer { translationX = pull.value }, transitionSpec = {
             (slideInHorizontally(GLIDE) { it * way } + fadeIn(Motion.sheet)) togetherWith (slideOutHorizontally(GLIDE) { -it * way } + fadeOut(Motion.sheet))
-        }, label = "palette") { name -> Row { for (color in colors(name)) Swatch(color, settings.shade == color, settings.darkPaper, 34) { settings.shade = color } } }
+        }, label = "palette") { name -> Row { for (color in colors(name)) Swatch(color, settings.tool.colored && settings.shade == color, settings.darkPaper, 34) { settings.dip(color) } } }
         if (named) Bubble("Палитра: ${settings.palette.name}")
     }
-    PaletteButton(settings, settings.shade.takeIf { it !in colors(settings.palette.name) }, on, open)
+    PaletteButton(settings, settings.shade.takeIf { settings.tool.colored && it !in colors(settings.palette.name) }, on, open)
 }
 private val GLIDE = spring(Motion.sheet.dampingRatio, Motion.sheet.stiffness, IntOffset.VisibilityThreshold)
 /** Сколько ещё видно имя палитры, когда палец отпустили. */
@@ -233,10 +235,10 @@ private fun PaletteButton(settings: InkSettings, other: Int?, on: Boolean, open:
 
 /** Толщина пера точкой: нажать — ползунки. */
 @Composable
-private fun Thickness(settings: InkSettings, on: Boolean, open: () -> Unit) {
+private fun Thickness(settings: InkSettings, on: Boolean, enabled: Boolean, open: () -> Unit) {
     val c = LocalColors.current
     val sizes = InkSettings.SIZES.getValue(settings.pen)
-    Spot("Толщина и прозрачность", open, Modifier.size(44.dp), chosen = on) {
+    Spot("Толщина и прозрачность", open, Modifier.size(44.dp), enabled, chosen = on) {
         val part = ((settings.size() - sizes.first() * .4f) / (sizes.last() * 1.6f)).coerceIn(0f, 1f)
         // «Чернила» — цветом текста панели: чёрная точка на тёмной панели не видна.
         val color = if (settings.color() == 0) c.ink else Color(settings.color())
@@ -272,7 +274,7 @@ fun NearPalette(settings: InkSettings, doc: InkDocument, picker: Picker, does: (
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             for (color in settings.palette.colors.ifEmpty { InkSettings.PALETTE }.take(5)) {
-                val take = { settings.shade = color; if (!settings.tool.colored) settings.tool = Tool.Write; done() }
+                val take = { settings.dip(color); done() }
                 Box(Modifier.picked(picker, color, take).clip(CircleShape).background(if (picker.under == color) c.panel2 else Color.Transparent)) { Swatch(color, settings.shade == color, settings.darkPaper, 36, take) }
             }
             // Отменять можно подряд: палитра ждёт.

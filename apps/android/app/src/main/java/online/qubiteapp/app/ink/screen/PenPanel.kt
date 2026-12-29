@@ -50,12 +50,13 @@ import online.qubiteapp.app.ui.Unfold
 fun PenPanel(settings: InkSettings, wide: Boolean, check: () -> Unit, close: () -> Unit) = Sheet("Кнопка пера и жесты", close, wide) {
     val c = LocalColors.current
     Choose("Задержать перо на месте", settings.penHold) { settings.penHold = it }
-    Choose("Задержать палец", settings.longPress) { settings.longPress = it }
+    Choose("Держать палец", settings.longPress, held = true) { settings.longPress = it }
+    if (settings.longPress.tool != null && settings.longPress != Deed.Pick || settings.longPress == Deed.Last) QText("«${settings.longPress.title}» — пока держите: палец убрали, и в руке снова прежнее. Сначала прижмите палец, потом подносите перо: когда перо уже рядом, планшет пальцев не видит.", QText.small, c.mute, Modifier.padding(bottom = 8.dp))
     Choose("Коснуться двумя пальцами", settings.twoFingers) { settings.twoFingers = it }
     Choose("Коснуться тремя пальцами", settings.threeFingers) { settings.threeFingers = it }
     Choose("Коснуться четырьмя пальцами", settings.fourFingers) { settings.fourFingers = it }
     QText("Кнопка на стилусе. У некоторых планшетов её забирает сама система — тогда эти две строки не сработают.", QText.small, c.mute, Modifier.padding(top = 12.dp, bottom = 4.dp))
-    Choose("Держать кнопку пера", settings.penButton) { settings.penButton = it }
+    Choose("Держать кнопку пера", settings.penButton, held = true) { settings.penButton = it }
     Choose("Щёлкнуть кнопкой над экраном", settings.penClick) { settings.penClick = it }
     Spacer(Modifier.height(12.dp))
     QButton("Проверить перо: нажим, наклон, задержка", check, Modifier.fillMaxWidth())
@@ -63,11 +64,11 @@ fun PenPanel(settings: InkSettings, wide: Boolean, check: () -> Unit, close: () 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Choose(label: String, now: Deed, pick: (Deed) -> Unit) {
+private fun Choose(label: String, now: Deed, /** Действует, пока держат: только тогда линию есть кому вести. */ held: Boolean = false, pick: (Deed) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Unfold(label, now.title, open, { open = it }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (deed in Deed.entries) Chip(deed.title, deed == now, Role.RadioButton) { pick(deed); open = false }
+            for (deed in Deed.entries) if (held || deed != Deed.Straight) Chip(deed.title, deed == now, Role.RadioButton) { pick(deed); open = false }
         }
     }
 }

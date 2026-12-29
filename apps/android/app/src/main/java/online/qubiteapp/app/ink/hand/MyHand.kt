@@ -60,7 +60,10 @@ object MyHand {
     }
 
     /** Читает примеры — по его цифрам и знакам. */
-    fun sums(context: Context): Sums = read(context).let { it.sums ?: Sums(it.hand, common(context)).also { made -> it.sums = made } }
+    fun sums(context: Context): Sums = sums(context, read(context))
+    private fun sums(context: Context, from: Cache) = from.sums ?: Sums(from.hand, common(context)).also { from.sums = it }
+    /** То же, не дожидаясь только что выученных букв: пример ждать не может. */
+    fun sumsNow(context: Context): Sums = cache?.let { sums(context, it) } ?: sums(context)
 
     /** Прописи режутся на буквы доли секунды, но не на главном потоке. */
     @Synchronized private fun read(context: Context): Cache {
@@ -97,6 +100,8 @@ object MyHand {
 
     /** Учёба и сверка букв никуда не торопятся: перу они мешать не должны. */
     val shade: CoroutineDispatcher = Executors.newSingleThreadExecutor { work -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); work.run() }, "qubite-hand") }.asCoroutineDispatcher()
+    /** Ответа на «=» ждут, глядя на лист: этому — обычный поток, а не самый медленный, где учатся буквам. */
+    val swift: CoroutineDispatcher = Executors.newSingleThreadExecutor { work -> Thread(work, "qubite-sums") }.asCoroutineDispatcher()
     @Volatile private var common: Map<Char, List<Shape>>? = null
     private fun common(context: Context) = common ?: context.assets.open("letters.bin").use { Common.read(it.readBytes()) }.also { common = it }
 

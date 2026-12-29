@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,10 +64,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import java.io.IOException
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.InkSettings
+import online.qubiteapp.app.ink.sync.Reading
 import online.qubiteapp.app.ink.sync.Think
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ink.view.Face
@@ -146,21 +150,24 @@ fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember(cut) { mutableStateOf<String?>(null) }
+    // Прочитано ещё пока писали: показать сразу, а модель тем временем оформит — заголовки, формулы, таблицы.
+    val early by produceState<String?>(null, cut) { value = withContext(Dispatchers.IO) { Reading.known(context, listOf(cut.strokes)).first().takeIf { rows -> rows.isNotEmpty() && rows.all { it.second != null } }?.joinToString("\n") { it.second.orEmpty() } } }
     var error by remember(cut) { mutableStateOf<String?>(null) }
     fun read() { error = null; scope.launch { try { text = Think.ask(context, "markdown", listOf(cut.picture), draft = cut.strokes).text } catch (problem: IOException) { error = problem.message ?: "Нет связи с Qubite" } } }
     LaunchedEffect(cut) { read() }
     Sheet("Печатным текстом", close, wide) {
         // Человек читает 2·x², а LaTeX нужен только в скопированном Markdown.
-        val ready = text?.let(::readable)
+        val ready = (text ?: early)?.let(::readable)
         when {
-            error != null -> { QText(error.orEmpty(), QText.small, c.redInk); Spacer(Modifier.height(12.dp)); QButton("Повторить", ::read) }
+            error != null && ready == null -> { QText(error.orEmpty(), QText.small, c.redInk); Spacer(Modifier.height(12.dp)); QButton("Повторить", ::read) }
             ready == null -> { QText("Читаю почерк…", QText.small, c.mute); Thinking() }
             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { SelectionContainer { QText(ready, QText.body, c.ink) } }
+                if (text == null && error == null) QText("Оформляю: заголовки, формулы, таблицы…", QText.small, c.mute)
                 QButton("Вставить под рукописью", { view.insertText(cut.page, cut.area, ready); close() }, Modifier.fillMaxWidth(), ButtonKind.Fill)
                 QButton("Заменить рукопись", { view.insertText(cut.page, cut.area, ready, cut.ids); close() }, Modifier.fillMaxWidth())
                 QButton("Скопировать Markdown", {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Рукопись", text)); close()
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Рукопись", text ?: ready)); close()
                 }, Modifier.fillMaxWidth())
             }
         }

@@ -140,11 +140,12 @@ private fun Modifier.surface(shape: Shape): Modifier {
     return clip(shape).background(c.panel).border(1.dp, c.line, shape).pointerInput(Unit) { detectTapGestures { } }
 }
 
-/** Шапка окна или панели: название, свои кнопки, крестик. */
+/** Шапка окна или панели: название, свои кнопки, крестик. [back] — шаг назад внутри окна. */
 @Composable
-fun Head(title: String, close: () -> Unit, closing: String = "Закрыть", extra: @Composable RowScope.() -> Unit = {}) {
+fun Head(title: String, close: () -> Unit, closing: String = "Закрыть", back: (() -> Unit)? = null, extra: @Composable RowScope.() -> Unit = {}) {
     val c = LocalColors.current
     Row(LocalGrip.current.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(DotIcons.Back, "Назад", back, Modifier.offset(x = (-12).dp))
         QText(title, QText.window, c.ink, Modifier.weight(1f), maxLines = 2)
         extra()
         IconButton(DotIcons.Close, closing, close, Modifier.offset(x = 12.dp), tint = c.dim)
@@ -153,14 +154,14 @@ fun Head(title: String, close: () -> Unit, closing: String = "Закрыть", e
 
 /**
  * Окно, как `Sheet` на сайте: на планшете вырастает по центру, на телефоне выезжает снизу. Смахнули вниз, нажали мимо
- * или «Назад» — закрылось. [foot] — главная кнопка под прокруткой. Класть в [Keep], чтобы оно уходило, а не пропадало.
+ * или «Назад» — закрылось. [foot] — главная кнопка под прокруткой, [back] — шаг назад внутри окна. Класть в [Keep], чтобы оно уходило, а не пропадало.
  */
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, wide: Boolean, foot: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Window(onClose, wide, Modifier.semantics { paneTitle = title }) { most ->
+fun Sheet(title: String, onClose: () -> Unit, wide: Boolean, foot: (@Composable ColumnScope.() -> Unit)? = null, back: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Window(onClose, wide, Modifier.semantics { paneTitle = title }) { most ->
     val side = if (wide) 24.dp else 16.dp; val end = if (wide) Modifier else Modifier.navigationBarsPadding()
     Column(Modifier.heightIn(max = most)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).then(if (foot == null) end else Modifier).padding(side, if (wide) 8.dp else 16.dp, side, if (foot == null) 24.dp else 8.dp)) {
-            Head(title, onClose)
+            Head(title, onClose, back = back)
             Spacer(Modifier.height(8.dp))
             content()
         }

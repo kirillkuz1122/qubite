@@ -46,6 +46,8 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         val tall = grown.filterNot { b -> grown.any { abs(it.cx - b.cx) < tallest * 2 && b.height < it.height * .85f && it.bottom - b.bottom > it.height * .42f } }.ifEmpty { grown }; val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
         // Строка бывает наклонной: верх и низ у каждого места свои — по ближним высоким знакам.
         fun level(at: Float, of: (Box) -> Float): Float { var sum = 0f; var weight = 0f; for (b in tall) { val d = (at - b.cx) / (high * 2); val w = exp(-d * d) + 1e-6f; sum += w * of(b); weight += w }; return sum / weight }
+        // Самый широкий просвет строки, в ростах цифры: записи разделяет он, а не случайная щель между цифрами.
+        var wide = 0f; run { var right = Float.MAX_VALUE; for (b in boxes.sortedBy { it.left }) { wide = max(wide, (b.left - right) / high); right = if (right == Float.MAX_VALUE) b.right else max(right, b.right) } }
         val ways = Array(m + 1) { ArrayList<Way>() }; ways[0] += Way("", 0f, null)
         for (from in 0 until m) {
             if (ways[from].size > BEAM) { val best = ways[from].sortedBy { it.cost }.take(BEAM); ways[from].clear(); ways[from] += best }
@@ -58,7 +60,13 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                 for (way in ways[from]) {
                     // Знаки стоят рядом, а не друг на друге.
                     val over = way.box?.let { ((it.right - box.left) / min(it.width, box.width).coerceAtLeast(high * .1f)).coerceIn(0f, 1f) } ?: 0f
-                    for (sign in signs) ways[from + count] += Way(way.text + sign.text, way.cost + sign.cost * count + .05f + (if (over > .35f) .5f * over else 0f) + rule(way.text, sign.text, whole), if (sign.text.isEmpty()) way.box else box)
+                    // Через просвет — может быть, уже другая запись: «x = 5   2x + 2 =».
+                    val apart = way.box?.let { (box.left - it.right) / high } ?: 0f; val split = apart > NEXT && '=' in way.text.substringAfterLast(STOP)
+                    for (sign in signs) {
+                        val to = if (sign.text.isEmpty()) way.box else box; val cost = way.cost + sign.cost * count + .05f + if (over > .35f) .5f * over else 0f
+                        ways[from + count] += Way(way.text + sign.text, cost + rule(way.text, sign.text, whole) + if (split) .3f * (apart - NEXT) else 0f, to)
+                        if (split && sign.text.isNotEmpty()) ways[from + count] += Way(way.text + STOP + sign.text, cost + rule("", sign.text, whole) + .4f * max(0f, wide - apart), to)
+                    }
                 }
             }
         }
@@ -157,7 +165,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         val c = next[0]; val power = c == '^' || c in UP
         val last = text.lastOrNull() ?: return if (power || c in "·:/=,)") .8f else 0f
         return when {
-            last == '=' -> if (!whole) 1.2f else if (power || c in "+·:/=,)") .8f else 0f
+            last == '=' -> if (!whole && !NAMED.containsMatchIn(text)) 1.2f else if (power || c in "+·:/=,)") .8f else 0f
             c == ',' -> if (last.isDigit() && ',' !in text.takeLastWhile { it.isDigit() || it == ',' }) 0f else .8f
             last == ',' -> if (c.isDigit()) 0f else .8f
             power -> if (last in UP && c in UP) 0f else if (last.isLetterOrDigit() || last == ')') .1f else .8f
@@ -178,9 +186,12 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                 min(first.right, second.right) - max(first.left, second.left) > .35f * min(first.width, second.width) && abs(first.cy - second.cy) in wide * .12f..wide * 1.3f
         }
 
-        /** Пример слева от знака [mark]: штрихи той же строки, пока между ними нет дыры. По порядку письма, как в [all]. */
-        fun before(mark: List<InkStroke>, all: List<InkStroke>): List<InkStroke> {
-            val sign = mark.map { it.tight }.reduce(Box::union); var high = max(sign.width, sign.height) * 1.2f; var middle = sign.cy; var left = sign.left
+        /**
+         * Пример слева от знака [mark]: штрихи той же строки, пока между ними нет дыры. По порядку письма, как в [all]. [least] — рост
+         * цифр, если сам знак мал: по точке его не узнать.
+         */
+        fun before(mark: List<InkStroke>, all: List<InkStroke>, least: Float = 0f): List<InkStroke> {
+            val sign = mark.map { it.tight }.reduce(Box::union); var high = max(max(sign.width, sign.height) * 1.2f, least); var middle = sign.cy; var left = sign.left
             val out = HashSet<InkStroke>(); val tall = ArrayList<Float>()
             for (s in all.filter { it !in mark && it.tight.left < sign.left }.sortedByDescending { it.tight.right }) {
                 val b = s.tight
@@ -193,6 +204,22 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             return all.filter { it in out }
         }
 
+        /** Строка — по записям: между ними широкий просвет. */
+        fun phrases(row: List<InkStroke>): List<List<InkStroke>> {
+            val tall = row.map { it.tight.height }.sorted().let { it.getOrNull(it.size * 3 / 4) } ?: return emptyList()
+            val out = ArrayList<ArrayList<InkStroke>>(); var right = Float.NEGATIVE_INFINITY
+            for (s in row.sortedBy { it.tight.left }) { val b = s.tight; if (b.left - right > tall * 1.5f) out += ArrayList<InkStroke>(); out.last() += s; right = max(right, b.right) }
+            return out.map { part -> val ids = part.mapTo(HashSet()) { it.id }; row.filter { it.id in ids } }
+        }
+        /** Есть ли среди штрихов знак «=»: его пишут двумя чертами подряд. */
+        fun equal(row: List<InkStroke>) = (1 until row.size).any { equals(row[it - 1], row[it]) }
+
+        /** Между записями одной строки. */
+        const val STOP = ';'
+        /** Просвет, в ростах цифры, с которого может начаться новая запись. */
+        private const val NEXT = .5f
+        /** «x =»: за таким «=» идёт число, а не ответ. */
+        private val NAMED = Regex("""(^|;)\p{L}=$""")
         private const val DIGITS = "0123456789"
         private const val UP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
         /** В тетради умножают точкой: крестик — почти всегда плюс, и умножением он читается, только если наклонён точно как «×». */
