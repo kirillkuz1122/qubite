@@ -230,17 +230,31 @@ export function DriveFileBody({
   }
 
   // У гостя имя, размер и «Скачать» уже стоят над файлом: повторять их незачем.
+  const thumb = source.picture(item, false);
+  const preview =
+    thumb && broken !== thumb ? (
+      <img
+        className={`${p}-other-preview`}
+        src={thumb}
+        alt={`Превью: ${item.name}`}
+        draggable={false}
+        onError={() => setBroken(thumb)}
+      />
+    ) : (
+      <DotIcon name={KIND_ICON[kind]} size={64} />
+    );
+
   if (look === 'shared') {
     return (
       <div className="drive-shared-other">
-        <DotIcon name={KIND_ICON[kind]} size={64} />
+        {preview}
         <p>Такой файл здесь не открыть — скачайте его</p>
       </div>
     );
   }
   return (
     <div className="drive-viewer-other">
-      <DotIcon name={KIND_ICON[kind]} size={64} />
+      {preview}
       <p className="drive-viewer-other-name">{item.name}</p>
       <p className="drive-viewer-other-size">{sizeText(item.size)}</p>
       <a className="q-btn q-fill" href={source.content(item, true)} download={item.name}>

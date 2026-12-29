@@ -964,7 +964,7 @@ async fn finish_upload(state: &AppState, id: Uuid) -> Result<(), ApiError> {
 
     let head = done.head();
     let mime = mime_of(&row.name, &head);
-    let look = look_of(&mime);
+    let look = if size == 0 { "none" } else { look_of(&mime) };
     let mut tx = conn.begin().await.map_err(db_error)?;
     // Отмена могла убрать строку, пока шла проверка: тогда файл не заводим.
     let still: Option<String> =
@@ -978,7 +978,9 @@ async fn finish_upload(state: &AppState, id: Uuid) -> Result<(), ApiError> {
     }
     sqlx::query(
         "INSERT INTO drive_blobs (sha256, size, look) VALUES ($1, $2, $3) \
-         ON CONFLICT (sha256) DO NOTHING",
+         ON CONFLICT (sha256) DO UPDATE \
+         SET look = 'wait', look_tries = 0, look_error = NULL \
+         WHERE drive_blobs.look = 'none' AND EXCLUDED.look = 'wait'",
     )
     .bind(actual.0.as_slice())
     .bind(row.size)
@@ -1245,6 +1247,13 @@ fn by_head(head: &[u8]) -> Option<&'static str> {
 fn office_mime(ext: &str) -> Option<&'static str> {
     match ext {
         "docx" => Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+        "xlsx" => Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "pptx" => Some("application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        "odt" => Some("application/vnd.oasis.opendocument.text"),
+        "ods" => Some("application/vnd.oasis.opendocument.spreadsheet"),
+        "odp" => Some("application/vnd.oasis.opendocument.presentation"),
+        "rtf" => Some("application/rtf"),
+        "epub" => Some("application/epub+zip"),
         _ => None,
     }
 }
@@ -1291,18 +1300,33 @@ fn by_extension(ext: &str) -> Option<&'static str> {
         "zip" => "application/zip",
         "md" => "text/markdown",
         "csv" => "text/csv",
-        "txt" | "log" => "text/plain",
+        "txt" | "log" | "ini" | "conf" | "toml" | "yaml" | "yml" | "rs" | "py" | "ts" | "tsx"
+        | "js" | "jsx" | "css" | "sql" | "sh" | "kt" | "java" | "c" | "cpp" | "h" | "go"
+        | "tex" => "text/plain",
+        "xml" => "application/xml",
         "json" => "application/json",
         _ => return None,
     })
 }
 
-/// Что разбирать службе превью: картинки, видео, PDF и звук; прочее — нечего.
+/// Что разбирать службе превью: медиа, PDF, текст, код, офисные документы и ZIP;
+/// неизвестные бинарники служба быстро переведёт в `none`.
 fn look_of(mime: &str) -> &'static str {
     if mime.starts_with("image/")
         || mime.starts_with("video/")
         || mime.starts_with("audio/")
-        || mime == "application/pdf"
+        || mime.starts_with("text/")
+        || matches!(
+            mime,
+            "application/pdf"
+                | "application/json"
+                | "application/xml"
+                | "application/rtf"
+                | "application/zip"
+                | "application/epub+zip"
+        )
+        || mime.starts_with("application/vnd.openxmlformats-officedocument.")
+        || mime.starts_with("application/vnd.oasis.opendocument.")
     {
         "wait"
     } else {
@@ -1394,7 +1418,15 @@ mod tests {
         );
         assert_eq!(
             mime_of("таблица.xlsx", b"PK\x03\x04...."),
-            "application/zip"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        assert_eq!(
+            mime_of("презентация.pptx", b"PK\x03\x04...."),
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        );
+        assert_eq!(
+            mime_of("отчёт.odt", b"PK\x03\x04...."),
+            "application/vnd.oasis.opendocument.text"
         );
         assert_eq!(
             mime_of("отчёт.docx", b"PK\x03\x04...."),
@@ -1413,7 +1445,7 @@ mod tests {
     }
 
     #[test]
-    fn look_waits_only_for_media() {
+    fn look_waits_for_media_and_documents() {
         for mime in [
             "image/png",
             "image/heic",
@@ -1426,17 +1458,20 @@ mod tests {
             "audio/ogg",
             "audio/mp4",
             "application/pdf",
+            "text/plain",
+            "text/markdown",
+            "text/csv",
+            "application/json",
+            "application/xml",
+            "application/rtf",
+            "application/zip",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.oasis.opendocument.text",
         ] {
             assert_eq!(look_of(mime), "wait", "{mime}");
         }
-        for mime in [
-            "text/plain",
-            "text/markdown",
-            "application/zip",
-            "application/octet-stream",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        ] {
-            assert_eq!(look_of(mime), "none", "{mime}");
-        }
+        assert_eq!(look_of("application/octet-stream"), "none");
     }
 }

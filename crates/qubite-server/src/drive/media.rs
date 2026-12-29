@@ -39,6 +39,7 @@ use uuid::Uuid;
 use super::{
     Drive,
     content::{WantedRange, parse_range},
+    doc_preview::{self, DocPreview},
     store::{Part, Place, Store, StoreError},
 };
 
@@ -764,7 +765,30 @@ async fn look_file(
             let input = stage(drive, job, work, "input.pdf").await?;
             pdf_outcome(drive, programs, job, &input, work).await
         }
+        Sniff::Zip => {
+            if job.size > doc_preview::MAX_DOC_BYTES {
+                return Ok(Outcome::None);
+            }
+            let bytes = read_prefix(drive, job, doc_preview::MAX_DOC_BYTES).await?;
+            let preview = tokio::task::spawn_blocking(move || doc_preview::preview_zip(&bytes))
+                .await
+                .map_err(|error| Why::Env(format!("разбор документа: {error}")))?;
+            match preview {
+                Some(preview) => doc_outcome(drive, programs, job, preview, work).await,
+                None => Ok(Outcome::None),
+            }
+        }
         Sniff::Media | Sniff::Unknown => {
+            if kind == Sniff::Unknown && !head.contains(&0) {
+                let sample = if job.size <= SNIFF_LIMIT {
+                    head
+                } else {
+                    read_prefix(drive, job, doc_preview::MAX_TEXT_HEAD).await?
+                };
+                if let Some(preview) = doc_preview::preview_text(&sample) {
+                    return doc_outcome(drive, programs, job, preview, work).await;
+                }
+            }
             let probed = match probe(drive, programs, job).await {
                 Ok(probed) => probed,
                 Err(error) if kind == Sniff::Unknown && matches!(error, Why::File(_)) => {
@@ -803,15 +827,19 @@ fn check_temp_size(size: u64) -> std::result::Result<(), Why> {
 }
 
 async fn read_head(drive: &Drive, job: &Job) -> std::result::Result<Vec<u8>, Why> {
+    read_prefix(drive, job, SNIFF_LIMIT).await
+}
+
+async fn read_prefix(drive: &Drive, job: &Job, limit: u64) -> std::result::Result<Vec<u8>, Why> {
     if job.size == 0 {
         return Ok(Vec::new());
     }
-    let count = job.size.min(SNIFF_LIMIT);
+    let count = job.size.min(limit);
     let opened = drive
         .store
         .open(Place::whole(job.sha), Some(0..count))
         .await?;
-    let body = axum::body::to_bytes(opened.body, SNIFF_LIMIT as usize)
+    let body = axum::body::to_bytes(opened.body, count as usize)
         .await
         .map_err(|_| {
             Why::Store(StoreError::Offline(
@@ -886,6 +914,8 @@ async fn put_file(
 enum Sniff {
     Image(ImageKind),
     Pdf,
+    /// ZIP-архив или офисный документ (DOCX, XLSX, PPTX, ODF, EPUB).
+    Zip,
     /// Известный контейнер, который разбирает ffprobe.
     Media,
     Unknown,
@@ -910,6 +940,9 @@ fn sniff(bytes: &[u8]) -> Sniff {
     }
     if bytes.windows(5).take(1024).any(|window| window == b"%PDF-") {
         return Sniff::Pdf;
+    }
+    if doc_preview::is_zip(bytes) {
+        return Sniff::Zip;
     }
     if is_media(bytes) {
         return Sniff::Media;
@@ -1123,6 +1156,45 @@ async fn pdf_outcome(
         large: true,
         width: header.width.and_then(|value| i32::try_from(value).ok()),
         height: header.height.and_then(|value| i32::try_from(value).ok()),
+        taken_at: None,
+    })
+}
+
+async fn doc_outcome(
+    drive: &Drive,
+    programs: &Programs,
+    job: &Job,
+    preview: DocPreview,
+    work: &Path,
+) -> std::result::Result<Outcome, Why> {
+    let input = match preview {
+        DocPreview::Image { ext, bytes } => {
+            let path = work.join(format!("doc-thumb{ext}"));
+            tokio::fs::write(&path, bytes)
+                .await
+                .map_err(|error| Why::Env(format!("временный файл: {error}")))?;
+            path
+        }
+        DocPreview::Svg(svg) => {
+            let path = work.join("doc-card.svg");
+            tokio::fs::write(&path, svg.as_bytes())
+                .await
+                .map_err(|error| Why::Env(format!("временный файл: {error}")))?;
+            path
+        }
+    };
+    let small = work.join("small.webp");
+    if let Err(error) = thumbnail(programs, &input, &small, SMALL_SIZE).await {
+        if matches!(error, Why::File(_)) {
+            return Ok(Outcome::None);
+        }
+        return Err(error);
+    }
+    put_file(drive, job.sha, Part::Small, &small).await?;
+    Ok(Outcome::Image {
+        large: false,
+        width: None,
+        height: None,
         taken_at: None,
     })
 }
@@ -2286,6 +2358,7 @@ mod tests {
         let mut too_late = vec![b' '; 1100];
         too_late.extend_from_slice(b"%PDF-1.4");
         assert_eq!(sniff(&too_late), Sniff::Unknown);
+        assert_eq!(sniff(b"PK\x03\x04rest"), Sniff::Zip);
         assert_eq!(sniff(b"hello world"), Sniff::Unknown);
     }
 

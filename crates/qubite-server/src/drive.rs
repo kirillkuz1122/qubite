@@ -12,6 +12,7 @@
 pub mod archive;
 pub mod content;
 pub mod disk;
+pub mod doc_preview;
 pub mod items;
 pub mod keeper;
 pub mod links;
