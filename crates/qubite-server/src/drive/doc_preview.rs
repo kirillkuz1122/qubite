@@ -330,6 +330,7 @@ fn strip_rtf(input: &str) -> String {
     let mut skip_depth: Option<usize> = None;
     let mut depth = 0usize;
     let mut codepage: u16 = 1252;
+    let mut uc_skip: usize = 1;
     while i < bytes.len() && out.len() < 4096 {
         match bytes[i] {
             b'{' => {
@@ -400,6 +401,10 @@ fn strip_rtf(input: &str) -> String {
                         && let Ok(cp) = num.parse::<u16>()
                     {
                         codepage = cp;
+                    } else if word == "uc"
+                        && let Ok(count) = num.parse::<usize>()
+                    {
+                        uc_skip = count.min(8);
                     } else if skip_depth.is_none() {
                         if word == "par" || word == "line" {
                             out.push('\n');
@@ -417,9 +422,27 @@ fn strip_rtf(input: &str) -> String {
                             {
                                 out.push(ch);
                             }
-                            // После \uN в RTF идёт один запасной символ (обычно `?`).
-                            if i < bytes.len() && bytes[i] == b'?' {
-                                i += 1;
+                            // После \uN в RTF идёт `uc_skip` запасных символов (`?`, `\'cf` и т.п.).
+                            for _ in 0..uc_skip {
+                                if i >= bytes.len() || matches!(bytes[i], b'{' | b'}') {
+                                    break;
+                                }
+                                if bytes[i] == b'\\' {
+                                    if bytes.get(i + 1) == Some(&b'\'')
+                                        && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit)
+                                        && bytes.get(i + 3).is_some_and(u8::is_ascii_hexdigit)
+                                    {
+                                        i += 4;
+                                    } else if let Some(ch) = input[i + 1..].chars().next() {
+                                        i += 1 + ch.len_utf8();
+                                    } else {
+                                        i = bytes.len();
+                                    }
+                                } else if let Some(ch) = input[i..].chars().next() {
+                                    i += ch.len_utf8();
+                                } else {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -1354,6 +1377,14 @@ mod tests {
         };
         assert!(rtf_cp1251.contains(">RTF<"));
         assert!(rtf_cp1251.contains("Привет"));
+
+        // Запасные `\'xx` после `\uN` пропускаются по `\ucN` и не удваивают буквы.
+        let Some(DocPreview::Svg(rtf_unicode)) = preview_text(
+            br"{\rtf1\ansi\ansicpg1251 \u1055\'cf\u1088\'f0\u1080\'e8\u1074\'e2\u1077\'e5\u1090\'f2}",
+        ) else {
+            panic!("expected unicode rtf svg");
+        };
+        assert!(rtf_unicode.contains(">Привет<"), "{rtf_unicode}");
 
         // Встроенная картинка `{\pict ...}` пропускается и не вытесняет текст документа.
         let rtf_with_pict = format!(
