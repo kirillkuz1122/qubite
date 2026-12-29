@@ -138,7 +138,7 @@ fun InkView.paste(x: Float = width / 2f, y: Float = (height + topInset) / 2f) {
     val items = regrouped(InkClipboard.items).map { it.moved(ux(page, x) - box.cx, uy(page, y) - box.cy).let { m -> m.at(m.place.copy(layer = page.layer, locked = false)) } }
     select(null)
     add(page, items)
-    selection = Selection(page, items)
+    selection = Selection(page, items); pasted = items.map { it.id }; InkClipboard.touch()
     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 }
 

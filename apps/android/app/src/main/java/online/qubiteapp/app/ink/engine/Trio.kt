@@ -1,6 +1,7 @@
 package online.qubiteapp.app.ink.engine
 
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Щипок тремя пальцами или всей рукой: развели — вставить, свели — скопировать. Судим по всему жесту, когда пальцы
@@ -37,5 +38,27 @@ class Trio(private val least: Float) {
     companion object {
         /** С этого места жест виден на экране и это уже не касание. */
         const val SEEN = .3f
+    }
+}
+
+/** Палец лёг на экран: когда и где, px. */
+class Landing(val time: Long, val x: Float, val y: Float)
+
+/**
+ * Щипок, который забрал сам планшет. У Lenovo, если три пальца легли почти разом, касание уходит системе, под её жест тремя пальцами:
+ * лист видит два пальца и отмену через миг после них (записи владельца 29.12.2026: так пропадали 35 щипков из 42). Что пальцы делали
+ * дальше, уже не узнать, но что это был щипок — видно, а что он значил, подскажет обстановка: см. `InkView.regain`.
+ */
+object Stolen {
+    /** [x], [y] — середина пальцев, [apart] — как далеко они от неё легли: сводят издалека, а разводят сложенные вместе. */
+    class Place(val x: Float, val y: Float, val apart: Float)
+    /** Дольше стольких мс система не думает; отмена позже — это уже перо, ладонь или край экрана. */
+    private const val TAKEN_MS = 60L
+
+    /** [landed] — пальцы по порядку, [cancelled] — когда касание отменили. null — не щипок. */
+    fun place(landed: List<Landing>, cancelled: Long): Place? {
+        if (landed.size < 2 || cancelled - landed.first().time > TAKEN_MS) return null
+        val x = landed.map { it.x }.average().toFloat(); val y = landed.map { it.y }.average().toFloat()
+        return Place(x, y, landed.map { hypot(it.x - x, it.y - y) }.average().toFloat())
     }
 }

@@ -257,6 +257,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         view.onSelection = { selection = it }
         view.onViewport = { p, z -> page = p; zoom = z }
         view.onNote = { say(it) }
+        view.onOffer = { x, y -> said = Said("Вставить сюда скопированное раньше?", label = "Вставить") { view.paste(x, y) } }
         view.onCopied = { said = Said("Скопировано. Разведите три пальца там, куда вставить", label = "Вставить") { view.paste() } }
         // Взялись за лист — окошко инструмента больше не нужно. Ползунки графика ждут: сам график ещё двигают.
         view.onHand = { writes -> near = null; menus.open = null; if (typing == null) hush(); if (pop != null && (writes || pop != Pop.Graph)) pop = null }

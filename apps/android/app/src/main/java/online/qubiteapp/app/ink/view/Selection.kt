@@ -2,6 +2,7 @@ package online.qubiteapp.app.ink.view
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.os.SystemClock
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.InkItem
@@ -51,6 +52,14 @@ object InkClipboard {
     /** Из какой тетради: у картинок там лежат файлы. */
     var from = ""
         private set
+    /** Когда копировали или вставляли в последний раз. */
+    private var used = 0L
+    /** Скопировали только что: щипок сейчас почти наверняка про это. */
+    val fresh get() = items.isNotEmpty() && SystemClock.elapsedRealtime() - used < FRESH_MS
     val box get() = items.box()
-    fun put(next: List<InkItem>, notebook: String) { items = next; from = notebook }
+    fun put(next: List<InkItem>, notebook: String) { items = next; from = notebook; touch() }
+    fun touch() { used = SystemClock.elapsedRealtime() }
+    /** Именно это уже скопировано. */
+    fun holds(some: List<InkItem>) = some.map { it.id } == items.map { it.id }
+    private const val FRESH_MS = 180_000L
 }
