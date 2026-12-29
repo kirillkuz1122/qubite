@@ -106,7 +106,7 @@ async fn seed_file(
 
 #[tokio::test]
 async fn drive_tools_require_grant_and_isolate_accounts() {
-    let db = TestDb::new().await.unwrap();
+    let (test_db, db) = TestDb::migrated().await;
     let pool = db.pool();
 
     let no_drive = person(pool, "nodrive@example.com", &["agent"]).await;
@@ -172,11 +172,12 @@ async fn drive_tools_require_grant_and_isolate_accounts() {
         .await,
         Err(Error::NotFound)
     ));
+    test_db.drop_db().await;
 }
 
 #[tokio::test]
 async fn drive_tools_lifecycle_read_guards_and_revert() {
-    let db = TestDb::new().await.unwrap();
+    let (test_db, db) = TestDb::migrated().await;
     let pool = db.pool();
 
     let account = person(pool, "kirill-drive@example.com", &["agent", drive::MODULE]).await;
@@ -449,4 +450,5 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
             .await
             .unwrap();
     assert!(study_trashed);
+    test_db.drop_db().await;
 }
