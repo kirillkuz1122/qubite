@@ -185,8 +185,8 @@ jobs:
         with:
           name: web-dist
           path: apps/web/dist
-      - name: Браузер (chromium)
-        run: pnpm --filter @qubite/web exec playwright install --with-deps chromium
+      - name: Браузеры (chromium и firefox)
+        run: pnpm --filter @qubite/web exec playwright install --with-deps chromium firefox
       # Те же экраны под настоящей CSP из deploy/pi/qubite.caddy (SEC-002, DS-013).
       - name: Сайт под настоящей CSP
         run: pnpm --filter @qubite/web e2e:csp

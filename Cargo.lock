@@ -1871,6 +1871,7 @@ dependencies = [
  "qubite-testkit",
  "reqwest",
  "rpassword",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

@@ -1,7 +1,12 @@
 package online.qubiteapp.app
 
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.time.Instant
 import java.util.UUID
+import online.qubiteapp.app.ink.sync.ApiException
 import online.qubiteapp.app.shell.Ahead
 import online.qubiteapp.app.shell.BellItem
 import online.qubiteapp.app.shell.BellPlan
@@ -81,5 +86,26 @@ class ShellTest {
         assertNull("кириллицы нет — спросим Android", Downloads.nameOf("attachment; filename=\"file.pdf\"")); assertNull(Downloads.nameOf(null)); assertNull(Downloads.nameOf("filename*=UTF-8''%zz"))
         assertEquals("из папки не выйти", ".. .. x.txt", Downloads.clean("../../x.txt")); assertEquals("Файл", Downloads.clean(" // "))
         Downloads.clean("я".repeat(300) + ".jpeg").let { assertEquals(120, it.length); assertTrue(it.endsWith("я.jpeg")) }
+    }
+
+    @Test fun oldShareFoldersAreClearedButFreshAndExportsStay() {
+        val root = File.createTempFile("qubite-share", "").apply { delete(); mkdirs() }
+        try {
+            val old = File(root, UUID.randomUUID().toString()).apply { mkdirs(); File(this, "старый.pdf").writeText("pdf"); setLastModified(1_000) }
+            val fresh = File(root, UUID.randomUUID().toString()).apply { mkdirs(); setLastModified(99_000) }
+            val photo = File(root, "photo.jpg").apply { writeText("jpg"); setLastModified(1_000) }
+            Downloads.clearOld(root, now = 100_000L, stale = 50_000L)
+            assertFalse("старая папка открытия удалена", old.exists())
+            assertTrue("свежая папка открытия цела", fresh.exists())
+            assertTrue("фото камеры цело", photo.exists())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun openErrorSaysWhatWentWrong() {
+        assertEquals("Файл не найден", Downloads.openError(ApiException(404, "not_found", "Файл не найден")))
+        assertEquals("Не удалось сохранить файл на планшете", Downloads.openError(IOException("write failed: ENOSPC (No space left on device)")))
+        assertEquals("Не удалось сохранить файл на планшете", Downloads.openError(FileNotFoundException("/cache/share/a.pdf.tmp: open failed: EACCES (Permission denied)")))
+        assertEquals("Не удалось сохранить файл на планшете", Downloads.openError(IOException("не удалось сохранить файл")))
+        assertEquals("Нет связи с Qubite. Попробуйте ещё раз.", Downloads.openError(SocketTimeoutException("timeout")))
     }
 }

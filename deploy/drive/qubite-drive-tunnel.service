@@ -1,0 +1,37 @@
+# Туннель к хранилищу Диска: 127.0.0.1:18089 на этом сервере → кладовщик 127.0.0.1:9290 на хранилище.
+#
+# Слушает только localhost: наружу туннель ничего не отдаёт, а у хранилища открыт лишь SSH.
+# Настройки подключения и ключ лежат в /etc/qubite/drive-tunnel (владелец qubite:qubite, 0600),
+# их готовит владелец по README. В ssh_config описан Host storage-drive: адрес хранилища,
+# пользователь drive-tunnel, свой ключ id_ed25519 и known_hosts.
+[Unit]
+Description=Qubite: туннель к хранилищу Диска
+After=network-online.target
+Wants=network-online.target
+# Хранилище может лежать сутками: не сдаваться после пяти попыток, а ждать его.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=qubite
+Group=qubite
+# -N — без команд на той стороне, -L — только эта переброска.
+# ExitOnForwardFailure: не занять 18089 — выйти и перезапуститься, а не работать без туннеля.
+# ServerAlive: заметить мёртвое соединение и переподключиться. BatchMode: не спрашивать пароль.
+# -F — свой конфиг с Host storage-drive; ключ и known_hosts там же, -o лишь дублирует важное.
+ExecStart=/usr/bin/ssh -N -F /etc/qubite/drive-tunnel/ssh_config -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o IdentitiesOnly=yes -L 127.0.0.1:18089:127.0.0.1:9290 storage-drive
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+MemoryMax=32M
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

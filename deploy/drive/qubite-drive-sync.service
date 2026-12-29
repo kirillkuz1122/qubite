@@ -1,0 +1,26 @@
+# Догоняет кладовщика на хранилище до версии сервера. Это таймер, а не ExecStartPost у
+# qubite-serve: недоступное хранилище не должно задерживать или ронять запуск сайта.
+[Unit]
+Description=Qubite Диск: обновить кладовщика на хранилище
+After=network-online.target qubite-serve.service
+Wants=network-online.target
+ConditionPathExists=/opt/qubite/bin/qubite-drive-install
+ConditionPathExists=/etc/qubite/pi.env
+
+[Service]
+Type=oneshot
+# После обновления сервера ссылка /opt/qubite/current меняется, а уже запущенная служба превью
+# продолжает работать со старым бинарником. Сверяем sha256 процесса превью с current и
+# перезапускаем только при отличии — не каждые 5 минут, чтобы не обрывать сборку превью.
+# Ждём, пока новый бинарник возьмёт и qubite-serve: так миграции базы уже позади.
+# $$ — литеральный $ для sh (systemd сам подставляет переменные окружения в Exec-строки).
+ExecStartPre=-/bin/sh -c 'p=$$(systemctl show -p MainPID --value qubite-drive-media.service); s=$$(systemctl show -p MainPID --value qubite-serve.service); test -n "$$p" && test "$$p" -gt 1 && test -e /proc/$$p/exe || exit 0; test -n "$$s" && test "$$s" -gt 1 && test -e /proc/$$s/exe || exit 0; cur=$$(sha256sum /opt/qubite/current/bin/qubite 2>/dev/null | cut -d" " -f1); srv=$$(sha256sum /proc/$$s/exe 2>/dev/null | cut -d" " -f1); med=$$(sha256sum /proc/$$p/exe 2>/dev/null | cut -d" " -f1); test -n "$$cur" && test "$$srv" = "$$cur" && test -n "$$med" && test "$$med" != "$$cur" && systemctl restart qubite-drive-media.service; exit 0'
+ExecStart=/opt/qubite/bin/qubite-drive-install --if-changed
+TimeoutStartSec=10min
+
+Slice=qubite.slice
+Nice=15
+CPUWeight=10
+IOWeight=10
+IOSchedulingClass=idle
+OOMScoreAdjust=700
