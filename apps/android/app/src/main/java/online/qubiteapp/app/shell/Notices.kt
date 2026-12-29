@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -26,10 +27,14 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.io.IOException
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -85,6 +90,12 @@ object Notices {
     private val lock = Mutex()
     /** Сайт на экране: там сообщение покажет сам колокольчик. */
     @Volatile var watching = false
+    @Volatile private var pendingTestId: String? = null
+    @Volatile private var pendingTestAt: Long = 0L
+    private val updates = MutableStateFlow(0)
+    /** Растёт, когда изменилось состояние уведомлений или пришёл замер пробного. */
+    val changed: StateFlow<Int> = updates
+    private fun bump() { updates.value++ }
 
     private fun prefs(context: Context) = context.getSharedPreferences("notices", Context.MODE_PRIVATE)
     /** Человек включил, но Android может быть против — см. [allowed]. */
@@ -92,14 +103,58 @@ object Notices {
     fun allowed(context: Context) = NotificationManagerCompat.from(context).areNotificationsEnabled()
     /** Спросить про уведомления можно один раз; дальше — только из настроек. */
     fun ask(context: Context): Boolean = !prefs(context).contains("on")
+    /** Живая связь в фоне (WebSocket); по умолчанию включена вместе с уведомлениями. */
+    fun liveWanted(context: Context): Boolean = prefs(context).getBoolean("live", true)
+    fun setLive(context: Context, on: Boolean) {
+        val app = context.applicationContext
+        prefs(app).edit { putBoolean("live", on) }
+        LiveService.sync(app)
+        bump()
+    }
+    /** Когда в последний раз приходило уведомление (ISO-8601 UTC). */
+    fun lastIso(context: Context): String? = prefs(context).getLong("last_at", 0L).takeIf { it > 0L }?.let { Instant.ofEpochMilli(it).toString() }
+    /** За сколько миллисекунд дошло последнее пробное уведомление (`null` — ещё не проверяли). */
+    fun testMs(context: Context): Long? = prefs(context).getLong("test_ms", -1L).takeIf { it >= 0L }
 
     fun turn(context: Context, on: Boolean) {
         val app = context.applicationContext
-        if (on == wanted(app) && !ask(app)) { if (on) soon(app); return }
+        if (on == wanted(app) && !ask(app)) { if (on) { LiveService.sync(app); soon(app) }; return }
         prefs(app).edit { putBoolean("on", on); putLong("since", System.currentTimeMillis()) }
-        if (on) { watch(app); soon(app) } else {
+        if (on) { watch(app); LiveService.sync(app); soon(app) } else {
             WorkManager.getInstance(app).cancelUniqueWork(WORK)
+            LiveService.sync(app)
             plan(app, emptyList()); NotificationManagerCompat.from(app).cancelAll()
+        }
+        bump()
+    }
+
+    /** Отправить пробное уведомление через сервер и замерить, за сколько оно дошло до телефона. */
+    suspend fun sendTest(context: Context) {
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            val api = Api(app)
+            if (!api.signedIn) return@withContext
+            prefs(app).edit { remove("test_ms") }
+            val started = SystemClock.elapsedRealtime()
+            pendingTestAt = started
+            bump()
+            try {
+                val created = api.send("POST", "/api/v1/notifications/test", JSONObject())
+                val id = created.optString("id").takeIf { it.isNotEmpty() } ?: return@withContext
+                pendingTestId = id
+                // Если живая связь держит WebSocket, даём ей доставить сигнал `changed` самой.
+                if (LiveService.state.value == "on") {
+                    repeat(15) {
+                        if (pendingTestId != id) return@withContext
+                        delay(200)
+                    }
+                }
+                if (pendingTestId == id) refresh(app, force = true)
+            } catch (error: Exception) {
+                Log.w("QubiteNotices", "пробное не отправилось: ${error.message}")
+                pendingTestId = null
+                bump()
+            }
         }
     }
 
@@ -112,9 +167,9 @@ object Notices {
     }
 
     /** Забрать колокольчик и ближайшие напоминания. false — нет сети, повторить. */
-    suspend fun refresh(context: Context): Boolean = lock.withLock { withContext(Dispatchers.IO) {
+    suspend fun refresh(context: Context, force: Boolean = false): Boolean = lock.withLock { withContext(Dispatchers.IO) {
         val api = Api(context)
-        if (!wanted(context) || !api.signedIn) return@withContext true
+        if ((!wanted(context) && !force) || !api.signedIn) return@withContext true
         try {
             plan(context, api.get("/api/v1/notifications/upcoming").getJSONArray("items").objects().map(BellItem::ahead))
             bell(context, api.get("/api/v1/notifications?limit=50").getJSONArray("items").objects().map(BellItem::of))
@@ -142,7 +197,7 @@ object Notices {
         if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, one.at, alarm(context, one)) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, one.at, alarm(context, one))
     }
     /** После перезагрузки и обновления Android будильники забывает. */
-    fun rewind(context: Context) { if (wanted(context)) { plan(context, ahead(context)); watch(context); soon(context) } }
+    fun rewind(context: Context) { if (wanted(context)) { plan(context, ahead(context)); watch(context); LiveService.sync(context); soon(context) } }
 
     /** Прозвонил будильник: показать сразу, даже без сети; отметку «прочитано» сервер узнает, когда приедет колокольчик. */
     fun ring(context: Context, one: Ahead) {
@@ -163,13 +218,39 @@ object Notices {
 
     private fun bell(context: Context, items: List<BellItem>) {
         val now = System.currentTimeMillis(); val seen = seen(context).recent(now); val rung = rung(context).recent(now)
+        val testId = pendingTestId
         val plan = BellPlan.of(items, seen.keys, rung, maxOf(prefs(context).getLong("since", now), now - DAY))
-        for (item in plan.show.sortedBy { it.time }) if (!watching) show(context, item.task ?: item.id, if (item.kind == "reminder") REMIND else AGENT, item.title, item.text, item.id, item.options)
+        var touched = false
+        for (item in plan.show.sortedBy { it.time }) {
+            val isTest = testId != null && item.id == testId
+            if (!watching || isTest) {
+                show(context, item.task ?: item.id, if (item.kind == "reminder") REMIND else AGENT, item.title, item.text, item.id, item.options)
+                prefs(context).edit { putLong("last_at", now) }
+                touched = true
+            }
+            if (isTest) {
+                val ms = (SystemClock.elapsedRealtime() - pendingTestAt).coerceAtLeast(1L)
+                pendingTestId = null
+                prefs(context).edit { putLong("test_ms", ms); putLong("last_at", now) }
+                touched = true
+            }
+        }
+        // Если пробное попало раньше окна `since`, всё равно замеряем и показываем его.
+        if (testId != null && pendingTestId == testId) {
+            items.firstOrNull { it.id == testId }?.let { item ->
+                show(context, item.id, AGENT, item.title, item.text, item.id, item.options)
+                val ms = (SystemClock.elapsedRealtime() - pendingTestAt).coerceAtLeast(1L)
+                pendingTestId = null
+                prefs(context).edit { putLong("test_ms", ms); putLong("last_at", now) }
+                touched = true
+            }
+        }
         // То же напоминание, но теперь с номером: можно отметить прочитанным, а звука второй раз нет.
         for (item in plan.take) if (shown(context, item.task.orEmpty())) show(context, item.task.orEmpty(), REMIND, item.title, item.text, item.id, item.options, quiet = true)
         for (item in plan.close) hide(context, item.task ?: item.id)
         val next = seen + (plan.show + plan.take).associate { it.id to it.time } - plan.close.map { it.id }.toSet()
         prefs(context).edit { putString("seen", JSONObject(next).toString()); putString("rung", JSONObject(rung).toString()) }
+        if (touched) bump()
     }
 
     private fun shown(context: Context, tag: String) = context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.tag == tag }
@@ -223,6 +304,7 @@ class NoticeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 if (answer == null) api.send("POST", "/api/v1/notifications/$id/read", JSONObject()) else api.send("POST", "/api/v1/notifications/$id/answer", JSONObject().put("answer", answer))
             }
         } catch (error: ApiException) { if (error.status >= 500) return again() } catch (_: IOException) { return again() }
+        SiteCache.refresh(applicationContext)
         return if (Notices.refresh(applicationContext)) Result.success() else again()
     }
     private fun again() = if (runAttemptCount > 5) Result.success() else Result.retry()
