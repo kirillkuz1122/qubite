@@ -200,4 +200,12 @@ describe('ползунок', () => {
     expect(s).toHaveValue('120');
     expect(screen.getByText('120%')).toBeInTheDocument();
   });
+
+  it('закреплённый виден, но не двигается ни пальцем, ни клавишами', () => {
+    render(<Range label="Живость" value={100} min={50} max={150} onChange={vi.fn()} locked />);
+    const s = screen.getByRole('slider', { name: 'Живость' });
+    expect(s).toBeDisabled();
+    expect(s.closest('.q-range')).toHaveClass('locked');
+    expect(screen.getByText('100%')).toBeInTheDocument();
+  });
 });
