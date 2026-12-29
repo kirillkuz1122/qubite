@@ -860,14 +860,17 @@ pub fn spawn_with_drive(
             idle_poll: Duration::from_secs(2),
         };
         loop {
-            let result = qubite_jobs::run_worker(&pool, &config, shutdown.clone(), |job| {
-                let pool = pool.clone();
-                let gateway = gateway.clone();
-                let channels = channels.clone();
-                let drive = drive.clone();
-                async move { handle_with_drive(&pool, &gateway, &channels, drive.as_ref(), &job).await }
-            })
-            .await;
+            let result =
+                qubite_jobs::run_worker(&pool, &config, shutdown.clone(), |job| {
+                    let pool = pool.clone();
+                    let gateway = gateway.clone();
+                    let channels = channels.clone();
+                    let drive = drive.clone();
+                    async move {
+                        handle_with_drive(&pool, &gateway, &channels, drive.as_ref(), &job).await
+                    }
+                })
+                .await;
             match result {
                 Ok(_) => return,
                 Err(error) => {

@@ -191,19 +191,21 @@ pub(crate) async fn snapshot(
     .bind(id)
     .fetch_optional(conn)
     .await?;
-    Ok(row.map(|(name, kind, parent_id, starred, trashed)| ObjectSnapshot {
-        id,
-        object_type: TYPE.into(),
-        title: name,
-        revision: 1,
-        deleted: trashed,
-        updated_at_ms: 0,
-        fields: Some(json!({
-            "kind": kind,
-            "parent_id": parent_id,
-            "starred": starred,
-        })),
-    }))
+    Ok(
+        row.map(|(name, kind, parent_id, starred, trashed)| ObjectSnapshot {
+            id,
+            object_type: TYPE.into(),
+            title: name,
+            revision: 1,
+            deleted: trashed,
+            updated_at_ms: 0,
+            fields: Some(json!({
+                "kind": kind,
+                "parent_id": parent_id,
+                "starred": starred,
+            })),
+        }),
+    )
 }
 
 pub(crate) fn step(target: ObjectSnapshot) -> Result<Step> {
@@ -256,7 +258,9 @@ async fn check_parent_folder(
         .fetch_one(&mut *conn)
         .await?;
         if cycle {
-            return Err(Error::Invalid("нельзя перенести папку внутрь её же подпапки".into()));
+            return Err(Error::Invalid(
+                "нельзя перенести папку внутрь её же подпапки".into(),
+            ));
         }
     }
     Ok(())
@@ -465,7 +469,11 @@ fn item_json(row: &ItemRow) -> Value {
     })
 }
 
-async fn breadcrumb(conn: &mut PgConnection, account: Uuid, mut cur: Option<Uuid>) -> Result<Vec<Value>> {
+async fn breadcrumb(
+    conn: &mut PgConnection,
+    account: Uuid,
+    mut cur: Option<Uuid>,
+) -> Result<Vec<Value>> {
     let mut path = Vec::new();
     let mut seen = std::collections::HashSet::new();
     while let Some(id) = cur {
@@ -603,7 +611,9 @@ pub async fn read(
                 return Err(Error::NotFound);
             };
             if kind != "file" {
-                return Err(Error::Invalid("это папка, а не файл — открой её через drive.get".into()));
+                return Err(Error::Invalid(
+                    "это папка, а не файл — открой её через drive.get".into(),
+                ));
             }
             if !is_text_readable(&mime, &name) {
                 return Err(Error::Invalid(
@@ -617,7 +627,9 @@ pub async fn read(
                 .as_deref()
                 .and_then(|bytes| bytes.try_into().ok())
                 .ok_or_else(|| Error::Invalid("у файла нет контрольной суммы".into()))?;
-            let cap = max_bytes.unwrap_or(DEFAULT_READ_BYTES).clamp(256, MAX_READ_BYTES);
+            let cap = max_bytes
+                .unwrap_or(DEFAULT_READ_BYTES)
+                .clamp(256, MAX_READ_BYTES);
             let file_size = u64::try_from(size.max(0)).unwrap_or(0);
             let bytes = if file_size == 0 {
                 Vec::new()
@@ -625,13 +637,18 @@ pub async fn read(
                 reader
                     .read_prefix(sha, file_size, cap)
                     .await
-                    .map_err(|error| Error::Invalid(format!("не удалось прочитать файл: {error}")))?
+                    .map_err(|error| {
+                        Error::Invalid(format!("не удалось прочитать файл: {error}"))
+                    })?
             };
             let truncated = file_size > u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             // Если срез оборвался посередине UTF-8 символа — аккуратно подрезаем хвост.
             let mut end = bytes.len();
             if truncated {
-                while end > 0 && std::str::from_utf8(&bytes[..end]).is_err() && bytes.len() - end < 4 {
+                while end > 0
+                    && std::str::from_utf8(&bytes[..end]).is_err()
+                    && bytes.len() - end < 4
+                {
                     end -= 1;
                 }
             }

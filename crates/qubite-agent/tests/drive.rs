@@ -144,8 +144,7 @@ async fn drive_tools_require_grant_and_isolate_accounts() {
         None,
     )
     .await
-    .unwrap()
-    else {
+    .unwrap() else {
         panic!("expected read outcome");
     };
     assert_eq!(found.as_array().unwrap().len(), 0);
@@ -243,7 +242,9 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
     ));
 
     // 2. Текстовый и бинарный файлы + чтение.
-    let text_bytes = "Конспект по механике: F = m * a\nВторой закон Ньютона.".as_bytes().to_vec();
+    let text_bytes = "Конспект по механике: F = m * a\nВторой закон Ньютона."
+        .as_bytes()
+        .to_vec();
     let text_sha = [1u8; 32];
     let photo_sha = [2u8; 32];
     let note_id = seed_file(
@@ -256,7 +257,16 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
         text_bytes.len() as i64,
     )
     .await;
-    let photo_id = seed_file(pool, account, None, "photo.jpg", "image/jpeg", photo_sha, 10).await;
+    let photo_id = seed_file(
+        pool,
+        account,
+        None,
+        "photo.jpg",
+        "image/jpeg",
+        photo_sha,
+        10,
+    )
+    .await;
 
     let mut map = HashMap::new();
     map.insert(text_sha, text_bytes.clone());
@@ -273,8 +283,7 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
         Some(&blobs),
     )
     .await
-    .unwrap()
-    else {
+    .unwrap() else {
         panic!("expected read outcome");
     };
     assert_eq!(read_val["truncated"], false);
@@ -348,8 +357,7 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
         None,
     )
     .await
-    .unwrap()
-    else {
+    .unwrap() else {
         panic!("expected read outcome");
     };
     assert_eq!(got["name"], "Механика.md");
@@ -387,7 +395,9 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
     assert_eq!(trashed_pair, (true, true));
 
     // Откат корзины возвращает и папку, и файл внутри неё.
-    let outcome = revert_action(pool, &owner, a_trash.id, false).await.unwrap();
+    let outcome = revert_action(pool, &owner, a_trash.id, false)
+        .await
+        .unwrap();
     assert!(matches!(outcome, RevertOutcome::Reverted { .. }));
     let live_pair: (bool, bool) = sqlx::query_as(
         "SELECT (SELECT trashed_at IS NULL FROM drive_items WHERE id = $1), \

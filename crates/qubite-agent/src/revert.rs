@@ -283,7 +283,8 @@ async fn plan_revert(
             continue;
         }
         if row.object_type == crate::drive::TYPE {
-            let Some(now) = crate::drive::snapshot(conn, who.account(), row.object_id).await? else {
+            let Some(now) = crate::drive::snapshot(conn, who.account(), row.object_id).await?
+            else {
                 return Err(Error::NotRevertible(format!(
                     "«{}» уже удалён насовсем — откатывать нечего",
                     after.title
