@@ -14,7 +14,7 @@ use qubite_ai::{
 use qubite_auth::Passwords;
 use qubite_server::{AppState, auth::AuthSettings};
 use qubite_testkit::TestDb;
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 use uuid::Uuid;
 
