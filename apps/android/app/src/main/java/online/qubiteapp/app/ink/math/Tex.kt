@@ -73,13 +73,15 @@ private class Tex(private val s: String) {
     /** Дробь и корень из одного слова обходятся без скобок. */
     private fun solid(part: String) = if (part.all { it.isLetterOrDigit() || it in ".,°²³⁴⁵⁶⁷⁸⁹⁰¹₀₁₂₃₄₅₆₇₈₉" }) part else "($part)"
     private fun raised(part: String) = if (part == "°" || part == "′") part else if (part.isNotEmpty() && part.all { it in UP }) part.map { UP.getValue(it) }.joinToString("") else if (part.length > 1) "^($part)" else "^$part"
-    private fun lowered(part: String) = if (part.isNotEmpty() && part.all { it in LOW }) part.map { LOW.getValue(it) }.joinToString("") else part
+    /** Индекс: подстрочными знаками, а каких нет — через `_`, чтобы `a_c` не стало произведением. «Fупр» и так читают верно. */
+    private fun lowered(part: String) = if (part.isEmpty()) "" else if (part.all { it in LOW }) part.map { LOW.getValue(it) }.joinToString("")
+        else if (part.all { it.isLetter() } && part.any { it in 'а'..'я' || it in 'А'..'Я' }) part else if (part.length > 1) "_($part)" else "_$part"
     private fun tidy(text: String) = text.replace(Regex(" {2,}"), " ").replace(Regex(" ?\n ?"), "\n")
 
     private companion object {
         const val APART = "≤≥≠≈∼≡→←⇒⇔∈∉±∓⊂⊥∥"
         val UP = "0123456789+−=()n".zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ").toMap()
-        val LOW = "0123456789+−=()".zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎").toMap()
+        val LOW = "0123456789+−=()aehijklmnoprstuvx".zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ").toMap()
         val SIGNS = mapOf(
             "cdot" to "·", "times" to "×", "div" to "÷", "pm" to "±", "mp" to "∓", "le" to "≤", "leq" to "≤", "leqslant" to "≤", "ge" to "≥", "geq" to "≥", "geqslant" to "≥", "ne" to "≠", "neq" to "≠",
             "approx" to "≈", "sim" to "∼", "equiv" to "≡", "to" to "→", "rightarrow" to "→", "leftarrow" to "←", "Rightarrow" to "⇒", "Leftrightarrow" to "⇔", "implies" to "⇒", "infty" to "∞", "in" to "∈", "notin" to "∉",
