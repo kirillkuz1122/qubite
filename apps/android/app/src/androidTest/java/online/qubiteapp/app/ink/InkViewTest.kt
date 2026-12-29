@@ -28,6 +28,9 @@ import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.By
+import online.qubiteapp.app.ink.model.Deed
+import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
@@ -277,7 +280,7 @@ class InkViewTest : TabletTest() {
             open(emptyList(), canvas = false) {
                 press("Вставить"); press("Моим почерком"); type("Текст", "Сила упругости растёт вместе с удлинением", top = true)
                 assertNotNull(see("Пример вашим почерком: Сила упругости растёт вместе с удлинением")); assertNotNull("пока пером, что в руке", see("Ручка, как в жизни")); shot("t9-pocherk")
-                press("Перо и линия"); until("перья и цвета выехали на вид") { count("Голубой") > 1 }
+                press("Буквы, перо и линия"); until("перья и цвета выехали на вид") { count("Голубой") > 1 }
                 press("Перо", top = true); press("Голубой", top = true); assertNotNull(see("Перо, как в жизни")); shot("t9-pocherk-pero")
                 press("Написать"); until("написано") { items.size > 20 }
                 val ink = items.filterIsInstance<InkStroke>()
@@ -286,6 +289,53 @@ class InkViewTest : TabletTest() {
                 assertEquals("перо в руке прежнее", PenKind.Pen, settings.pen); shot("t9-pocherk-list")
             }
         } finally { settings.nib(null); store.forget(book) }
+    }
+
+    /** Калькулятор: «2+3=» — ответ дописался сам, стёрли знак — ушёл вместе с ним, отменили — вернулись оба. */
+    @Test fun sumsAreAnsweredOnTheSheet() = open(emptyList(), canvas = false) {
+        settings.counts = true; val high = 90f; var x = width * .3f; val y = height * .5f
+        fun sign(wide: Float, vararg lines: List<Pair<Float, Float>>) {
+            for (line in lines) pen(line.zipWithNext().flatMap { (a, b) -> List(6) { k -> x + (a.first + (b.first - a.first) * k / 6) * high to y + (a.second + (b.second - a.second) * k / 6) * high } } + (x + line.last().first * high to y + line.last().second * high))
+            x += (wide + .25f) * high
+        }
+        sign(.55f, listOf(0f to -.8f, .15f to -.97f, .35f to -.97f, .5f to -.8f, .4f to -.5f, 0f to 0f, .55f to 0f))
+        sign(.5f, listOf(0f to -.45f, .5f to -.45f), listOf(.25f to -.7f, .25f to -.2f))
+        sign(.5f, listOf(0f to -.95f, .3f to -1f, .45f to -.8f, .15f to -.55f, .48f to -.3f, .3f to 0f, 0f to -.08f))
+        val body = items.size; val from = x
+        sign(.55f, listOf(0f to -.6f, .55f to -.6f), listOf(0f to -.33f, .55f to -.33f))
+        until("ответ на листе") { items.any { it.place.by == By.Machine } }
+        val answer = items.filter { it.place.by == By.Machine }; assertEquals("5", (answer.single() as TextBox).text); shot("t21-schet")
+        assertTrue("сразу за «=», на той же строке", on { (answer[0].bounds.left - it.view.ux(it.doc.pages[0], 0f)) * it.view.scale } > x - high * .4f)
+        // Своим почерком он пишет дальше — ответ никуда не лезет; стёрли «=» — исчез.
+        settings.tool = Tool.Erase; pen(line(from + 10, y - high * .8f, from + 30, y))
+        until("ответ ушёл") { items.none { it.place.by == By.Machine } }; assertTrue(items.size <= body + 1)
+        on { it.doc.undo() }; assertEquals("отмена вернула и знак, и ответ", body + 3, items.size)
+        // Справа от «=» уже напечатано: ответ поверх чужих букв не ложится.
+        on { s ->
+            val page = s.doc.pages[0]; val k = high / s.view.scale
+            s.doc.edit(page, page.items.take(body) + TextBox("12", k * .9f, InkStroke.INK_COLOR, Frame(s.view.ux(page, x + high * .5f), s.view.uy(page, y - high * .45f), k * 1.4f, k * 1.1f)))
+        }
+        settings.tool = Tool.Write; x = from; sign(.55f, listOf(0f to -.6f, .55f to -.6f), listOf(0f to -.33f, .55f to -.33f))
+        pause(3_000); assertTrue("место занято", items.none { it.place.by == By.Machine }); shot("t21-zanyato")
+    }
+
+    /** Два пальца задержали — отменяется шаг за шагом, пока их не отпустят. */
+    @Test fun heldFingersUndoStepByStep() = open(emptyList()) {
+        repeat(6) { i -> pen(line(width * .3f, height * (.35f + i * .06f), width * .6f, height * (.35f + i * .06f))) }
+        assertEquals(6, items.size); val two = listOf(width * .45f to height * .55f, width * .52f to height * .55f)
+        pause(1_000); touch(MotionEvent.ACTION_DOWN, two.take(1), MotionEvent.TOOL_TYPE_FINGER); touch(MotionEvent.ACTION_POINTER_DOWN, two, MotionEvent.TOOL_TYPE_FINGER, 1)
+        until("отменяется, пока держат") { items.size <= 3 }
+        touch(MotionEvent.ACTION_POINTER_UP, two, MotionEvent.TOOL_TYPE_FINGER, 1); touch(MotionEvent.ACTION_UP, two.take(1), MotionEvent.TOOL_TYPE_FINGER)
+        val left = items.size; pause(900); assertEquals("отпустили — остановилось", left, items.size)
+    }
+
+    /** Палитра у пера: выбрали — ушла, коснулись листа — ушла, а линия пишется. */
+    @Test fun paletteOpensAtThePen() = open(emptyList()) {
+        hover(width * .5f, height * .6f); shot("t22-pero-visit"); on { it.view.perform(Deed.Near) }
+        until("палитра у пера") { count("Лассо") > 1 }; shot("t22-palitra")
+        press("Маркер", top = true); assertEquals(PenKind.Highlighter, settings.pen); until("выбрали — ушла") { count("Лассо") == 1 }
+        hover(width * .5f, height * .6f); on { it.view.perform(Deed.Near) }; until("снова здесь") { count("Лассо") > 1 }
+        pen(line(width * .3f, height * .7f, width * .6f, height * .7f)); assertEquals("линия не потеряна", 1, items.size); until("коснулись листа — ушла") { count("Лассо") == 1 }
     }
 
     // ------------------------------------------------------------ инструменты листа

@@ -58,8 +58,16 @@ jobs:
             ./gradlew --no-daemon :app:assembleRelease -Pabi=$abi -PversionCode=${{ github.run_number }} -PversionName=0.2.${{ github.run_number }}
             cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/qubite-0.2.${{ github.run_number }}-$abi.apk"
           done
+          # Полная сборка ещё и читает уведомления планшета; её ставит само приложение.
+          ./gradlew --no-daemon :app:assembleRelease -Pnotices -Pabi=arm64-v8a -PversionCode=${{ github.run_number }} -PversionName=0.2.${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/qubite-0.2.${{ github.run_number }}-arm64-v8a-full.apk"
           ls -l "$RUNNER_TEMP/apk"
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP"/apk/*arm64*.apk | grep SHA-256
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          for apk in "$RUNNER_TEMP"/apk/*arm64*.apk; do "$tools/apksigner" verify --print-certs "$apk" | grep SHA-256; done
+          # С этими службами и правами Play Защита не даёт поставить APK из браузера: в обычной сборке их быть не должно.
+          listed() { "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$1" | grep -E 'BIND_NOTIFICATION_LISTENER|BIND_ACCESSIBILITY|(READ|RECEIVE)_SMS'; }
+          if listed "$RUNNER_TEMP/apk/qubite-0.2.${{ github.run_number }}-arm64-v8a.apk"; then echo "обычная сборка просит лишнее"; exit 1; fi
+          listed "$RUNNER_TEMP/apk/qubite-0.2.${{ github.run_number }}-arm64-v8a-full.apk"
       # Проверка холста изнутри: щипки, плитки, скорость кадра (InkViewTest).
       - name: APK для проверки
         run: |
@@ -90,7 +98,7 @@ jobs:
     name: планшет в эмуляторе
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@v4
@@ -135,6 +143,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: android-v0.2.${{ github.run_number }}
         run: |
-          gh release create "$TAG" apk/*arm64-v8a.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+          gh release create "$TAG" apk/*arm64*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "Qubite для Android 0.2.${{ github.run_number }}" \
-            --notes "Скачайте APK на планшет или телефон и откройте. Android спросит разрешение на установку из браузера: это нужно один раз."
+            --notes "Скачайте qubite-0.2.${{ github.run_number }}-arm64-v8a.apk на планшет или телефон и откройте. Android спросит разрешение на установку из браузера: это нужно один раз. Дальше приложение обновляется само.
+
+          Файл с «full» на конце ещё и читает уведомления планшета. Из браузера его не даёт поставить Play Защита, поэтому его ставит само приложение: Настройки → Планшет → Уведомления планшета во «Входящие»."

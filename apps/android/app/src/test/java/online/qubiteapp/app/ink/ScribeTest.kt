@@ -1,15 +1,21 @@
 package online.qubiteapp.app.ink
 
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
+import online.qubiteapp.app.ink.hand.Bank
+import online.qubiteapp.app.ink.hand.Common
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.Morph
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Pages
+import online.qubiteapp.app.ink.hand.Piece
 import online.qubiteapp.app.ink.hand.Reader
 import online.qubiteapp.app.ink.hand.Scribe
+import online.qubiteapp.app.ink.hand.Shape
+import online.qubiteapp.app.ink.hand.Study
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
@@ -55,7 +61,7 @@ class ScribeTest {
     private fun scribe(manner: Manner = Manner.Even, seed: Int = 1) = Scribe(hand, Scribe.Look(15f, manner), seed)
 
     @Test fun rowIsCutIntoItsLetters() {
-        val bank = Hand(cells, emptyList()).pieces.groupBy { it.sign }; var right = 0; var all = 0
+        val bank = Hand(cells, emptyList()).forms; var right = 0; var all = 0
         for ((i, text) in rows.withIndex()) {
             val strokes = row(text, 18f, 200 + i); val cuts = Hand.cut(text, strokes, bank); val signs = text.filter { it != ' ' }
             assertEquals(signs, cuts.joinToString("") { it.sign.toString() })
@@ -78,6 +84,48 @@ class ScribeTest {
         }
         assertTrue("ошибок $wrong из $all", wrong <= all / 8)
         assertNull("прописи пустые", Reader(Hand(emptyList(), emptyList())).read(row("тело", 20f, 1)))
+    }
+
+    /** Конспект учит: верно прочитанные буквы становятся пробами, а прочитанное с ошибкой чужих букв не приносит. */
+    @Test fun notesTeachTheHand() {
+        val known = Hand(cells, emptyList()); val text = "сила равна массе на ускорение"; val strokes = row(text, 20f, 700)
+        val learned = Study.learn(text, strokes, known, emptyMap())
+        assertTrue("взял ${learned.size} из ${text.count { it != ' ' }}", learned.size > text.count { it != ' ' } * .7)
+        val wiser = Hand(cells, emptyList(), learned)
+        assertTrue("все живые, в высотах строчной", learned.all { p -> p.live && p.shape.height in .7f..2.2f }); assertTrue("пробы прибавились", wiser['с'].size > known['с'].size)
+        assertEquals("просветы и пробелы — из конспекта", .25f, wiser.gaps[wiser.gaps.size / 2], .08f); assertEquals(1.35f, wiser.spaces[wiser.spaces.size / 2], .25f)
+        // Модель ошиблась: «сипа ровна массе»; чужие буквы не берём.
+        for (said in listOf("сипа равна массе на ускорение", "сила ровна мыссе на ускорение", "сила равна массе на ускорения")) for (p in Study.learn(said, strokes, known, emptyMap())) {
+            val same = letter(p.sign, 1f, Random(0)).size
+            assertTrue("«$said»: чужая «${p.sign}»", p.strokes.size == same && known[p.sign].minOf { it.shape.unlike(p.shape) } < .1f)
+        }
+        assertTrue("совсем другой текст", Study.learn("производная функции в точке ноль", strokes, known, emptyMap()).isEmpty())
+    }
+
+    /** Выученное переживает перезапуск, повторы не копятся, старое уступает новому. */
+    @Test fun learnedLettersAreKept() {
+        val file = File.createTempFile("bank", ".qhnd").apply { delete() }; val known = Hand(cells, emptyList()); val text = "сила равна массе на ускорение"
+        try {
+            val learned = Study.learn(text, row(text, 20f, 700), known, emptyMap()); val bank = Bank(file)
+            assertEquals(learned.size, bank.add(learned)); assertEquals("та же строка второй раз — не урок", 0, bank.add(learned))
+            val again = Bank(file).pieces; assertEquals(learned.map { it.sign }, again.map { it.sign })
+            for ((a, b) in again.zip(learned)) assertTrue("${a.sign}", a.shape.unlike(b.shape) < .01f && abs(a.gap - b.gap) < .001f && a.before == b.before && a.after == b.after && a.next?.sign == b.next?.sign)
+            for (i in 0 until 40) bank.add(Study.learn(text, row(text, 20f, 1_000 + i), known, emptyMap()))
+            assertTrue("${bank.pieces.size}", bank.pieces.groupBy { it.sign }.values.let { all -> all.maxOf { it.size } == 24 }); assertEquals(bank.pieces.size, Bank(file).pieces.size)
+            bank.forget(); assertTrue(!file.exists() && Bank(file).pieces.isEmpty())
+            file.writeBytes(byteArrayOf(1, 2, 3)); assertTrue("битый файл не роняет", Bank(file).pieces.isEmpty())
+        } finally { file.delete() }
+    }
+
+    /** Прописей нет: буквы узнаются по тому, как их пишут люди, и с каждой строкой программа знает почерк лучше. */
+    @Test fun handIsLearnedWithoutTheCopybook() {
+        val common = (low + "0123456789").associateWith { sign -> List(6) { Shape.of(letter(sign, 1f, Random(900 + it)), 1f, 0f) } }
+        assertEquals("в файле — те же формы", common.mapValues { it.value.size }, Common.read(Common.write(common)).mapValues { it.value.size })
+        var hand = Hand(emptyList<Piece>()); val seen = ArrayList<Piece>()
+        for (i in 0 until 12) { val text = rows[i % rows.size]; seen += Study.learn(text, row(text, 18f, 800 + i), hand, common); hand = Hand(emptyList(), emptyList(), seen) }
+        assertTrue("знаков ${hand.size}", hand.size > 22)
+        for ((sign, all) in hand.pieces.groupBy { it.sign }) assertTrue("«$sign» своя", all.count { p -> common.getValue(sign).minOf { it.unlike(p.shape) } < .1f } >= all.size * .9)
+        assertEquals("этим уже можно писать", "мама".sumOf { letter(it, 1f, Random(0)).size }, Scribe(hand, Scribe.Look(15f)).write("мама").strokes.size)
     }
 
     @Test fun lettersStandOnTheLineInOrder() {
@@ -108,6 +156,16 @@ class ScribeTest {
         boxes("м₀", m).let { (_, down) -> assertTrue("индекс ниже строки", down.bottom > 2f) }
         val digits = "12".sumOf { letter(it, 1f, Random(0)).size }
         assertEquals("x^(12) — две цифры в степени", m + digits, scribe().write("м^(12)").strokes.size)
+        // `$м^{-2}$` модели после [readable] — «м⁻²»: минус дорисован, и он тоже в степени.
+        val minus = scribe().write("м⁻²").strokes.drop(m)
+        assertEquals("минус и двойка", 1 + letter('2', 1f, Random(0)).size, minus.size); assertTrue("в степени: ${minus.map { it.tight }}", minus.all { it.tight.bottom < -4f })
+        assertEquals("показатель пишется, а не пропадает", listOf("n"), scribe().missing("м⁺²⁼⁽¹⁾ м₋₁ мⁿ"))
+        // Внутри степени бывают свои скобки, а после числа без скобок степень кончается.
+        val own = letter('1', 1f, Random(0)).size; val nested = scribe().write("м^((1+1)/1)1").strokes
+        assertTrue("последняя единица — на строке", nested.takeLast(own).box()!!.bottom > -4f && nested.dropLast(own).drop(m).all { it.tight.bottom < 0f })
+        // Индекс из букв: подстрочной — как есть, а какой в шрифте нет — через «_».
+        boxes("м_а", m).let { (_, down) -> assertTrue("ниже строки", down.bottom > 2f && down.height < 15f) }; assertEquals(listOf("i", "n"), scribe().missing("мᵢ₊₁ м_(n) 5_"))
+        assertTrue("м^2м — вторая «м» на строке", scribe().write("м^2м").strokes.takeLast(m).box()!!.bottom > -4f)
     }
 
     @Test fun unknownLettersAreNamedAndSignsAreDrawn() {
@@ -169,6 +227,21 @@ class ScribeTest {
         assertTrue("плавнее: ${turns(rough)}, ${turns(some)}, ${turns(smooth)}", turns(some) < turns(rough) * .6 && turns(smooth) < turns(some))
         assertTrue("буквы на месте", rough.zip(smooth).all { (a, b) -> abs(a.tight.cx - b.tight.cx) < 2f && abs(a.tight.cy - b.tight.cy) < 2f })
         assertTrue("движение руки осталось при штрихе", smooth.filter { it.count > 4 }.all { it.raw != null })
+    }
+
+    /** Заголовок не остаётся внизу листа без своего текста — и два заголовка подряд тоже. */
+    @Test fun headingGoesWithItsText() {
+        val place = { n: Int -> Pages.Place(50f, 900f, if (n == 0) 100f else 60f, 300f, 40f) }
+        fun rows(text: String) = Pages(scribe(), scribe(), 15f).lay(Note.parse(text), place).map { page -> page.map { ((it.tight.bottom + 15f) / 40f).toInt() }.distinct().size }
+        // На первом листе шесть строк: четыре заняты, заголовку с текстом места уже нет.
+        val body = List(4) { "тело движется" }.joinToString("\n")
+        assertEquals("заголовок ушёл к своему тексту", 2, rows("$body\n# Закон\nсила тока").size)
+        val pages = Pages(scribe(), scribe(), 15f).lay(Note.parse("$body\n# Закон\n## Ома\nсила тока"), place)
+        assertTrue("на первом листе только текст", pages[0].box()!!.bottom < 100f + 3 * 40f + 25f); assertEquals(2, pages.size)
+        assertEquals("последнему заголовку хватает одной строки", 1, rows("тело\n# Закон").size)
+        // Лист дописан до самого низа: первым идёт пустой список, писать начинаем на следующем.
+        val full = Pages(scribe(), scribe(), 15f).lay(Note.parse("сила тока")) { n -> Pages.Place(50f, 900f, if (n == 0) 320f else 60f, 300f, 40f) }
+        assertTrue(full.size == 2 && full[0].isEmpty() && full[1].isNotEmpty())
     }
 
     @Test fun textFlowsOverLinesAndSheets() {

@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
 import online.qubiteapp.app.ink.engine.Steady
+import online.qubiteapp.app.ink.engine.relined
 import online.qubiteapp.app.ink.engine.steadied
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Note
@@ -15,6 +16,7 @@ import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.math.Span
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Frame
@@ -165,13 +167,37 @@ private fun InkView.replace(change: (InkItem) -> InkItem) {
     doc.edit(s.page, s.page.items.map { next[it.id] ?: it })
 }
 
+/** Выделенное — на [next], предмет за предметом. [more] — продолжение прошлой замены: отменится вместе с ней. */
+fun InkView.exchange(next: List<InkItem>, more: Boolean) {
+    val s = selection ?: return; val now = s.page.content ?: return
+    if (next.size != s.items.size) return
+    drop(); outline = null
+    val by = s.items.map { it.id }.zip(next).toMap(); val after = now.with(now.items.map { by[it.id] ?: it })
+    selection = Selection(s.page, next)
+    if (more) doc.extend(s.page, after) else doc.edit(s.page, after)
+}
+/** Штрихи среди [items] — другой линией, остальное как было. */
+fun relined(items: List<InkItem>, thick: Float, smooth: Float, press: Float): List<InkItem> {
+    val made = items.filterIsInstance<InkStroke>().relined(thick, smooth, press).iterator()
+    return items.map { if (it is InkStroke) made.next() else it }
+}
+val InkView.lined get() = selection?.items?.any { it is InkStroke } == true
+
 fun InkView.paintSelection(color: Int) = replace { when (it) { is InkStroke -> it.painted(color); is Area -> it.painted(color); is TextBox -> it.with(color = color); is Table -> it.painted(color); is Tape -> it.painted(color); is Scheme -> it.painted(color); else -> it } }
 
 fun InkView.deleteSelection() {
     val s = selection ?: return
     drop(); selection = null; outline = null
-    doc.edit(s.page, s.page.items.filterNot { it.id in s.ids })
+    doc.edit(s.page, s.page.items.filterNot { it.id in s.ids }); onChanged(s.page, s.items)
 }
+
+/** Ответ калькулятора [key] теперь такой: [items]. Новый — отдельным шагом отмены, пересчитанный отменяется вместе с правкой примера. */
+internal fun InkView.answer(page: DocPage, key: UUID, items: List<InkItem>, fresh: Boolean) {
+    val now = page.content ?: return; val next = now.with(now.items.filterNot { it.place.group == key } + items)
+    if (fresh) doc.edit(page, next) else doc.extend(page, next)
+}
+/** Поместится ли на листе. */
+internal fun InkView.fits(page: DocPage, area: Box) = doc.canvas || area.left > 0 && area.right < page.info.width - 4 && area.top > 0 && area.bottom < page.info.height
 
 /** Копия рядом. */
 fun InkView.copySelection() {
@@ -259,7 +285,7 @@ class Mark(val box: Box, val ok: Boolean, val note: String)
 private fun Content.marked(name: String, items: (Place) -> List<InkItem>): Content {
     val old = layers.firstOrNull { it.name == name }; val layer = Layer.new(name)
     val kept = if (old == null) this.items else this.items.filterNot { layer(it).id == old.id }
-    return with(kept + items(Place(layer.id, born = System.currentTimeMillis())), layers.filter { it !== old } + layer)
+    return with(kept + items(Place(layer.id, born = System.currentTimeMillis(), by = By.Machine)), layers.filter { it !== old } + layer)
 }
 
 /** Места сравнения двух решений — рамками с номерами: зелёная — стало лучше, красная — хуже. */
@@ -364,14 +390,15 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     }
     // Время — как если бы писали подряд: по нему и появляются буквы.
     var clock = System.currentTimeMillis(); val show = ArrayList<InkItem>()
-    val changes = laid.mapIndexed { i, strokes ->
+    val changes = laid.mapIndexedNotNull { i, strokes ->
+        if (strokes.isEmpty()) return@mapIndexedNotNull null
         val page = free[i]; val layer = page.layer
-        val ready = strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock)) }
+        val ready = strokes.map { s -> clock += (if (s.count > 1) s.time(s.count - 1).toLong() else 0L) + 45; s.at(Place(layer, born = clock, by = By.Machine)) }
         show += ready; page to checkNotNull(page.content).let { it.with(it.items + ready) }
     }
     if (show.isEmpty()) return
     select(null)
     doc.edit(changes)
-    if (at >= 0 && !doc.canvas && used != null && used > first.info.height * .7f) showPage(at)
+    if (at >= 0 && !doc.canvas && used != null && used > first.info.height * .7f) showPage(doc.pages.indexOf(changes.first().first).coerceAtLeast(0))
     onScribed(Timeline(show, quiet = 120))
 }

@@ -20,7 +20,7 @@ class MathTest {
 
     @Test fun formulasAreReadAsPeopleWriteThem() {
         assertEquals(14.0, calc("2+3*4"), 0.0); assertEquals(20.0, calc("(2+3)·4"), 0.0); assertEquals(512.0, calc("2^3^2"), 0.0); assertEquals(-9.0, calc("-3²"), 0.0)
-        assertEquals(.125, calc("2^-3"), 0.0); assertEquals(2.5, calc("5/2"), 0.0); assertEquals(2.5, calc("2,5"), 0.0); assertEquals(6.02e23, calc("6.02e23"), 1e12)
+        assertEquals(.125, calc("2^-3"), 0.0); assertEquals(.125, calc("2⁻³"), 0.0); assertEquals(8.0, calc("2ⁿ", "n" to 3.0), 0.0); assertEquals(20.0, calc("2²5"), 0.0); assertEquals(16.0, calc("2ⁿ⁺¹", "n" to 3.0), 0.0); assertEquals(64.0, calc("2²⁽ⁿ⁾", "n" to 3.0), 0.0); assertEquals(1.6e-19, calc("1,6·10⁻¹⁹"), 1e-30); assertEquals(2.5, calc("5/2"), 0.0); assertEquals(2.5, calc("2,5"), 0.0); assertEquals(6.02e23, calc("6.02e23"), 1e12)
         assertEquals(7.0, calc("2x+1", "x" to 3.0), 0.0); assertEquals(24.0, calc("ax²", "a" to 6.0, "x" to 2.0), 0.0); assertEquals(12.0, calc("3(x+1)", "x" to 3.0), 0.0)
         assertEquals(1.0, calc("sin(π/2)"), 1e-12); assertEquals(calc("sin(2*x)", "x" to .7), calc("sin 2x", "x" to .7), 1e-12)
         assertEquals(calc("sin(x)*cos(x)", "x" to .7), calc("sin x cos x", "x" to .7), 1e-12); assertEquals(3.0, calc("√9"), 0.0); assertEquals(5.0, calc("√(9+16)"), 0.0)
@@ -41,7 +41,7 @@ class MathTest {
         assertEquals(1000.0 / 3600, si("км/ч"), 1e-12); assertEquals(3.6e6, si("кВт·ч"), 1e-3); assertEquals(1000.0, si("г/см³"), 1e-6); assertEquals(1.0, si("Дж/(кг·°C)"), 0.0)
         assertEquals(Units.parse("Н").dims, Units.parse("кг*м/с^2").dims); assertEquals(Units.parse("Ом").dims, Units.parse("В/А").dims); assertEquals(Units.parse("Дж").dims, Units.parse("Н·м").dims)
         assertEquals(Units.parse("Ф").dims, Units.parse("Кл/В").dims); assertEquals(Units.parse("Гн").dims, Units.parse("В·с/А").dims); assertEquals(Units.parse("Тл").dims, Units.parse("Н/(А·м)").dims)
-        assertEquals("Н", Units.parse("кг·м/с²").dims.toString()); assertEquals("м/с²", Units.parse("м/с^2").dims.toString()); assertEquals("кг/м³", Units.parse("г/л").dims.toString())
+        assertEquals("Н", Units.parse("кг·м/с²").dims.toString()); assertEquals("м/с²", Units.parse("м/с^2").dims.toString()); assertEquals(Units.parse("м/с²").dims, Units.parse("м·с⁻²").dims); assertEquals("кг/м³", Units.parse("г/л").dims.toString())
         assertThrows(ExprError::class.java) { Units.parse("попугай") }
     }
 

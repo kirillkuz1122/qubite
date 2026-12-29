@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { inkFolders, shelfListing } from './ink';
+import { inkFolders, shelfListing, withoutService } from './ink';
 import type { InkShelf } from './android';
 
 const shelf: InkShelf = {
@@ -55,4 +55,28 @@ it('корзина отдельно, папки — по алфавиту; у с
   expect(inkFolders(all.items)).toEqual(['Алгебра', 'Физика']);
   expect(shelfListing(now, '', new Map(), true).items.map((i) => i.id)).toEqual(['c']);
   expect(inkFolders(shelfListing(shelf, '', new Map()).items)).toEqual([]);
+});
+
+it('служебные тетради — отдельно от рисунков, а в корзине видно всё', () => {
+  const item = (id: string, title: string) => ({
+    id,
+    title,
+    kind: 'pages' as const,
+    pages: 1,
+    updated_at: '2026-12-28T10:00:00Z',
+    folder: '',
+    access: 'owner' as const,
+    cover: null,
+    trashed_at: null,
+  });
+  const list = {
+    items: [
+      item('cf1b6db6-0cb3-4377-bfba-720645dc2d76', 'Физика'),
+      item('bd2ce0d1-8bf0-3dfd-9c21-868e892da74a', 'Мой почерк'),
+    ],
+  };
+  const shown = withoutService(list, false);
+  expect(shown.items.map((one) => one.title)).toEqual(['Физика']);
+  expect(shown.service?.map((one) => one.title)).toEqual(['Мой почерк']);
+  expect(withoutService(list, true).items).toHaveLength(2);
 });

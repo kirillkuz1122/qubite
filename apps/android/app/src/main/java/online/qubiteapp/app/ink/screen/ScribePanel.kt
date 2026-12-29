@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
@@ -57,11 +58,14 @@ import online.qubiteapp.app.ink.model.Nib
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.sync.Think
+import online.qubiteapp.app.ink.view.Face
+import online.qubiteapp.app.ink.view.Faces
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.writeByHand
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QSlider
@@ -75,14 +79,16 @@ import online.qubiteapp.app.ui.Unfold
  * напечатанное). Планшет пишет сам — видно, как появляются буквы.
  */
 @Composable
-fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, start: String, lessons: List<Lesson>, wide: Boolean, close: () -> Unit) {
+fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, start: String, lessons: List<Lesson>, wide: Boolean, letters: () -> Unit, close: () -> Unit) {
     val c = LocalColors.current; val scope = rememberCoroutineScope()
     val known by produceState<Hand?>(null) { value = withContext(Dispatchers.IO) { MyHand.hand(activity) } }
     var topic by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(start) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val hand = known?.takeIf { it.size >= 15 }; val look = settings.scribe
+    val own = known?.takeIf { it.size >= 15 }; val face = settings.scribeFace; val mine = face == InkSettings.OWN_HAND
+    val drawn by produceState<Hand?>(null, face) { value = if (mine) null else withContext(Dispatchers.Default) { Faces.outline(Face.of(face)) } }
+    val hand = if (mine) own else drawn; val look = settings.scribe
     val missing = remember(text, hand) { hand?.let { Scribe(it, look).missing(text) }.orEmpty() }
     fun copybook() { close(); EditorActivity.open(activity, MyHand.openBook(activity)) }
     fun compose(about: String) {
@@ -101,16 +107,20 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
         }
     }
     Sheet("Моим почерком", close, wide, if (hand == null || topic) null else ({
-        if (missing.isNotEmpty()) QText("В прописях нет: ${missing.take(20).joinToString(" ")}. На их месте останется пропуск.", QText.small, c.redInk, Modifier.padding(bottom = 8.dp))
+        if (missing.isNotEmpty()) QText("${if (mine) "В прописях" else "В этом шрифте"} нет: ${missing.take(20).joinToString(" ")}. На их месте останется пропуск.", QText.small, c.redInk, Modifier.padding(bottom = 8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QButton("Написать", { close(); view.writeByHand(Note.parse(text), hand, look, (System.nanoTime() % 100_000).toInt()) }, Modifier.weight(1f), ButtonKind.Fill, enabled = text.isNotBlank())
-            if (missing.isNotEmpty()) QButton("Дописать прописи", ::copybook)
+            if (mine) { if (missing.isNotEmpty()) QButton("Дописать прописи", ::copybook) else QButton("Мой почерк", letters, kind = ButtonKind.Quiet) }
         }
     })) {
         if (known == null) { Thinking(); return@Sheet }
+        // Почерка ещё нет — но шрифтом писать уже можно, поэтому выбор букв виден сразу.
+        if (hand == null) Letters(face) { settings.scribeFace = it }
+        if (!mine && hand == null) { Thinking(); return@Sheet }
         if (hand == null) {
-            QText("Сначала покажите, как вы пишете: впишите буквы в прописи. Это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
+            QText("Я ещё не знаю, как вы пишете. Пишите конспекты как обычно — буквы запомню сам. Нужно сейчас — впишите их в прописи: это один раз, минут на пять.", QText.body, c.ink, Modifier.padding(bottom = 16.dp))
             QButton("Открыть прописи", ::copybook, Modifier.fillMaxWidth(), ButtonKind.Fill)
+            QButton("Что я уже знаю", letters, Modifier.fillMaxWidth().padding(top = 8.dp), ButtonKind.Quiet)
             return@Sheet
         }
         if (start.isEmpty()) Segmented(listOf(false to "Мой текст", true to "Конспект по теме"), topic, { topic = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
@@ -139,6 +149,16 @@ fun ScribePanel(activity: EditorActivity, view: InkView, settings: InkSettings, 
     }
 }
 
+/** Чьими буквами писать: своими или готовым шрифтом — перо обведёт его буквы по краю, внутри они пустые. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Letters(now: String, pick: (String) -> Unit) = FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+    Chip("Мой почерк", now == InkSettings.OWN_HAND, Role.RadioButton) { pick(InkSettings.OWN_HAND) }
+    for (face in FACES) Chip(face.second, now == face.first.key, Role.RadioButton) { pick(face.first.key) }
+}
+
+private val FACES = listOf(Face.Plain to "Контур", Face.Script to "Рукописный", Face.Brush to "Кисть", Face.Soft to "Плотный")
+
 /** Чем и как вести линию. Буквы хранятся движением руки, поэтому перо, нажим и плавность здесь можно взять любые. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -147,7 +167,9 @@ private fun Line(settings: InkSettings) {
     var open by remember { mutableStateOf(false) }
     val press = when (settings.scribePress) { 0f -> "без нажима"; 1f -> "как в жизни"; else -> "${(settings.scribePress * 100).roundToInt()}%" }
     val smooth = if (settings.scribeSmooth == 0f) "как в жизни" else "${(settings.scribeSmooth * 100).roundToInt()}%"
-    Unfold("Перо и линия", nib.pen.title + if (settings.scribeSmooth == 0f && settings.scribePress == 1f) ", как в жизни" else ", свои", open, { open = it }) {
+    val face = if (settings.scribeFace == InkSettings.OWN_HAND) "" else FACES.first { it.first.key == settings.scribeFace }.second + ", "
+    Unfold("Буквы, перо и линия", face + nib.pen.title.let { if (face.isEmpty()) it else it.lowercase() } + if (settings.scribeSmooth == 0f && settings.scribePress == 1f) ", как в жизни" else ", свои", open, { open = it }) {
+        Letters(settings.scribeFace) { settings.scribeFace = it }
         val pens = PenKind.entries - PenKind.Highlighter
         Segmented(pens.map { it to it.title }, nib.pen, { settings.nib(Nib(it, nib.color, settings.size(it))) }, Modifier.fillMaxWidth())
         FlowRow(Modifier.padding(vertical = 4.dp)) { for (color in (settings.palette.colors.ifEmpty { InkSettings.PALETTE } + nib.color).distinct()) Swatch(color, color == nib.color, settings.darkPaper, 44) { settings.nib(nib.copy(color = color)) } }

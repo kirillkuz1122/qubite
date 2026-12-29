@@ -42,11 +42,11 @@ abstract class TabletTest {
         settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.fingerDraws = false; settings.penSeen = true
         settings.darkPaper = false; settings.paint(InkStroke.INK_COLOR)
         settings.symmetry = Symmetry.None; settings.snaps = true; settings.snapsToGrid = false; settings.penButton = Deed.Eraser; settings.longPress = Deed.Pick
-        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo
+        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo; settings.eraseOnce = false
     }
 
     /** Экран глазами читалки. Она запоминает прошлый вид, и без сброса отвечает про то, чего уже нет. */
-    private fun screen(): AccessibilityNodeInfo? { if (Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache(); return tools.uiAutomation.rootInActiveWindow }
+    protected fun screen(): AccessibilityNodeInfo? { if (Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache(); return tools.uiAutomation.rootInActiveWindow }
 
     /**
      * Что сейчас на экране: по надписи или подписи для чтения вслух. [top] — таких несколько, нужна верхняя: у окна и у панели
@@ -128,6 +128,28 @@ abstract class TabletTest {
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
             tools.waitForIdleSync(); SystemClock.sleep(300)
         }
+    }
+
+    /** Палец через систему, как настоящий: его видят и лист, и панели. [stop] — где задержаться посередине. */
+    protected fun finger(ax: Float, ay: Float, bx: Float, by: Float, ms: Long = 260, middle: (() -> Unit)? = null) {
+        val start = SystemClock.uptimeMillis(); val steps = (ms / 16).toInt().coerceAtLeast(4)
+        fun send(action: Int, x: Float, y: Float, at: Long) {
+            val e = MotionEvent.obtain(start, at, action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            check(tools.uiAutomation.injectInputEvent(e, true)) { "касание не прошло" }; e.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, ax, ay, start)
+        for (i in 1..steps) {
+            SystemClock.sleep(16)
+            send(MotionEvent.ACTION_MOVE, ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps, SystemClock.uptimeMillis())
+            if (i == steps / 2 && middle != null) middle()
+        }
+        send(MotionEvent.ACTION_UP, bx, by, SystemClock.uptimeMillis())
+        tools.waitForIdleSync(); SystemClock.sleep(700)
+    }
+    /** Снимок экрана, когда движение на нём улеглось; [wait] — 0, если снимают на ходу. */
+    protected fun shoot(name: String, wait: Long = 900) {
+        SystemClock.sleep(wait)
+        tools.uiAutomation.takeScreenshot()?.let { p -> File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
     protected inner class Desk(val scenario: ActivityScenario<EditorActivity>) {

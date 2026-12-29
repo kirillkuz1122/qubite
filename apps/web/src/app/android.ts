@@ -42,6 +42,8 @@ export interface QubiteAndroid {
   setNotices?(on: boolean): void;
   /** Выбрать приложения, чьи уведомления попадают во «Входящие». */
   openPhoneInbox?(): void;
+  /** «Для разработки» (с 0.7): показать программе свои щипки. */
+  openLab?(): void;
   /** Вынести раздел отдельным значком на рабочий стол. */
   pinSection?(path: string): void;
   /** Поставить виджет быстрой записи. */

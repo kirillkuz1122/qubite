@@ -69,6 +69,10 @@ class ShellTest {
         assertEquals("0.2.23" to 23, found.name to found.number); assertEquals("https://github.com/android-v0.2.23/qubite.apk", found.url)
         assertEquals(14_121_797L, found.size); assertEquals("ab".repeat(32), found.sha256)
         assertNull(Updates.newest(JSONArray()))
+        // Рядом две сборки: обычная и та, что читает уведомления. Каждая обновляется своей.
+        val both = release("android-v0.2.40").apply { getJSONArray("assets").put(JSONObject().put("name", "qubite-full.apk").put("size", 5).put("browser_download_url", "https://github.com/full.apk")) }
+        assertFalse(Updates.newest(JSONArray(listOf(both)))!!.full); assertTrue(Updates.newest(JSONArray(listOf(both)), full = true)!!.full)
+        assertEquals("полной нет — берём какая есть", 23, Updates.newest(list, full = true)!!.number)
     }
 
     @Test fun downloadedFileKeepsItsName() {

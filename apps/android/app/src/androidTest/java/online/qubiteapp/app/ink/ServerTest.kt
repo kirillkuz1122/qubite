@@ -1,10 +1,7 @@
 package online.qubiteapp.app.ink
 
-import android.graphics.Bitmap
-import android.os.SystemClock
 import android.webkit.CookieManager
 import androidx.test.core.app.ActivityScenario
-import java.io.File
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -88,5 +85,4 @@ abstract class ServerTest : TabletTest() {
     protected fun edit(book: String, use: Desk.() -> Unit) = ActivityScenario.launch<EditorActivity>(EditorActivity.intent(app, book)).use { scenario ->
         told(name.methodName) { Desk(scenario).run { until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }; pause(600); use() } }
     }
-    protected fun shoot(name: String) { SystemClock.sleep(900); tools.uiAutomation.takeScreenshot()?.let { p -> File(app.getExternalFilesDir("shots"), "$name.png").outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
 }

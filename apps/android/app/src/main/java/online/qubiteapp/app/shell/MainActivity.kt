@@ -45,13 +45,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,6 +72,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.dev.LabActivity
 import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
@@ -89,7 +87,6 @@ import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
 import online.qubiteapp.app.ui.Keep
-import online.qubiteapp.app.ui.Loader
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.Notice
 import online.qubiteapp.app.ui.QButton
@@ -389,6 +386,8 @@ class MainActivity : ComponentActivity() {
         /** Настройки → Планшет: что включено здесь. Зовут не с главного потока. */
         @JavascriptInterface fun device(): String = if (!home) "" else deviceState(this@MainActivity)
         @JavascriptInterface fun setNotices(on: Boolean) = ui { turnNotices(on) }
+        /** «Для разработки»: записать свои жесты, посмотреть версию. */
+        @JavascriptInterface fun openLab() = ui { LabActivity.open(this@MainActivity) }
         @JavascriptInterface fun openPhoneInbox() = ui { startActivity(Intent(this@MainActivity, PhoneInboxActivity::class.java)) }
         @JavascriptInterface fun pinSection(path: String) = ui { Section.of(path)?.pin(this@MainActivity) }
         @JavascriptInterface fun pinWidget() = ui { NoteWidget.pin(this@MainActivity) }
@@ -437,27 +436,6 @@ class MainActivity : ComponentActivity() {
             }
             val news by Updates.state.collectAsState()
             Keep(!later && !offering && news.update != null) { Notice({ later = true }) { UpdateCard(news, { Updates.install(application as QubiteApp) }) { later = true } } }
-        }
-    }
-
-    /** «Вышла новая версия»: обновить отсюда же, с ходом скачивания. */
-    @Composable
-    private fun UpdateCard(now: Updates.State, install: () -> Unit, close: () -> Unit) {
-        val c = LocalColors.current; val name = now.update?.name.orEmpty()
-        FloatingPanel {
-            Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QText(
-                        now.problem ?: when (now.step) { Updates.Step.Loading -> "Скачиваю Qubite $name"; Updates.Step.Installing -> "Ставлю Qubite $name: он закроется на несколько секунд"; else -> "Вышел Qubite $name" },
-                        QText.ui, if (now.problem != null) c.redInk else c.ink, Modifier.weight(1f, fill = false),
-                    )
-                    if (!now.busy) { QButton("Позже", close, kind = ButtonKind.Quiet); QButton(if (now.problem != null) "Ещё раз" else "Обновить", install, kind = ButtonKind.Fill) }
-                    else Box(Modifier.heightIn(min = 44.dp).padding(end = 8.dp), contentAlignment = Alignment.Center) { if (now.step == Updates.Step.Loading) QText("${(now.part * 100).toInt()}%", QText.small, c.mute) else Loader() }
-                }
-                if (now.step == Updates.Step.Loading) Box(Modifier.padding(end = 8.dp, bottom = 8.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.panel2)) {
-                    Box(Modifier.fillMaxWidth(now.part.coerceIn(0f, 1f)).height(4.dp).background(c.orange))
-                }
-            }
         }
     }
 

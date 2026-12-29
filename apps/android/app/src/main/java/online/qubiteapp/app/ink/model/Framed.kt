@@ -102,24 +102,27 @@ class Picture(
     }
 }
 
-/** Печатный текст. [size] — кегль в единицах листа; [text] понимает `# заголовок`, `**жирный**`, `*курсив*` и списки. */
+/**
+ * Печатный текст. [size] — кегль в единицах листа; [text] понимает `# заголовок`, `**жирный**`, `*курсив*` и списки. [font] — ключ
+ * шрифта (пусто — обычный), [hollow] — одни контуры букв.
+ */
 class TextBox(
     val text: String, val size: Float, val color: Int, override val frame: Frame, val center: Boolean = false,
-    override val place: Place = Place(), override val id: UUID = UUID.randomUUID(),
+    override val place: Place = Place(), override val id: UUID = UUID.randomUUID(), val font: String = "", val hollow: Boolean = false,
 ) : Framed() {
     override val kind get() = TEXT
-    override fun copy(frame: Frame, place: Place, id: UUID) = TextBox(text, size, color, frame, center, place, id)
-    fun with(text: String = this.text, size: Float = this.size, color: Int = this.color, center: Boolean = this.center, frame: Frame = this.frame) =
-        TextBox(text, size, color, frame, center, place)
+    override fun copy(frame: Frame, place: Place, id: UUID) = TextBox(text, size, color, frame, center, place, id, font, hollow)
+    fun with(text: String = this.text, size: Float = this.size, color: Int = this.color, center: Boolean = this.center, frame: Frame = this.frame, font: String = this.font, hollow: Boolean = this.hollow) =
+        TextBox(text, size, color, frame, center, place, font = font, hollow = hollow)
     // Буквы растут вместе с рамкой, строки переносятся там же.
-    override fun turned(turn: Turn) = TextBox(text, size * turn.scale, color, frame.turned(turn), center, place)
-    override fun toJson(): JSONObject = JSONObject().put("text", text).put("size", size.toDouble()).put("color", color).put("center", center)
+    override fun turned(turn: Turn) = TextBox(text, size * turn.scale, color, frame.turned(turn), center, place, font = font, hollow = hollow)
+    override fun toJson(): JSONObject = JSONObject().put("text", text).put("size", size.toDouble()).put("color", color).put("center", center).apply { if (font.isNotEmpty()) put("font", font); if (hollow) put("hollow", true) }
 
     companion object {
         /** Обычный кегль: примерно 11 пунктов на бумаге. */
         const val SIZE = 18f
         fun of(o: JSONObject, frame: Frame, place: Place, id: UUID) =
-            TextBox(o.getString("text"), o.getDouble("size").toFloat(), o.getInt("color"), frame, o.optBoolean("center"), place, id)
+            TextBox(o.getString("text"), o.getDouble("size").toFloat(), o.getInt("color"), frame, o.optBoolean("center"), place, id, o.optString("font"), o.optBoolean("hollow"))
     }
 }
 

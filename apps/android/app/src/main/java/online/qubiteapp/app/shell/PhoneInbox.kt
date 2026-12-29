@@ -31,10 +31,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +47,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.DotTitle
@@ -60,8 +64,13 @@ import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.QubiteTheme
 import online.qubiteapp.app.ui.SystemBars
 
-/** Чьи уведомления становятся мыслями во «Входящих». По умолчанию — ничьи: каждое приложение человек выбирает сам. */
+/**
+ * Чьи уведомления становятся мыслями во «Входящих». По умолчанию — ничьи: каждое приложение человек выбирает сам. Служба есть только
+ * в полной сборке (`src/notices`): APK, который просит читать уведомления, Play Защита не даёт поставить из браузера (D-1223).
+ */
 object PhoneInbox {
+    /** Эта сборка — полная. */
+    fun able(context: Context) = try { context.packageManager.getServiceInfo(ComponentName(context, PhoneInboxService::class.java), 0); true } catch (_: PackageManager.NameNotFoundException) { false }
     private fun prefs(context: Context) = context.getSharedPreferences("phone-inbox", Context.MODE_PRIVATE)
     fun chosen(context: Context): Set<String> = prefs(context).getStringSet("apps", emptySet()).orEmpty().toSet()
     fun choose(context: Context, app: String, on: Boolean) = prefs(context).edit { putStringSet("apps", chosen(context).let { if (on) it + app else it - app }) }
@@ -124,6 +133,18 @@ class PhoneInboxActivity : ComponentActivity() {
         }.sortedBy { it.name.lowercase() }
     }
 
+    /** Обычная сборка уведомления не читает: предложить полную. */
+    @Composable
+    private fun Complete() {
+        val c = LocalColors.current; val now by Updates.state.collectAsState(); val scope = rememberCoroutineScope()
+        QText("Читать уведомления умеет полная сборка Qubite. Обычная их не просит: из-за этого Google не даёт ставить APK из браузера. Полная встанет поверх, рисунки и вход останутся.", QText.body, c.ink)
+        QText(
+            now.problem ?: when (now.step) { Updates.Step.Asking -> "Ищу полную сборку…"; Updates.Step.Loading -> "Скачиваю: ${(now.part * 100).toInt()}%"; Updates.Step.Installing -> "Ставлю: Qubite закроется на несколько секунд"; else -> "Потом вернитесь сюда и выберите приложения." },
+            QText.small, if (now.problem != null) c.redInk else c.mute,
+        )
+        QButton("Поставить полную", { scope.launch { Updates.complete(application as QubiteApp) } }, kind = ButtonKind.Fill, enabled = !now.busy)
+    }
+
     @Composable
     private fun Screen() {
         val c = LocalColors.current
@@ -136,6 +157,7 @@ class PhoneInboxActivity : ComponentActivity() {
                     Box(Modifier.weight(1f)) { DotTitle("ВО ВХОДЯЩИЕ", c.ink, NarrowPitch) }
                     IconButton(DotIcons.Close, "Закрыть", { finish() })
                 }
+                if (!remember { PhoneInbox.able(this@PhoneInboxActivity) }) { Complete(); return@Column }
                 QText("Уведомления выбранных приложений становятся мыслями во «Входящих». Остальные Qubite не читает и никуда не отправляет.", QText.body, c.mute)
                 if (!allowed && chosen.isNotEmpty()) Column(Modifier.clip(RoundedCornerShape(10.dp)).background(c.panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     QText("Android ещё не дал Qubite доступ к уведомлениям.", QText.ui, c.ink)

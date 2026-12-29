@@ -69,6 +69,8 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
 
     private val book = checkNotNull(store[id]) { "нет тетради $id" }
     val canvas = book.canvas
+    /** Тетрадь чужая: написанное здесь — не рука её хозяина. */
+    val guest = !book.mine
     /** Файл тетради: картинка, шаблон, звук. */
     fun file(name: String) = store.file(id, name)
     /** Куда класть новые файлы; потом — [attached]. */
@@ -155,6 +157,15 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
     fun edit(page: DocPage, after: List<InkItem>) { page.content?.let { edit(listOf(page to it.with(after))) } }
     fun edit(page: DocPage, after: Content, key: String? = null) = edit(listOf(page to after), key)
 
+    /** Дополнить последний шаг: отменится вместе с ним. */
+    fun extend(page: DocPage, after: Content) {
+        val before = page.content ?: return; val last = done.lastOrNull()
+        if (closed) return
+        if (last == null || last.edits.none { it.page == page.info.id }) { edit(page, after); return }
+        done[done.lastIndex] = Step(last.edits.map { if (it.page == page.info.id) Edit(it.page, it.before, after) else it }, last.key, last.time)
+        put(page, before, after)
+    }
+
     private fun put(page: DocPage, before: Content, after: Content) {
         val difference = Difference(before, after); val gone = difference.gone.mapTo(HashSet()) { it.id }
         page.sheet?.edit(before, after, difference.added.mapTo(HashSet()) { it.id }, gone)
@@ -201,6 +212,13 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         onChange(page, places)
     }
 
+    /** Разложить на первом листе новое задание: отменять после него нечего. */
+    fun lay(items: List<InkItem>) {
+        val page = pages.first(); val before = page.content ?: return
+        done.clear(); undone.clear()
+        put(page, before, Content(items))
+    }
+
     fun undo() = step(done, undone) { it.after to it.before }
     fun redo() = step(undone, done) { it.before to it.after }
     private fun step(from: ArrayDeque<Step>, to: ArrayDeque<Step>, pick: (Edit) -> Pair<Content, Content>) {
@@ -209,8 +227,10 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         val alive = step.edits.filter { page(it.page) != null }
         if (alive.isNotEmpty()) to.addLast(Step(alive))
         canUndo = done.isNotEmpty(); canRedo = undone.isNotEmpty()
-        for (edit in alive) { val (before, after) = pick(edit); page(edit.page)?.let { page -> page.content?.let { now -> put(page, now, InkMerge.replay(now, before, after)) } } }
+        for (edit in alive) { val (before, after) = pick(edit); page(edit.page)?.let { page -> page.content?.let { now -> put(page, now, InkMerge.replay(now, before, after)); onTurned(page) } } }
     }
+    /** Шаг отменили или вернули. */
+    var onTurned: (DocPage) -> Unit = {}
 
     /** Записать всё, что ещё не на диске. */
     fun flush(): Job = scope.launch(Dispatchers.Main.immediate) { save() }

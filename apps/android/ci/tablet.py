@@ -57,7 +57,7 @@ def alive(where):
 
 if "assets/licenses.txt" not in zipfile.ZipFile(sys.argv[1]).namelist(): failures.append("в APK нет лицензий чужого кода")
 adb("install", "-r", sys.argv[1])
-sh("settings put global hide_error_dialogs 1"); sh("settings put system accelerometer_rotation 0"); sh("cmd locale set-device-locale ru-RU", check=False)
+sh("settings put global hide_error_dialogs 1"); sh("settings put secure stylus_handwriting_enabled 0"); sh("settings put system accelerometer_rotation 0"); sh("cmd locale set-device-locale ru-RU", check=False)
 adb("logcat", "-c")
 size = list(map(int, re.findall(r"\d+", sh("wm size")))); w, h = max(size[:2]), min(size[:2])
 print("экран", w, h, flush=True)
@@ -69,6 +69,8 @@ shot("01-qubite"); alive("Qubite")
 
 # 2. Рисование: пустая библиотека и новая тетрадь
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(3); shot("02-pusto"); alive("библиотека")
+# 2а. Приглашение и обучение: уроки в движении, все значки
+if tap("Показать"): time.sleep(3); shot("02-obuchenie"); tap("Щипок тремя пальцами"); time.sleep(3); shot("02-obuchenie-shchipok"); tap("Все значки"); time.sleep(1); shot("02-znachki"); tap("Закрыть"); alive("обучение")
 tap("Новый рисунок"); shot("03-novyi"); tap("Тетрадь"); time.sleep(3); shot("04-tetrad"); alive("тетрадь")
 
 # 3. Письмо стилусом: волна, квадрат с удержанием, маркер
@@ -144,6 +146,8 @@ if card: sh(f"input tap {(card[0] + card[2]) // 2} {(card[1] + card[3]) // 2}");
 else: failures.append("в тёмной теме нет тетради")
 sh("wm size 1080x2340; wm density 420"); sh(f"am force-stop {PKG}")
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(4); shot("19-telefon")
+if tap("Как это работает"):
+    time.sleep(1); shot("19-telefon-uroki"); tap("Четыре пера"); time.sleep(3); shot("19-telefon-urok"); tap("Попробовать"); time.sleep(4); shot("19-telefon-proba"); tap("Закончить"); tap("Ко всем урокам"); tap("Закрыть"); alive("обучение на телефоне")
 tap("Новый рисунок"); tap("Черновик без краёв"); time.sleep(3); shot("20-telefon-chernovik"); alive("телефон")
 tap("Нейт, агент в тетради"); time.sleep(1.5); shot("20-telefon-neit"); tap("Закрыть панель"); alive("Нейт на телефоне")
 sh("wm size reset; wm density reset; cmd uimode night no")

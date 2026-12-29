@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -58,6 +59,7 @@ import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
+import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ui.Atom
 import online.qubiteapp.app.ui.ButtonKind
@@ -94,7 +96,7 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
         Companion(Atom.Neit, agent.mood, 6.dp, busy = touches, look = look)
         QText("Я Нейт", QText.window, c.ink)
         QText(if (agent.cut == null) "Знаю всю эту тетрадь. Спроси о ней — или обведи задачу: решу, проверю, подскажу." else "Вижу, что ты обвёл. Что сделать?", QText.body.copy(textAlign = TextAlign.Center), c.mute, Modifier.widthIn(max = 320.dp))
-        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst) }
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst, fresh = true) }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Companion(Atom.Neit, agent.mood, 2.6.dp, busy = touches, look = look)
@@ -105,7 +107,7 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
             if (!busy) IconButton(DotIcons.Trash, "Начать разговор заново", agent::forget, tint = c.dim)
         }
         Talk(agent, Modifier.weight(1f))
-        if (!busy) Row(Modifier.sideways(), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst) }
+        if (!busy) Row(Modifier.sideways(), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst, fresh = false) }
     }
 
     agent.cut?.let { cut ->
@@ -140,16 +142,16 @@ private fun status(agent: Agent, sheet: Int) = when {
     else -> "Знает весь черновик"
 }
 
-/** Просьбы в одно касание: про обведённое, а без него — про лист и всю тетрадь; пока спрашивает он — ответы ему. */
+/** Просьбы в одно касание: про обведённое, а без него — про лист и всю тетрадь; пока спрашивает он — ответы ему. [fresh] — разговор ещё не начат. */
 @Composable
-private fun Asks(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit) {
+private fun Asks(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, fresh: Boolean) {
     @Composable fun one(text: String, main: Boolean = false, does: () -> Unit) = Chip(text, main, Role.Button, does)
     @Composable fun one(want: Want, main: Boolean = false) = one(want.title, main) { agent.ask(want.title, want) }
     val pace = agent.settings.pace
     when {
         agent.quizzed -> { one("Не знаю") { agent.ask("Не знаю") }; one("Подсказку") { agent.ask("Дай подсказку, но не ответ") }; one("Хватит") { agent.enough() } }
         agent.cut == null -> {
-            one(Want.Tell, true); one(Want.Quiz); one("Проверь лист") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Learn); one(Want.Mistakes)
+            one(Want.Tell, fresh); one(Want.Quiz); one("Проверь лист") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Learn); one(Want.Mistakes)
         }
         else -> {
             // Ждут второе решение для сравнения — главная кнопка там.
@@ -198,12 +200,26 @@ private fun Asked(text: String) {
 
 @Composable
 private fun Answer(text: String) {
-    if (text.isNotEmpty()) SelectionContainer { BasicText(remember(text) { spoken(text) }, style = QText.body.copy(color = LocalColors.current.ink)) }
+    val c = LocalColors.current
+    if (text.isNotEmpty()) SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((part, code) in remember(text) { fenced(text) }) if (!code) BasicText(remember(part) { spoken(part) }, style = QText.body.copy(color = c.ink))
+            // Столбцы держатся, пока строка не перенесена: широкое листается вбок.
+            else Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.panel2).horizontalScroll(rememberScrollState()).padding(12.dp)) { BasicText(part, style = QText.small.copy(color = c.ink), softWrap = false) }
+    } }
+}
+
+/** Ответ по частям: обычный текст и то, что стоит между «```» (true): схемы знаками, код, таблицы. */
+fun fenced(text: String): List<Pair<String, Boolean>> {
+    val out = ArrayList<Pair<String, Boolean>>(); val part = ArrayList<String>(); var code = false
+    fun close() { val said = part.dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }; if (said.isNotEmpty()) out += said.joinToString("\n") to code; part.clear() }
+    for (line in text.lines()) if (line.trimStart().startsWith("```")) { close(); code = !code } else part += line
+    close()
+    return out
 }
 
 /** Ответ агента: жирное, заголовки и списки; остальное — как написал. */
 fun spoken(text: String): AnnotatedString = buildAnnotatedString {
-    text.lines().forEachIndexed { n, line ->
+    readable(text).lines().forEachIndexed { n, line ->
         if (n > 0) append('\n')
         val head = line.trimStart().startsWith("# "); val clean = line.trimStart()
         val shown = when { head -> clean.trimStart('#', ' '); clean.startsWith("- ") || clean.startsWith("* ") -> "• " + clean.drop(2); else -> line }

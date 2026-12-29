@@ -19,6 +19,8 @@ export type InkItem = Pick<
 };
 export interface InkListing {
   items: InkItem[];
+  /** «Мой почерк» и «Библиотека рисунков»: отдельно от рисунков. */
+  service?: InkItem[];
   /** Есть только в приложении. */
   shelf?: Pick<InkShelf, 'state' | 'paper'>;
 }
@@ -53,6 +55,22 @@ export function shelfListing(
     .sort((a, b) => (b.trashed_at ?? b.updated_at).localeCompare(a.trashed_at ?? a.updated_at));
   return { items, shelf: { state: shelf.state, paper: shelf.paper } };
 }
+
+/**
+ * Служебная тетрадь: прописи и библиотека рисунков. Их заводит само приложение, по одной на аккаунт,
+ * поэтому ID у них считается из имени (UUID версии 3), а у рисунков человека он случайный.
+ */
+const isService = (item: InkItem) => item.id[14] === '3';
+
+/** Среди рисунков служебным тетрадям не место: они отвлекают. В корзине видно всё. */
+export const withoutService = (list: InkListing, trash: boolean): InkListing =>
+  trash
+    ? list
+    : {
+        ...list,
+        items: list.items.filter((item) => !isService(item)),
+        service: list.items.filter(isService),
+      };
 
 /** Папки списка по алфавиту. */
 export const inkFolders = (items: InkItem[]): string[] =>
@@ -89,7 +107,7 @@ export function useInkList(query: string, trash = false) {
   return useQuery({
     queryKey: [...key, 'list', q, trash],
     enabled: ready,
-    queryFn: () => listInk(q, trash),
+    queryFn: async () => withoutService(await listInk(q, trash), trash),
     placeholderData: (previous) => previous,
     refetchInterval: FRESH,
     retry: false,

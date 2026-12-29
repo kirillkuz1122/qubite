@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -66,7 +67,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.BuildConfig
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Notebook
@@ -75,6 +78,11 @@ import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.sync.Api
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
+import online.qubiteapp.app.ink.tour.TourOffer
+import online.qubiteapp.app.ink.tour.TourSheet
+import online.qubiteapp.app.shell.UpdateCard
+import online.qubiteapp.app.shell.Updates
+import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.DotIcon
@@ -84,6 +92,7 @@ import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.NarrowPitch
+import online.qubiteapp.app.ui.Notice
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QText
@@ -156,7 +165,18 @@ class LibraryActivity : ComponentActivity() {
         var adding by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Notebook?>(null) }
         var folder by remember { mutableStateOf("") }
+        var mine by remember { mutableStateOf(false) }
+        /** Папка, которую правят целиком. */
+        var place by remember { mutableStateOf<String?>(null) }
         var bin by remember { mutableStateOf(false) }
+        var tour by remember { mutableStateOf(false) }
+        // Обучение предлагаем один раз; дальше оно ждёт за значком и в «Ещё».
+        var offer by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { if (!settings.toured) { delay(OFFER_MS); offer = true } }
+        // Рисуют, не заходя на главную, — о новой версии сказать и здесь.
+        val news by Updates.state.collectAsState(); var later by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { Updates.check(applicationContext) }
+        fun offered(yes: Boolean) { settings.toured = true; offer = false; tour = yes }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(::importPdf) }
 
         // Названия ищем здесь, рукописный текст — на сервере.
@@ -176,7 +196,8 @@ class LibraryActivity : ComponentActivity() {
         val folders = alive.filter { it.shown && it.folder.isNotEmpty() }.map { it.folder }.distinct().sorted()
         if (bin && binned == 0) bin = false
         if (folder.isNotEmpty() && folder !in folders) folder = ""
-        val shown = alive.filter { (it.trashed > 0) == bin && (bin || folder.isEmpty() || it.folder == folder) && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }
+        val service = alive.filter { it.service && it.shown }.sortedBy { it.title }
+        val shown = alive.filter { (it.trashed > 0) == bin && (bin || !it.service) && (bin || folder.isEmpty() || it.folder == folder) && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }
             .sortedByDescending { if (bin) it.trashed else it.updated }
 
         BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
@@ -195,18 +216,21 @@ class LibraryActivity : ComponentActivity() {
                         sync == InkSync.State.Busy -> "обмениваюсь с компьютером…"
                         sync == InkSync.State.Error -> "часть рисунков ещё не отправлена, попробую снова"
                         else -> "тетради и черновики · видны на компьютере"
-                    },
+                    } + " · версия ${BuildConfig.VERSION_NAME}",
                     QText.small, c.mute, Modifier.padding(top = 8.dp, bottom = 24.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     QField(query, { query = it }, "Поиск по названию и почерку", Modifier.weight(1f, fill = false).widthIn(max = 460.dp).fillMaxWidth(), action = ImeAction.Search)
                     QButton("Новый рисунок", { adding = true }, kind = ButtonKind.Fill)
+                    if (service.isNotEmpty()) IconButton(DotIcons.Star, "Мой почерк и библиотека", { mine = true })
+                    IconButton(DotIcons.Learn, "Как это работает", { offered(true) })
                 }
                 problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 12.dp)) }
                 if (folders.isNotEmpty() || binned > 0) Row(Modifier.padding(top = 12.dp).sideways(c.bg), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Все", !bin && folder.isEmpty()) { bin = false; folder = "" }
                     for (one in folders) Chip(one, !bin && folder == one) { bin = false; folder = one }
                     if (binned > 0) Chip("Корзина: $binned", bin) { bin = true }
+                    if (folder.isNotEmpty()) IconButton(DotIcons.More, "Папка «$folder»", { place = folder })
                 }
                 if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -221,6 +245,9 @@ class LibraryActivity : ComponentActivity() {
                 ) { items(shown, key = { it.id }) { Cover(it, { if (it.trashed > 0) chosen = it else EditorActivity.open(this@LibraryActivity, it.id) }, { chosen = it }) } }
             }
 
+            Keep(offer) { Bar(Modifier.navigationBarsPadding().padding(16.dp)) { TourOffer({ offered(true) }) { offered(false) } } }
+            Keep(!later && !offer && news.update != null) { Notice({ later = true }) { UpdateCard(news, { Updates.install(application as QubiteApp) }) { later = true } } }
+            Keep(tour) { TourSheet(this@LibraryActivity, settings, wide) { tour = false } }
             Keep(adding) { Sheet("Новый рисунок", { adding = false }, wide) {
                 var paper by remember { mutableStateOf(settings.paper) }
                 Segmented(Paper.entries.map { it to it.title }, paper, { paper = it }, Modifier.fillMaxWidth())
@@ -228,6 +255,22 @@ class LibraryActivity : ComponentActivity() {
                 SheetRow(DotIcons.Paper, "Тетрадь", "Листы A4 один за другим", { adding = false; create(false, paper) })
                 SheetRow(DotIcons.Canvas, "Черновик без краёв", "Место не кончается ни в одну сторону", { adding = false; create(true, paper) })
                 SheetRow(DotIcons.Upload, "Файл PDF", "Писать поверх задачника или учебника", { adding = false; pick.launch(arrayOf("application/pdf")) })
+            } }
+            // Прописи и библиотека среди рисунков только отвлекают — им своё место.
+            Keep(mine) { Sheet("Моё", { mine = false }, wide) {
+                for (book in service) SheetRow(if (book.title == Copybook.TITLE) DotIcons.Ink else DotIcons.Star, book.title, if (book.title == Copybook.TITLE) "Прописи: по ним программа знает вашу руку" else "Рисунки, которые вы сохранили звёздочкой", { mine = false; EditorActivity.open(this@LibraryActivity, book.id) })
+            } }
+            // Папка — это имя у рисунков: правятся они сами, чужие не трогаем.
+            Keep(place) { old -> Sheet("Папка", { place = null }, wide) {
+                var name by remember(old) { mutableStateOf(old) }
+                val inside = alive.filter { it.shown && it.mine && it.folder == old }.map { it.id }
+                fun move(to: String) { inside.forEach { Shelf.move(this@LibraryActivity, it, to) }; folder = to; place = null }
+                QField(name, { name = it }, "Название папки", Modifier.fillMaxWidth(), onAction = { if (name.isNotBlank()) move(name.trim()) })
+                Spacer(Modifier.height(12.dp))
+                QButton("Сохранить", { move(name.trim()) }, kind = ButtonKind.Fill, enabled = name.isNotBlank())
+                Spacer(Modifier.height(8.dp))
+                SheetRow(DotIcons.Folder, "Убрать папку", "Рисунки останутся, просто без папки", { move("") })
+                SheetRow(DotIcons.Trash, "В корзину вместе с рисунками", "Вернуть их можно 30 дней", { inside.forEach { Shelf.delete(this@LibraryActivity, it) }; folder = ""; place = null }, tint = c.redInk)
             } }
             Keep(chosen) { book ->
                 var name by remember(book.id) { mutableStateOf(book.title) }
@@ -257,6 +300,7 @@ class LibraryActivity : ComponentActivity() {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         QButton("Сохранить", ::save, kind = ButtonKind.Fill)
+                        if (book.folder.isNotEmpty()) QButton("Убрать из папки", { place = ""; save() })
                         QButton("В корзину", { Shelf.delete(this@LibraryActivity, book.id); chosen = null })
                     }
                 }
@@ -296,6 +340,8 @@ class LibraryActivity : ComponentActivity() {
 
     companion object {
         private const val MAX_PDF = 80L * 1024 * 1024
+        /** Сначала человек видит сам раздел, потом приглашение. */
+        private const val OFFER_MS = 900L
         /** Сразу новый черновик: значок на рабочем столе и виджет. */
         const val NEW_CANVAS = "online.qubiteapp.app.NEW_CANVAS"
     }

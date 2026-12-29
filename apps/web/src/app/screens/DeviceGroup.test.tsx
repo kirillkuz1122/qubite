@@ -87,6 +87,18 @@ it('обновляет приложение одной кнопкой и пок�
   expect(screen.getByRole('button', { name: 'Обновить' })).toBeEnabled();
 });
 
+it('меню для разработки открывает приложение, а в старом его нет', () => {
+  const bridge = app({ notices: 'on', phone: { apps: 0, allowed: false }, pins: false });
+  show();
+  expect(screen.queryByText('Для разработки')).toBeNull();
+  cleanup();
+  const openLab = vi.fn();
+  window.QubiteAndroid = { ...bridge, openLab } as unknown as QubiteAndroid;
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Открыть' }));
+  expect(openLab).toHaveBeenCalled();
+});
+
 it('рабочий стол не принимает значки — кнопок нет', () => {
   app({ notices: 'on', phone: { apps: 1, allowed: true }, pins: false });
   show();

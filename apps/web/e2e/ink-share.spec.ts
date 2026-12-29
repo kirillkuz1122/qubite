@@ -281,7 +281,17 @@ test('история листа: вернуть прошлый вид', async ({
   await page.getByRole('article').getByRole('button', { name: 'Ещё' }).click();
   await page.getByRole('menuitem', { name: 'История листа' }).click();
   const sheet = page.getByRole('dialog', { name: 'История листа' });
-  await expect(sheet.getByRole('img', { name: /Лист, каким был/ })).toBeVisible();
+  const picture = sheet.getByRole('img', { name: /Лист, каким был/ });
+  await expect(picture).toBeVisible();
+  // Уменьшена ровно в целое число раз: иначе линейка на картинке рябит.
+  const dots = await picture.evaluate((img) => (img as HTMLElement).offsetWidth * devicePixelRatio);
+  expect([200, 400, 800].some((width) => Math.abs(width - dots) < 2)).toBe(true);
+  // Листов может быть много: между ними переходят по одному, номера не рассыпаются.
+  await expect(sheet.getByText('Лист 1 из 2')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Прошлый лист' })).toBeDisabled();
+  await sheet.getByRole('button', { name: 'Следующий лист' }).click();
+  await expect(sheet.getByText('Лист 2 из 2')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Прошлый лист' }).click();
   await sheet.getByRole('button', { name: 'Вернуть' }).click();
   await expect(sheet).toHaveCount(0);
   expect(state.written).toHaveLength(1);

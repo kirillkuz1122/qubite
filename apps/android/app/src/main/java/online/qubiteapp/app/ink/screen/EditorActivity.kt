@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.dev.GestureTape
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkSettings
@@ -38,6 +39,7 @@ import online.qubiteapp.app.ink.sync.Board
 import online.qubiteapp.app.ink.sync.Comments
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Live
+import online.qubiteapp.app.ink.tour.Topics
 import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
@@ -65,6 +67,8 @@ class EditorActivity : ComponentActivity() {
     lateinit var board: Board
         private set
     private var pdf: PdfPages? = null
+    /** Что пробуют в обучении: лист для этого временный и никуда не уходит. */
+    private val topic by lazy { intent.getStringExtra(TOPIC)?.let(Topics::of) }
     var broken by mutableStateOf(false)
         private set
     /** Свои основы листов, свежие — первыми. */
@@ -79,9 +83,9 @@ class EditorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        store = InkStore.of(this)
-        val id = intent.getStringExtra(ID)
-        val settings = InkSettings.of(this)
+        store = if (topic == null) InkStore.of(this) else InkStore.spare(this)
+        val id = if (topic == null) intent.getStringExtra(ID) else store.create("Проба", false, Paper.Grid).id
+        val settings = if (topic == null) InkSettings.of(this) else InkSettings.spare(this)
         var book = id?.let { store[it] }
         if (book == null || book.deleted) {
             // Рисунок из документа, который сюда ещё не приехал с сервера.
@@ -90,14 +94,14 @@ class EditorActivity : ComponentActivity() {
         }
         if (book.pages.isEmpty()) book = store.update(book.id) { it.copy(pages = listOf(PageInfo.blank(1.0, settings.paper))) } ?: return finish()
         val app = application as QubiteApp
-        doc = InkDocument(store, book.id, app.scope) { InkSync.poke(app, app.scope) }
+        doc = InkDocument(store, book.id, app.scope) { if (topic == null) InkSync.poke(app, app.scope) }
         view = InkView(this, doc, settings, lifecycleScope)
         live = Live(this, doc, lifecycleScope, view::near)
         comments = Comments(this, book.id); board = Board(this, doc)
         lifecycleScope.launch { live.talked.collect { if (it > 0 && comments.load() != null) { delay(2_000); comments.load() } } }
         readTemplates()
-        LessonService.rescue(app, book.id)
-        setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings) } }
+        if (topic == null) LessonService.rescue(app, book.id)
+        setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings, topic) } }
         lifecycleScope.launch {
             if (book.pdf && store.pdf(book.id).exists()) try {
                 pdf = withContext(Dispatchers.IO) { PdfPages(store.pdf(book.id)) }
@@ -201,7 +205,8 @@ class EditorActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!::view.isInitialized) return
+        if (!::view.isInitialized || topic != null) return
+        view.record = if (InkSettings.of(this).tapes) GestureTape(application as QubiteApp, resources.displayMetrics.density) else null
         live.start()
         // Сколько комментариев ждут ответа — видно на кнопке; нет сети — кнопка просто без числа.
         if (store[doc.id]?.created == true) lifecycleScope.launch { comments.load() }
@@ -210,8 +215,9 @@ class EditorActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!::view.isInitialized) return
-        view.finish()
+        view.finish(); view.record?.flush()
         live.stop()
+        if (topic != null) return
         val saved = doc.flush(); val id = doc.id
         // Обложка — сразу и без сети: в списке должен быть виден сам рисунок.
         (application as QubiteApp).scope.launch(Dispatchers.IO) {
@@ -233,9 +239,12 @@ class EditorActivity : ComponentActivity() {
         private const val ID = "id"
         private const val PAGE = "page"
         private const val AT = "at"
+        private const val TOPIC = "topic"
         private const val BOARD_MS = 60_000L
         /** [page] и [at] (x, y, ширина, высота) — куда смотреть. */
         fun intent(context: Context, id: String, page: String? = null, at: FloatArray? = null): Intent = Intent(context, EditorActivity::class.java).putExtra(ID, id).putExtra(PAGE, page).putExtra(AT, at)
         fun open(context: Context, id: String, page: String? = null, at: FloatArray? = null) = context.startActivity(intent(context, id, page, at))
+        /** Попробовать умение [topic] из обучения на отдельном листе. */
+        fun practice(context: Context, topic: String): Intent = Intent(context, EditorActivity::class.java).putExtra(TOPIC, topic)
     }
 }

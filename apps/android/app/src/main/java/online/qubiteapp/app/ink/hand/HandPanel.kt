@@ -37,6 +37,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.screen.EditorActivity
@@ -56,7 +57,7 @@ import online.qubiteapp.app.ui.sideways
  * Написал фразу, помолчал и начал снова слева — прошлая фраза остаётся в поле (и дочитывается), место освобождается.
  */
 class HandWriting(private val context: Context, private val scope: CoroutineScope, private val out: (String) -> Unit) {
-    private class Phrase { var text = ""; var strokes: List<InkStroke> = emptyList(); var job: Job? = null; var reading = false }
+    private class Phrase { var text = ""; var strokes: List<InkStroke> = emptyList(); var job: Job? = null; var reading = false; /** Прочитала модель, и человек не поправил. */ var exact = false }
     private val phrases = ArrayList<Phrase>().apply { add(Phrase()) }
     private val now get() = phrases.last()
     /** Другие прочтения последней фразы. */
@@ -87,7 +88,7 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
         val phrase = now
         // Место очистили под новую фразу — это не правка.
         if (next.isEmpty() && phrase.strokes.isEmpty()) return
-        phrase.strokes = next; phrase.job?.cancel(); phrase.reading = false
+        phrase.strokes = next; phrase.job?.cancel(); phrase.reading = false; phrase.exact = false
         if (next.isEmpty()) { phrase.text = ""; variants = emptyList(); tell(); return }
         phrase.job = scope.launch {
             delay(260)
@@ -102,7 +103,7 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
                 val exact = Think.ask(context, "read", listOf(picture), hints.trim(), next).text.trim()
                 if (exact.isNotEmpty()) {
                     if (phrase === now) variants = (listOf(phrase.text) + variants).filter { it.isNotEmpty() && it != exact }.distinct().take(4)
-                    phrase.text = exact
+                    phrase.text = exact; phrase.exact = true
                 }
                 problem = null
             } catch (error: CancellationException) { throw error }
@@ -125,7 +126,8 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
         val phrase = now
         phrase.job?.cancel(); phrase.reading = false
         variants = (variants - variant + phrase.text).filter { it.isNotEmpty() }.distinct()
-        phrase.text = variant
+        // Поправленное запоминается отдельно, целой строкой: второй раз тем же не учимся.
+        phrase.text = variant; phrase.exact = false
         val mine = phrase.strokes
         scope.launch(Dispatchers.IO) { MyHand.learn(context, mine, variant) }
         tell()
@@ -134,7 +136,12 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
     /** Перед отправкой: дать модели дочитать, но недолго. */
     suspend fun settle() { for (i in 0 until 25) { if (!reading) break; delay(100) } }
     /** Начать с чистого места. */
-    fun reset() { phrases.forEach { it.job?.cancel() }; phrases.clear(); phrases += Phrase(); variants = emptyList(); reading = false }
+    fun reset() {
+        // Отправил, не поправив, — прочитано верно: это ещё и урок почерка.
+        val sure = phrases.filter { it.exact }.map { it.text to it.strokes }
+        if (sure.isNotEmpty()) (context.applicationContext as QubiteApp).scope.launch { MyHand.study(context.applicationContext, sure) }
+        phrases.forEach { it.job?.cancel() }; phrases.clear(); phrases += Phrase(); variants = emptyList(); reading = false
+    }
     fun close() { reset(); reader?.close(); reader = null }
 
     private companion object { const val PAUSE_MS = 1_300L }

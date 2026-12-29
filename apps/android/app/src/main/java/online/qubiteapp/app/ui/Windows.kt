@@ -47,11 +47,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -62,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -258,6 +261,23 @@ fun BoxScope.Flyout(onClose: () -> Unit, wide: Boolean, aside: Boolean = false, 
 }
 
 /**
+ * Окошко у точки экрана [at] — у кончика пера: вырастает из неё вверх, а не помещается — вниз. Лист под ним рабочий: коснулись —
+ * хозяин сам его уберёт. Класть в [Keep].
+ */
+@Composable
+fun BoxScope.Near(at: Offset, content: @Composable () -> Unit) {
+    val glide = rememberGlide()
+    Box(Modifier.align(Alignment.TopStart).layout { measurable, limits ->
+        val made = measurable.measure(limits.copy(minWidth = 0, minHeight = 0)); val gap = 28.dp.roundToPx(); val edge = 8.dp.roundToPx()
+        val x = (at.x.roundToInt() - made.width / 2).coerceIn(edge, (limits.maxWidth - made.width - edge).coerceAtLeast(edge)); val above = at.y.roundToInt() - made.height - gap
+        layout(limits.maxWidth, limits.maxHeight) { made.placeWithLayer(x, if (above > edge) above else (at.y.roundToInt() + gap).coerceAtMost((limits.maxHeight - made.height - edge).coerceAtLeast(edge))) {
+            val v = glide.at; alpha = v.coerceIn(0f, 1f); scaleX = .7f + .3f * v; scaleY = scaleX
+            transformOrigin = TransformOrigin(((at.x - x) / made.width).coerceIn(0f, 1f), if (above > edge) 1f else 0f)
+        } }
+    }) { content() }
+}
+
+/**
  * Полоса у нижнего края: проигрыватель, окно мелкого письма, место для письма от руки. [close] — её смахивают вниз,
  * но только за шапку ([LocalGrip]): на остальном ведут пальцем и пером. Класть в [Keep].
  */
@@ -307,7 +327,7 @@ fun BoxScope.Toast(said: Said, modifier: Modifier = Modifier, done: () -> Unit) 
 fun SheetRow(icon: FloatArray, title: String, hint: String?, onClick: () -> Unit, tint: androidx.compose.ui.graphics.Color? = null) {
     val c = LocalColors.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).pointed(title).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         DotIcon(icon, tint ?: c.mute)

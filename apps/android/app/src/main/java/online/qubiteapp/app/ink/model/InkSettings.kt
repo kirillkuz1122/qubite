@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.abs
 import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Steady
@@ -15,12 +16,14 @@ import online.qubiteapp.app.ink.hand.Scribe
 enum class Tool { Write, Erase, Lasso, Fill, Text, Shape, Tape, Laser, Pick;
     /** Рисует выбранным цветом. */
     val colored get() = this == Write || this == Fill || this == Text || this == Shape || this == Tape
+    /** Оставляет след под остриём: его видно ещё до касания. */
+    val traces get() = this == Write || this == Shape || this == Tape || this == Erase
 }
 
 /** Что делает кнопка пера или жест пальцев. [tool] — на время взять этот инструмент. */
 enum class Deed(val title: String, val tool: Tool? = null) {
     Nothing("Ничего"), Eraser("Ластик", Tool.Erase), Lasso("Лассо", Tool.Lasso), Marker("Маркер", Tool.Write), Laser("Лазерная указка", Tool.Laser),
-    Pick("Пипетка", Tool.Pick), Last("Прошлый инструмент"), Undo("Отменить"), Redo("Вернуть"), Whole("Весь лист"), Bare("Спрятать панели"), Rule("Линейка"),
+    Pick("Пипетка", Tool.Pick), Last("Прошлый инструмент"), Undo("Отменить"), Redo("Вернуть"), Whole("Весь лист"), Bare("Спрятать панели"), Rule("Линейка"), Near("Палитра у пера"),
 }
 
 /** Чем писать: перо, цвет и толщина. */
@@ -30,8 +33,8 @@ data class Nib(val pen: PenKind, val color: Int, val size: Float)
 class Palette(val name: String, val colors: List<Int>)
 
 /** Как человек пишет: одно на все тетради, запоминается. */
-class InkSettings private constructor(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("ink", Context.MODE_PRIVATE)
+class InkSettings private constructor(context: Context, file: String = FILE) {
+    private val prefs = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE)
 
     private inner class Saved<T>(private val key: String, start: T, private val put: android.content.SharedPreferences.Editor.(String, T) -> Unit) {
         private var state by mutableStateOf(start)
@@ -96,12 +99,16 @@ class InkSettings private constructor(context: Context) {
     var darkPaper by flag("darkPaper", false)
     /** Ластик убирает штрих целиком (иначе — только под собой). */
     var eraseWhole by flag("eraseWhole", true)
+    /** Стёр одним движением — снова прежнее перо. */
+    var eraseOnce by flag("erase-once", false)
     /** Диаметр ластика, dp. */
     var eraserSize by number("eraserSize", 24f)
     /** Какие щели в контуре заливка считает закрытыми, dp. */
     var fillGap by number("fillGap", 6f)
-    /** Кегль печатного текста, единицы листа. */
+    /** Кегль печатного текста, единицы листа, его шрифт и пустые ли буквы внутри. */
     var textSize by number("textSize", TextBox.SIZE)
+    var textFont by word("text-font")
+    var textHollow by flag("text-hollow", false)
     var shape by choice("shape", ShapeKind.Line)
     /** Фигуры и картинки прилипают друг к другу. */
     var snaps by flag("snaps", true)
@@ -111,10 +118,16 @@ class InkSettings private constructor(context: Context) {
     var tapeSize by number("tapeSize", 40f)
     var tapeColor by whole("tapeColor", 0xFFE7B96A.toInt())
 
-    // «Моим почерком»: как писать и чем.
+    // «Моим почерком»: чьими буквами, как и чем.
+    /** Пусто — его собственными, иначе контуром этого шрифта. */
+    var scribeFace by word("scribe-face", OWN_HAND)
     var scribeManner by choice("scribe-manner", Manner.Alive)
     /** Высота строчной буквы, единицы листа. */
     var scribeSize by number("scribe-size", 14f)
+    /** Калькулятор на листе: после «=» ответ дописывается сам. */
+    var counts by flag("sums", true)
+    /** Почерк учится, пока человек пишет конспекты. */
+    var learns by flag("scribe-learns", true)
     /** Нажим: 0 — линия одной толщины, 1 — как в жизни. */
     var scribePress by number("scribe-press", 1f)
     /** Плавность: 0 — движение руки как есть. */
@@ -135,6 +148,11 @@ class InkSettings private constructor(context: Context) {
     var pace by choice("agent-pace", Pace.Auto)
     /** Недавние наклейки, последняя — первой. */
     var stickers by names("stickers")
+    /** Обучение: что уже попробовали и предлагали ли его. */
+    var learnt by names("tour-learnt")
+    var toured by flag("tour-offered", false)
+    /** Записывать касания тремя пальцами: по ним правится распознавание щипков ([online.qubiteapp.app.dev.GestureTape]). */
+    var tapes by flag("gesture-tapes", false)
     /** Во сколько раз крупнее пишут в лупе. */
     var loupeZoom by number("loupeZoom", 3f)
     /** Симметрия — на время: забытая с прошлого раза только мешала бы. */
@@ -154,13 +172,20 @@ class InkSettings private constructor(context: Context) {
     private var paletteName by word("palette", PALETTES[0].name)
     /** Собранная человеком палитра. */
     var ownColors by several("own-colors")
-    /** Недавно взятые цвета, которых нет в палитре. */
-    var recentColors by several("recent-colors")
-        private set
+    private var recent by several("recent-colors")
+    /** Цвета не из палитр, которыми рисовали, последний — первым. */
+    val recentColors: List<Int> get() = recent.fold(emptyList()) { all, one -> if (all.any { near(it, one) }) all else all + one }
+    /** Нарисовали этим цветом: запомнить. Пока цвет только подбирают, оттенки по дороге не нужны. */
+    fun used(color: Int) {
+        if (recent.firstOrNull() == color || palettes.any { color in it.colors }) return
+        recent = (listOf(color) + recent.filterNot { near(it, color) }).take(RECENT)
+    }
     val palettes get() = PALETTES + Palette(OWN, ownColors)
     var palette: Palette
         get() = palettes.firstOrNull { it.name == paletteName } ?: PALETTES[0]
         set(value) { paletteName = value.name }
+    /** Соседняя палитра: [step] 1 — следующая, −1 — прошлая, по кругу. Пустую «Мою» пропускаем. */
+    fun turnPalette(step: Int) { val all = palettes.filter { it.colors.isNotEmpty() }; val at = all.indexOfFirst { it.name == palette.name }.coerceAtLeast(0); palette = all[(at + step).mod(all.size)] }
     private var paperKey by word("paper", Paper.Grid.key)
     /** Бумага для новых листов. */
     var paper: Paper
@@ -182,7 +207,6 @@ class InkSettings private constructor(context: Context) {
     fun opacity(pen: PenKind = this.pen): Float = opacities.getValue(pen)
     fun paint(color: Int) {
         colors[pen] = color; prefs.edit().putInt("color-${pen.code}", color).apply()
-        if (palettes.none { color in it.colors }) recentColors = (listOf(color) + recentColors.filter { it != color }).take(RECENT)
     }
     /** Цвет того, чем сейчас рисуют: у ленты он свой. */
     var shade: Int
@@ -205,12 +229,30 @@ class InkSettings private constructor(context: Context) {
             Palette("Мягкая", listOf(0xFFB56B6F, 0xFFC98F5B, 0xFF8E9B5A, 0xFF5E9A93, 0xFF6C86B5, 0xFF9A78AE).map { it.toInt() }),
         )
         private const val RECENT = 12
+        /** Буквы самого человека, а не шрифт. */
+        const val OWN_HAND = "own"
+        /** На глаз один и тот же цвет. */
+        internal fun near(a: Int, b: Int) = a == b || a != 0 && b != 0 && listOf(16, 8, 0).sumOf { abs((a shr it and 255) - (b shr it and 255)) } < 40
         /** Толщины в единицах листа: 1 мм ≈ 4,76. */
         val SIZES = mapOf(
             PenKind.Pen to listOf(2.2f, 3.2f, 5f, 8f), PenKind.Fountain to listOf(3f, 4.5f, 7f, 12f),
             PenKind.Pencil to listOf(2.5f, 4f, 7f, 14f), PenKind.Highlighter to listOf(14f, 22f, 32f, 48f),
         )
+        private const val FILE = "ink"
         @Volatile private var one: InkSettings? = null
+        /** Такие же настройки на время: на них пробуют в обучении, а свои не сбиваются. */
+        fun spare(context: Context): InkSettings {
+            val name = "$FILE-spare"; val from = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            with(context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()) {
+                for ((key, value) in from.all) when (value) { is Boolean -> putBoolean(key, value); is Int -> putInt(key, value); is Float -> putFloat(key, value); is String -> putString(key, value) }
+                commit()
+            }
+            // Выключенный или переназначенный жест не попробовать: уроки рассказывают про обычные.
+            return InkSettings(context, name).apply {
+                holdShapes = true; loopSelects = true; scribbleErases = true; counts = true
+                twoFingers = Deed.Undo; threeFingers = Deed.Redo; longPress = Deed.Pick; penButton = Deed.Eraser; tapes = false
+            }
+        }
         fun of(context: Context): InkSettings = one ?: synchronized(this) { one ?: InkSettings(context).also { one = it } }
     }
 }

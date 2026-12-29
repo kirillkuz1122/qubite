@@ -12,7 +12,7 @@ import online.qubiteapp.app.ink.model.tight
 /**
  * Одна буква, как её написал человек. Штрихи и размеры — в высотах строчной буквы, начало — левый край, низ строки — ноль.
  * [live] — из строки, написанной подряд, а не из клетки прописей; тогда известно и что стояло рядом: [before] и [after]
- * (пробел — край слова), какая буква шла следом ([next]) и через какой просвет ([gap]).
+ * (пробел — край слова), какая буква шла следом ([next]) и через какой просвет ([gap]); у последней буквы слова [gap] — пробел.
  */
 class Piece(
     val sign: Char, val strokes: List<InkStroke>, val shape: Shape, val live: Boolean = false, val before: Char = ' ', val after: Char = ' ', val cost: Float = .3f,
@@ -58,45 +58,25 @@ class Piece(
 }
 
 /**
- * Почерк человека по его прописям. Клетки дают каждую букву отдельно, а строки, написанные подряд, программа сама режет на
- * буквы: так видно, как он пишет на самом деле — размер, просветы, соседние буквы.
+ * Почерк человека: его буквы и привычки — просветы, пробелы, наклон, нажим. Буквы берутся из прописей — и клетки, и строки,
+ * которые программа сама режет на буквы, — и из обычных конспектов ([Study]).
  */
-class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, List<InkStroke>>>) {
+class Hand(val pieces: List<Piece>, /** Буквы шрифта: пишутся как нарисованы, без смешивания и дрожи. */ val drawn: Boolean = false) {
+    constructor(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, List<InkStroke>>>, learned: List<Piece> = emptyList()) : this(gather(cells, rows, learned))
     /** Буква строки: какой знак и какие штрихи по счёту; [cost] — насколько не похоже на образцы. */
     class Cut(val sign: Char, val from: Int, val to: Int, val cost: Float)
 
-    val pieces: List<Piece>
-    private val signs: Map<Char, List<Piece>>
+    private val signs: Map<Char, List<Piece>> = pieces.groupBy { it.sign }
     /** Просветы между буквами одного слова, по возрастанию, без крайностей. */
-    val gaps: List<Float>
+    val gaps: List<Float> = middle(pieces.filter { it.next != null }.map { it.gap }).ifEmpty { listOf(.25f) }
     /** Пробелы между словами в его строках, по возрастанию. */
-    val spaces: List<Float>
+    val spaces: List<Float> = middle(pieces.filter { it.live && it.after == ' ' && it.gap in .4f..3.5f }.map { it.gap }).ifEmpty { listOf(1.35f) }
     /** Сколько места обычно остаётся у соседних букв из-за их формы ([Piece.slack]). */
-    val slack: Float
+    val slack: Float = pieces.mapNotNull { one -> one.next?.let(one::slack) }.sorted().let { it.getOrNull(it.size / 2) ?: .1f }
     /** Сколько разных знаков знает. */
     val size get() = signs.size
-
-    init {
-        val printed = ArrayList<Piece>()
-        // Кириллицу и латиницу человек вписывает разного размера: у каждой своя высота строчной.
-        fun height(low: String) = cells.filter { it.first in low }.mapNotNull { (_, s) -> box(s)?.height }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
-        val own = height(LOW).takeIf { it > 0 } ?: 30f; val latin = height(LOW_LATIN).takeIf { it > 0 } ?: own
-        fun size(sign: Char) = (if (sign in 'a'..'z' || sign in 'A'..'Z') latin else own).coerceAtLeast(4f)
-        // В клетках пишут выше или ниже черты — у каждого свой обычай. В слове такая буква подпрыгнула бы: ставим их на строку.
-        val lifts = cells.filter { stands(it.first) }.groupBy({ it.first.isLowerCase() }) { (sign, s) -> checkNotNull(box(s)).bottom / size(sign) }.mapValues { (_, all) -> all.sorted()[all.size / 2] }
-        for ((sign, strokes) in cells) printed += piece(sign, strokes, size(sign), (lifts[sign.isLowerCase()] ?: 0f) * size(sign)) ?: continue
-        val bank = printed.groupBy { it.sign }
-        val apart = ArrayList<Float>(); val written = rows.flatMap { (text, strokes) -> live(text, strokes, bank, apart) }
-        spaces = apart.filter { it in .4f..3.5f }.sorted().let { it.subList(it.size / 6, it.size - it.size / 6) }.ifEmpty { listOf(1.35f) }
-        // Разрез иногда ошибается: буква, не похожая ни на одну другую такую же, — не образец.
-        val all = (printed + written).groupBy { it.sign }
-        val good = written.filter { one -> val others = all.getValue(one.sign).filter { it !== one }; others.size < 2 || others.minOf { it.shape.unlike(one.shape) } < SAME }.toHashSet()
-        for (one in good) if (one.next !in good) one.next = null
-        pieces = printed + written.filter { it in good }
-        signs = pieces.groupBy { it.sign }
-        gaps = written.filter { it.next != null }.map { it.gap }.sorted().let { it.subList(it.size / 6, it.size - it.size / 6) }.ifEmpty { listOf(.25f) }
-        slack = pieces.mapNotNull { one -> one.next?.let(one::slack) }.sorted().let { it.getOrNull(it.size / 2) ?: .1f }
-    }
+    /** По нескольку самых разных проб каждого знака — чтобы узнавать буквы. */
+    val forms: Map<Char, List<Shape>> by lazy(LazyThreadSafetyMode.PUBLICATION) { signs.mapValues { (_, all) -> Shape.spread(all.map { it.shape }, FORMS) } }
 
     operator fun get(sign: Char): List<Piece> = signs[sign].orEmpty()
     private val kin = HashMap<Piece, List<Piece>>()
@@ -126,36 +106,6 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         return signs[other]?.takeIf { other != sign }?.let { it to if (other.isLowerCase()) 1.5f else .68f }
     }
 
-    private fun piece(sign: Char, strokes: List<InkStroke>, x: Float, base: Float, live: Boolean = false, before: Char = ' ', after: Char = ' ', cost: Float = .3f): Piece? {
-        val area = box(strokes) ?: return null
-        // Буква без хвоста стоит на строке: в слове чуть гуляет, из клетки — почти точно.
-        val low = (area.bottom - base) / x; val by = if (!stands(sign)) 0f else if (live) low - low.coerceIn(-SWAY, SWAY) else low * .6f
-        val line = base + by * x
-        return Piece(sign, strokes.map { it.turned(Turn(1 / x, 0f, -area.left / x, -line / x)) }, Shape.of(strokes, x, line), live, before, after, cost)
-    }
-
-    /** Буквы строки, которую человек написал подряд. */
-    private fun live(text: String, strokes: List<InkStroke>, bank: Map<Char, List<Piece>>, apart: MutableList<Float>): List<Piece> {
-        val cuts = cut(text, strokes, bank)
-        if (cuts.isEmpty()) return emptyList()
-        fun area(c: Cut) = checkNotNull(box(strokes.subList(c.from, c.to)))
-        val low = cuts.filter { it.to > it.from && it.sign in LOW }.map(::area)
-        if (low.size < 3) return emptyList()
-        val x = low.map { it.height }.sorted()[low.size / 2].coerceAtLeast(1f)
-        // Строка гуляет вверх-вниз: у каждого места свой низ — по соседним буквам.
-        fun level(at: Float): Float { var sum = 0f; var weight = 0f; for (b in low) { val d = (at - b.cx) / (x * 9); val w = exp(-d * d) + 1e-6f; sum += w * b.bottom; weight += w }; return sum / weight }
-        val out = ArrayList<Piece>(); var last: Piece? = null; var right = 0f
-        val spaced = HashSet<Int>().apply { var n = -1; for (c in text) if (c == ' ') add(n) else n++ }
-        cuts.forEachIndexed { n, one ->
-            if (one.to == one.from || one.cost > POOR) { last = null; return@forEachIndexed }
-            val b = area(one); val start = n - 1 in spaced
-            val made = piece(one.sign, strokes.subList(one.from, one.to), x, level(b.cx), true, if (n == 0 || start) ' ' else cuts[n - 1].sign, if (n in spaced) ' ' else cuts.getOrNull(n + 1)?.sign ?: ' ', one.cost) ?: return@forEachIndexed
-            last?.let { if (start) apart += (b.left - right) / x else { it.next = made; it.gap = (b.left - right) / x } }
-            out += made; last = made; right = b.right
-        }
-        return out
-    }
-
     companion object {
         /** Строчные без хвостов вверх и вниз: по ним мерят высоту. */
         const val LOW = "авгеиклмнопстхчшъыьэюяжз"
@@ -165,10 +115,70 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
         /** Настолько строчные отходят от строки у живой руки. */
         private const val SWAY = .2f
         private fun stands(sign: Char) = sign.isLetterOrDigit() && sign !in TAILED
-        private const val POOR = .62f
+        const val POOR = .62f
+        private const val FORMS = 8
         private const val SAME = .24f
         /** Штрихов в одной букве не больше. */
         const val MOST = 4
+
+        /** Без крайней шестой части с каждой стороны. */
+        private fun middle(all: List<Float>) = all.sorted().let { it.subList(it.size / 6, it.size - it.size / 6) }
+
+        private fun gather(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, List<InkStroke>>>, learned: List<Piece>): List<Piece> {
+            // Кириллицу и латиницу человек вписывает разного размера: у каждой своя высота строчной.
+            fun height(low: String) = cells.filter { it.first in low }.mapNotNull { (_, s) -> box(s)?.height }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
+            val own = height(LOW).takeIf { it > 0 } ?: 30f; val latin = height(LOW_LATIN).takeIf { it > 0 } ?: own
+            fun size(sign: Char) = (if (sign in 'a'..'z' || sign in 'A'..'Z') latin else own).coerceAtLeast(4f)
+            // В клетках пишут выше или ниже черты — у каждого свой обычай. В слове такая буква подпрыгнула бы: ставим их на строку.
+            val lifts = cells.filter { stands(it.first) }.groupBy({ it.first.isLowerCase() }) { (sign, s) -> checkNotNull(box(s)).bottom / size(sign) }.mapValues { (_, all) -> all.sorted()[all.size / 2] }
+            val printed = cells.mapNotNull { (sign, strokes) -> piece(sign, strokes, size(sign), (lifts[sign.isLowerCase()] ?: 0f) * size(sign)) }
+            val bank = (printed + learned).groupBy { it.sign }.mapValues { (_, all) -> all.map { it.shape } }
+            val written = rows.flatMap { (text, strokes) -> letters(text, strokes, cut(text, strokes, bank), bank) } + learned
+            // Разрез иногда ошибается: буква, не похожая ни на одну другую такую же, — не образец.
+            val all = (printed + written).groupBy { it.sign }
+            val notes = learned.toHashSet()
+            return printed + written.filter { one ->
+                val others = all.getValue(one.sign).filter { it !== one }
+                // Выученная на конспекте ждёт второй такой же: один раз можно и ошибиться.
+                if (others.size < (if (one in notes) 1 else 2)) one !in notes else others.minOf { it.shape.unlike(one.shape) } < SAME
+            }
+        }
+
+        private fun piece(sign: Char, strokes: List<InkStroke>, x: Float, base: Float, live: Boolean = false, before: Char = ' ', after: Char = ' ', cost: Float = .3f): Piece? {
+            val area = box(strokes) ?: return null
+            // Буква без хвоста стоит на строке: в слове чуть гуляет, из клетки — почти точно.
+            val low = (area.bottom - base) / x; val by = if (!stands(sign)) 0f else if (live) low - low.coerceIn(-SWAY, SWAY) else low * .6f
+            val line = base + by * x
+            return Piece(sign, strokes.map { it.turned(Turn(1 / x, 0f, -area.left / x, -line / x)) }, Shape.of(strokes, x, line), live, before, after, cost)
+        }
+
+        /**
+         * Буквы строки, написанной подряд, — готовыми пробами. [cuts] — разрез, [bank] — какого роста каждый знак, [trust] — какие буквы
+         * брать. Мало знакомых букв — размера строки не понять, и не берём ничего.
+         */
+        fun letters(text: String, strokes: List<InkStroke>, cuts: List<Cut>, bank: Map<Char, List<Shape>>, trust: (Int) -> Boolean = { cuts[it].cost <= POOR }): List<Piece> {
+            if (cuts.isEmpty()) return emptyList()
+            val areas = cuts.map { if (it.to > it.from) checkNotNull(box(strokes.subList(it.from, it.to))) else null }
+            val sure = cuts.indices.filter { areas[it] != null && cuts[it].cost <= POOR }
+            // Высота строчной: каждая знакомая буква подсказывает её по своему обычному росту.
+            val sizes = sure.mapNotNull { n -> bank[cuts[n].sign]?.map { it.height }?.sorted()?.let { it[it.size / 2] }?.takeIf { it > .45f }?.let { checkNotNull(areas[n]).height / it } }.sorted()
+            val low = sure.filter { stands(cuts[it].sign) }.map { checkNotNull(areas[it]) }
+            if (sizes.size < 3 || low.size < 2) return emptyList()
+            val x = sizes[sizes.size / 2].coerceAtLeast(1f)
+            // Строка гуляет вверх-вниз: у каждого места свой низ — по соседним буквам.
+            fun level(at: Float): Float { var sum = 0f; var weight = 0f; for (b in low) { val d = (at - b.cx) / (x * 9); val w = exp(-d * d) + 1e-6f; sum += w * b.bottom; weight += w }; return sum / weight }
+            val out = ArrayList<Piece>(); var last: Piece? = null; var right = 0f
+            val spaced = HashSet<Int>().apply { var n = -1; for (c in text) if (c == ' ') add(n) else n++ }
+            cuts.forEachIndexed { n, one ->
+                val b = areas[n]
+                if (b == null || !trust(n)) { last = null; return@forEachIndexed }
+                val start = n - 1 in spaced
+                val made = piece(one.sign, strokes.subList(one.from, one.to), x, level(b.cx), true, if (n == 0 || start) ' ' else cuts[n - 1].sign, if (n in spaced) ' ' else cuts.getOrNull(n + 1)?.sign ?: ' ', one.cost) ?: return@forEachIndexed
+                last?.let { it.gap = (b.left - right) / x; if (!start) it.next = made }
+                out += made; last = made; right = b.right
+            }
+            return out
+        }
 
         fun box(strokes: List<InkStroke>): Box? = strokes.map { it.tight }.reduceOrNull(Box::union)
 
@@ -184,7 +194,7 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
          * Разрезать строку [strokes] на буквы известного текста [text]: каждой — от нуля до [MOST] штрихов подряд, чтобы вместе вышло
          * дешевле всего. Штрихи — в том порядке, в каком писали.
          */
-        fun cut(text: String, strokes: List<InkStroke>, bank: Map<Char, List<Piece>>): List<Cut> {
+        fun cut(text: String, strokes: List<InkStroke>, bank: Map<Char, List<Shape>>): List<Cut> {
             val signs = text.filter { it != ' ' }; val n = signs.length; val m = strokes.size
             if (n == 0 || m == 0 || m > n * MOST) return emptyList()
             val spaced = BooleanArray(n); var k = -1; for (c in text) if (c == ' ') { if (k >= 0) spaced[k] = true } else k++
@@ -193,7 +203,7 @@ class Hand(cells: List<Pair<Char, List<InkStroke>>>, rows: List<Pair<String, Lis
             fun shape(from: Int, count: Int) = shapes.getOrPut(from * 8 + count) { Shape.of(strokes.subList(from, from + count), x, base) }
             fun like(sign: Char, from: Int, count: Int) = known.getOrPut((sign.code.toLong() shl 32) or (from * 8L + count)) {
                 val exact = bank[sign]; val samples = exact ?: bank[if (sign.isLowerCase()) sign.uppercaseChar() else sign.lowercaseChar()]
-                if (samples == null) .6f + .1f * (count - 1) else samples.minOf { shape(from, count).cost(it.shape) } + if (exact == null) .1f else 0f
+                if (samples == null) .6f + .1f * (count - 1) else samples.minOf { shape(from, count).cost(it) } + if (exact == null) .1f else 0f
             }
             val best = Array(n + 1) { FloatArray(m + 1) { Float.MAX_VALUE } }; val took = Array(n + 1) { IntArray(m + 1) }; best[0][0] = 0f
             for (i in 0 until n) for (from in 0..m) {

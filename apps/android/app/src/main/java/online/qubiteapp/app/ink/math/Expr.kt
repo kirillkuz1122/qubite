@@ -111,12 +111,15 @@ sealed class Expr {
 
 /** Знаки, которыми пишут люди, — на знаки калькулятора. */
 internal fun plainMath(text: String): String {
-    val out = StringBuilder()
-    var up = false
+    val out = StringBuilder(); val up = StringBuilder()
+    // Надстрочное подряд — один показатель: `10⁻³` → `10^-3`, `2ⁿ⁺¹` → `2^(n+1)`.
+    fun raise() { if (up.isNotEmpty()) { out.append(if (Regex("[+-]?\\d+").matches(up)) "^$up" else "^($up)"); up.clear() } }
     for (c in text) {
-        val power = "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)
-        if (power >= 0) { if (!up) out.append('^'); out.append(power); up = true; continue }
-        up = false
+        val power = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ⁽⁾".indexOf(c)
+        if (power >= 0) { up.append("0123456789+-n()"[power]); continue }
+        // Число сразу за показателем — уже не показатель: 2²5 — это 2²·5.
+        if (up.isNotEmpty() && c.isDigit()) { raise(); out.append('*') }
+        raise()
         val low = "₀₁₂₃₄₅₆₇₈₉".indexOf(c)
         out.append(when {
             low >= 0 -> "$low"
@@ -128,6 +131,7 @@ internal fun plainMath(text: String): String {
             else -> c.toString()
         })
     }
+    raise()
     return out.toString()
 }
 
@@ -209,7 +213,8 @@ private class Parser(source: String, private val known: Set<String>) {
             at += head.length
             return when (head) { in known -> Expr.Name(head); in Expr.FUNCTIONS -> Expr.Call(head, argument()); else -> Expr.Num(Expr.CONSTANTS.getValue(head)) }
         }
-        val end = Regex("\\p{L}\\d*").matchAt(word, 0)!!.value
+        // «Δt» — одна величина, а не Δ·t.
+        val end = Regex("Δ?\\p{L}\\d*").matchAt(word, 0)!!.value
         at += end.length
         return if (end in Expr.CONSTANTS) Expr.Num(Expr.CONSTANTS.getValue(end)) else Expr.Name(end)
     }

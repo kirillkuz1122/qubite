@@ -10,7 +10,6 @@ import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Mate
 import online.qubiteapp.app.ink.model.Notebook
-import online.qubiteapp.app.ink.model.Stamps
 import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.Mates
@@ -35,7 +34,7 @@ class Board(context: Context, private val doc: InkDocument) {
     /** Что положить на лист: по словам из названия и виду; без слов — недавнее. */
     suspend fun find(words: String, kind: Mate.Kind?): Found = withContext(Dispatchers.IO) {
         val drawings = if (kind != null && kind != Mate.Kind.Ink) emptyList() else store.notebooks.value.values
-            .filter { it.shown && it.mine && it.id != doc.id && it.id != Stamps.id(app) && it.title.contains(words.trim(), ignoreCase = true) }
+            .filter { it.shown && it.mine && it.id != doc.id && !it.service && it.title.contains(words.trim(), ignoreCase = true) }
             .sortedByDescending { it.updated }.take(if (kind == null) FEW else MANY).map { state(it) }
         fun cards(all: List<State>) = all.map { Mates.card(it.title, it.note, it.mate) }
         if (kind == Mate.Kind.Ink) return@withContext Found(cards(drawings), false)

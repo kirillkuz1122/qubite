@@ -22,6 +22,7 @@ import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.math.Solve
+import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
@@ -135,9 +136,11 @@ class Agent(private val context: Context, private val store: InkStore, private v
             doing = if (pace == Pace.Deep) "Думаю как следует, до двух минут" else "Думаю"
             // Про всю тетрадь хватает слов; нечего прочитать — пусть посмотрит на лист.
             val picture = cut?.picture ?: if (want.whole && notes.said > ENOUGH) null else view.sheetPicture()?.picture
+            // Черновое чтение обведённого: у него «+» и «·» различаются, даже когда на картинке они одинаковы.
+            val said = cut?.let { withContext(Dispatchers.IO) { Think.said(context, it.strokes) } }.orEmpty()
             val body = withContext(Dispatchers.Default) {
                 JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", question.take(2_000)).put("want", want.key).put("cut", cut != null).put("pace", pace.key)
-                    .put("notes", notes.text).put("history", history()).put("image", picture?.let { InkSync.base64(InkSync.webp(it)) }.orEmpty())
+                    .put("notes", if (said.isEmpty()) notes.text else "${notes.text}\n\n— Обведённое —\n$said").put("history", history()).put("image", picture?.let { InkSync.base64(InkSync.webp(it)) }.orEmpty())
             }
             var last: JSONObject? = null
             api.stream("/api/v1/ink/talk", body) { name, data ->
@@ -181,7 +184,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
         }
     }
     /** Напечатать на листе: под тем, о чём спрашивали. */
-    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, text) }
+    fun print(text: String) { val at = cut ?: view.sheetPicture() ?: return; view.insertText(at.page, at.area, readable(text.lines().filterNot { it.trimStart().startsWith("```") }.joinToString("\n"))) }
 
     // ------------------------------------------------------------ задачи с местом на листе
 

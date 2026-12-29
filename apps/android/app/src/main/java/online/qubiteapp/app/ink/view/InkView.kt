@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import online.qubiteapp.app.dev.GestureTape
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.engine.Brushes.point
 import online.qubiteapp.app.ink.engine.FloodFill
@@ -65,6 +66,7 @@ import online.qubiteapp.app.ink.engine.twins
 import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
+import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Deed
@@ -105,11 +107,17 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var topInset = 0
         set(value) { if (field != value) { field = value; fitted = false; invalidate() } }
 
+    /** …и снизу: на телефоне инструменты там. */
+    var lowInset = 0
+    private var ducked = false
+
     // --- что сообщаем панелям ---
     var onSelection: (RectF?) -> Unit = {}
     var onViewport: (page: Int, zoom: Float) -> Unit = { _, _ -> }
     var onAddPage: () -> Unit = {}
     var onNote: (String) -> Unit = {}
+    /** Перо ведут под верхним рядом кнопок или под нижним: им пора уступить. */
+    var onUnder: (Boolean) -> Unit = {}
     /** Рука взялась за лист; true — пишет или рисует, а не двигает лист или выделенное. Зовётся до первой точки линии. */
     var onHand: (Boolean) -> Unit = {}
     /** Обвели или выбрали пальцем — а не вставили новое: об этом и могут спросить агента. */
@@ -124,6 +132,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onPen: (Box?) -> Unit = {}
     /** Планшет написал текст почерком человека: показать, как появляются буквы. */
     var onScribed: (Timeline) -> Unit = {}
+    /** Написан штрих; с листа что-то ушло: стёрли, зачеркнули, удалили. */
+    var onWrote: (DocPage, InkStroke) -> Unit = { _, _ -> }
+    var onChanged: (DocPage, List<InkItem>) -> Unit = { _, _ -> }
     /** Коснулись кольца на карточке дела: отметить его или вернуть. */
     var onRing: (Card) -> Unit = {}
     /** Идёт повтор или звук урока: пальцем или пером коснулись листа, а не рисуют. */
@@ -137,8 +148,28 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var swipe = Swipe.No
     /** Сколько места справа занимает боковая панель, px: лист отъезжает от неё. */
     var rightInset = 0f
-        set(value) { if (field != value) { field = value; if (fitted) { constrain(); settle() }; postInvalidateOnAnimation() } }
+        set(value) {
+            if (field == value) return
+            if (field == 0f) loose = scale
+            field = value
+            if (fitted) { beside(); constrain(); settle() }
+            if (value == 0f) loose = 0f
+            postInvalidateOnAnimation()
+        }
     private val room get() = width - rightInset
+    /** Каким был масштаб до панели; 0 — её нет или с тех пор масштаб меняли сами. */
+    private var loose = 0f
+    /** Лист был виден по ширине целиком — таким он и останется рядом с панелью, а уйдёт она — вернётся прежний размер. */
+    private fun beside() {
+        val pads = dp(16f) * 2
+        if (loose == 0f || doc.canvas || loupe || doc.widest * loose + pads > width) return
+        val next = minOf(loose, (room - pads) / doc.widest)
+        if (next <= 0 || abs(next - scale) < 1e-4f) return
+        val k = next / scale; val middle = (height + topInset) / 2f
+        ty = middle - (middle - ty) * k; scale = next
+        zooming = true; removeCallbacks(rested); postDelayed(rested, REST_MS)
+    }
+    private val rested = Runnable { calm() }
     /** Лупу сдвинули пальцем. */
     var onSlide: () -> Unit = {}
     /** Место листа, которое сейчас в лупе. */
@@ -451,6 +482,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 ty = (height + topInset) / 2f - content.cy * scale
             } else { tx = dp(24f); ty = topInset + dp(24f) }
         } else { tx = room / 2f; ty = topInset + dp(16f) }
+        if (rightInset > 0) { loose = scale; beside(); constrain() }
         settle()
         aimed?.let { aimed = null; it() }
     }
@@ -566,6 +598,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         rule?.let { ruler.draw(canvas, onScreen(it), scale, dark, width, height) }
         if (act == Act.Write) rail?.let { ruler.label(canvas, it.label(railX, railY, lastX, lastY, RuleOnScreen.MM * scale), lastX, lastY) }
         drawPinch(canvas)
+        drawHover(canvas)
         if (laser.draw(canvas)) postInvalidateOnAnimation()
         sample?.let { color ->
             blot.color = Brushes.visible(color, dark)
@@ -741,8 +774,17 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun isPen(e: MotionEvent, i: Int) = e.getToolType(i).let { it == MotionEvent.TOOL_TYPE_STYLUS || it == MotionEvent.TOOL_TYPE_ERASER }
     private fun isMouse(e: MotionEvent, i: Int) = e.getToolType(i) == MotionEvent.TOOL_TYPE_MOUSE
 
+    /** Запись касаний для разработки; null — выключена. */
+    var record: GestureTape? = null
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        handle(e)
+        record?.touch(e)
+        return true
+    }
+
+    private fun handle(e: MotionEvent) {
         val i = e.actionIndex
         gazeAt(e)
         when (e.actionMasked) {
@@ -766,6 +808,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             }
             MotionEvent.ACTION_MOVE -> if (act != Act.None) follow(e) else if (panning) pan(e)
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
+                // Отмена подряд идёт, пока держат все пальцы: убрали один — хватит.
+                removeCallbacks(rapid)
                 if (e.getPointerId(i) == pointer) {
                     if (isPen(e, i)) proximity.touched(e.eventTime)
                     release()
@@ -776,7 +820,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             // Жест тремя пальцами планшет иногда забирает себе (снимок экрана): что успели, то и сделали. А ладонь под пером он убирает сам.
             MotionEvent.ACTION_CANCEL -> { if (trio.on && !trio.careful) unpinch(); trio.start(careful = false); abort(); stopFingers() }
         }
-        return true
     }
 
     /** Когда нажали кнопку пера над экраном; 0 — не нажимали или пером уже коснулись. */
@@ -784,13 +827,29 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (isPen(event, 0)) {
-            proximity.hovered(event.eventTime); gazeAt(event)
+            proximity.hovered(event.eventTime); gazeAt(event); record?.hover(event)
+            hover = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else event.x to event.y
+            if (settings.tool.traces) postInvalidateOnAnimation()
             val down = event.buttonState and PEN_BUTTONS != 0
             if (down && clicked == 0L) clicked = event.eventTime
             else if (!down && clicked != 0L) { val quick = event.eventTime - clicked < CLICK_MS; clicked = 0; if (quick && event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) perform(settings.penClick) }
             return true
         }
         return super.onHoverEvent(event)
+    }
+
+    /** Где висит перо; null — далеко или пишет. */
+    private var hover: Pair<Float, Float>? = null
+
+    /** Под висящим пером видно, чем оно сейчас коснётся: точка того же цвета и толщины или круг ластика. */
+    private fun drawHover(canvas: Canvas) {
+        val (x, y) = hover ?: return
+        if (act != Act.None || loupe || doc.closed || selection != null || film != null) return
+        if (settings.tool == Tool.Erase) { canvas.drawCircle(x, y, dp(settings.eraserSize / 2), ring); return }
+        if (!settings.tool.traces) return
+        val color = Brushes.visible(settings.shade, dark); val wide = (if (settings.tool == Tool.Tape) settings.tapeSize else settings.size()) * scale
+        blot.color = color and 0xFFFFFF or ((if (settings.tool == Tool.Write && settings.pen == PenKind.Highlighter) 0x55 else 0xB0) shl 24)
+        canvas.drawCircle(x, y, (wide / 2).coerceIn(dp(1.5f), dp(40f)), blot)
     }
 
     /** Сделать то, что назначено кнопке пера или жесту. */
@@ -801,7 +860,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Deed.Redo -> { finish(); select(null); doc.redo() }
             Deed.Last -> settings.tool = settings.lastTool
             Deed.Whole -> fitWidth()
-            Deed.Bare -> onDeed(deed)
+            Deed.Bare, Deed.Near -> onDeed(deed)
             Deed.Rule -> lay(if (rule == null) RuleKind.Ruler else null)
             Deed.Marker -> { settings.pen = if (settings.tool == Tool.Write && settings.pen == PenKind.Highlighter) PenKind.Pen else PenKind.Highlighter; settings.tool = Tool.Write }
             else -> deed.tool?.let { settings.tool = if (settings.tool == it) settings.lastTool else it }
@@ -825,7 +884,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 // Первые два пальца могли успеть сдвинуть лист: вернуть.
                 if (!trio.on) { trio.start(careful = near); if (together) { scale = home[0]; tx = home[1]; ty = home[2] } }
                 fingersIgnored = false; panning = true; ruling = false; tapFingers = maxOf(tapFingers, e.pointerCount)
-                removeCallbacks(press); dropSwipe(0f); scroller.forceFinished(true)
+                removeCallbacks(press); removeCallbacks(rapid); dropSwipe(0f); scroller.forceFinished(true)
+                again = 0; postDelayed(rapid, PRESS_MS)
                 aim(e); trio.move(e.pointerCount, focusX, focusY, span); calm()
                 return
             }
@@ -849,6 +909,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         } else {
             if (byFinger && act != Act.None) abort()
             dropSwipe(0f)
+            again = 0; postDelayed(rapid, PRESS_MS)
         }
         scroller.forceFinished(true)
         panning = true
@@ -899,7 +960,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             val next = (scale * span / oldSpan).coerceIn(minScale, maxScale)
             val k = next / scale
             tx = focusX - (oldX - tx) * k; ty = focusY - (oldY - ty) * k
-            scale = next
+            scale = next; loose = 0f
             zooming = true
             if (abs(k - 1) > .02f) tapMoved = true
         } else { tx += focusX - oldX; ty += focusY - oldY }
@@ -928,6 +989,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         pinched = true; tapMoved = true
         // Рядом перо, а копировать или вставлять нечего — скорее всего, это легла ладонь: молчим.
         if (doc.closed || careful && held(pull > 0).isEmpty()) return
+        record?.said(if (pull > 0) "paste" else "copy")
         if (pull > 0) paste(trio.x, trio.y) else copyOut()
     }
 
@@ -957,8 +1019,21 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
     private var heldFinger = MotionEvent.INVALID_POINTER_ID
 
+    /** Два пальца задержали — отменяется шаг за шагом, всё быстрее; три — возвращается. То же, что их касание, только подряд. */
+    private val rapid: Runnable = object : Runnable {
+        override fun run() {
+            val deed = if (tapFingers == 2) settings.twoFingers else settings.threeFingers
+            if (!panning || tapMoved && again == 0 || abs(trio.pull) > Trio.SEEN || ruling || loupe || doc.closed || deed != Deed.Undo && deed != Deed.Redo) return
+            if (if (deed == Deed.Undo) !doc.canUndo else !doc.canRedo) return
+            if (again == 0) { restX = focusX; restY = focusY } else if (hypot(focusX - restX, focusY - restY) > slop) return
+            tapMoved = true; again++; perform(deed)
+            postDelayed(this, (RAPID_MS - again * 12).coerceAtLeast(RAPID_MS / 3))
+        }
+    }
+    private var again = 0; private var restX = 0f; private var restY = 0f
+
     private fun fingersUp(e: MotionEvent) {
-        removeCallbacks(press)
+        removeCallbacks(press); removeCallbacks(rapid)
         if (!panning) return
         panning = false
         if (swipe == Swipe.Yes) { velocity?.computeCurrentVelocity(1000); dropSwipe(velocity?.xVelocity ?: 0f); return }
@@ -998,7 +1073,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     override fun performClick(): Boolean { super.performClick(); return true }
     private fun buzz() = performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
 
-    private fun stopFingers() { removeCallbacks(press); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
+    private fun stopFingers() { removeCallbacks(press); removeCallbacks(rapid); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
 
     // ------------------------------------------------------------ линейка и симметрия
 
@@ -1160,6 +1235,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             Act.Pick -> probe(e.getX(i), e.getY(i))
             Act.None, Act.Ignore -> return
         }
+        val under = lastY < topInset || lowInset > 0 && lastY > height - lowInset
+        if (under != ducked) { ducked = under; onUnder(under) }
         // Пока пишем, лист под пером не меняется: кадр нужен только без быстрого слоя, для верёвки и подписи у линейки.
         if (act != Act.Write || wet == null || settings.steady.rope || rail != null) postInvalidateOnAnimation()
     }
@@ -1214,7 +1291,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         toolType = InputToolType.STYLUS, pressure = pen.line[i * 4 + 2].coerceIn(0f, 1f))
 
     private fun brush(page: DocPage) = Brushes.of(kind, settings.color(kind), settings.size(kind), paperDark(page), settings.opacity(kind))
-    internal fun place(page: DocPage) = Place(page.layer, born = System.currentTimeMillis())
+    internal fun place(page: DocPage) = Place(page.layer, born = System.currentTimeMillis(), by = if (doc.guest) By.Guest else By.Hand)
 
     private fun dropWet() {
         for (id in listOfNotNull(active) + wetTwins) wet?.cancelStroke(id)
@@ -1252,12 +1329,14 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (n > 12) lastStroke = stroke
         add(page, strokes)
         if (loupe) onPen(stroke.bounds)
+        onWrote(page, stroke)
     }
 
     /** Новое — на лист одним шагом отмены. Пока плитки не перерисованы, его показывает сам экран. */
     internal fun add(page: DocPage, items: List<InkItem>) {
         doc.edit(page, page.items + items)
         for (item in items) if (item.id !in hidden) fresh += Fresh(page, item, version)
+        when (val one = items.firstOrNull()) { is InkStroke -> settings.used(one.color); is Area -> settings.used(one.color); else -> {} }
     }
 
     /** Карточка дела, в кольцо которой попала точка экрана. */
@@ -1285,7 +1364,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (struck.isEmpty()) return false
         dropWet()
         val ids = struck.mapTo(HashSet()) { it.id }
-        doc.edit(page, content.items.filterNot { it.id in ids })
+        doc.edit(page, content.items.filterNot { it.id in ids }); onChanged(page, struck)
         return true
     }
 
@@ -1455,6 +1534,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val before = HashMap(erasedFrom)
         erasedFrom.clear()
         doc.edit(before.keys.mapNotNull { page -> page.content?.let { page to it } }, before = { before[it] })
+        for ((page, was) in before) { val left = page.items.mapTo(HashSet()) { it.id }; onChanged(page, was.items.filter { it.id !in left }) }
     }
 
     /** Залить область под пером. Уже залитая — перекрашивается. */
@@ -1515,21 +1595,22 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     fun spot(page: DocPage, frame: Frame) = Triple(ox(page) + (frame.cx - frame.width / 2) * scale, oy(page) + (frame.cy - frame.height / 2) * scale, scale)
 
     /** Напечатанное — на лист; пустое — убрать. */
-    fun typed(t: Typing, text: String, size: Float, color: Int, center: Boolean) {
+    fun typed(t: Typing, text: String, size: Float, color: Int, center: Boolean, look: RichText.Look = RichText.Look()) {
         if (t.closed) return
         t.closed = true
         // Начали печатать в другом месте — прошлый текст всё равно сохраняется.
         if (typing === t) typing = null
         val clean = text.trimEnd()
         val old = t.item
-        if (old != null && clean == old.text && size == old.size && color == old.color && center == old.center) { publish(listOf(old.bounds.moved(t.page.left, t.page.top))); return }
+        if (old != null && clean == old.text && size == old.size && color == old.color && center == old.center && look == RichText.Look(old.font, old.hollow)) { publish(listOf(old.bounds.moved(t.page.left, t.page.top))); return }
         val items = t.page.items
-        if (clean.isBlank()) { if (old != null) doc.edit(t.page, items.filter { it !== old }); return }
-        val width = if (old != null) t.frame.width else RichText.width(clean, size, t.frame.width).coerceAtLeast(size)
-        val frame = t.frame.resized(width, RichText.height(clean, size, width))
-        val next = old?.with(text = clean, size = size, color = color, center = center, frame = frame) ?: TextBox(clean, size, color, frame, center, place(t.page))
+        if (clean.isBlank()) { if (old != null) { doc.edit(t.page, items.filter { it !== old }); onChanged(t.page, listOf(old)) }; return }
+        val width = if (old != null) t.frame.width else RichText.width(clean, size, t.frame.width, look).coerceAtLeast(size)
+        val frame = t.frame.resized(width, RichText.height(clean, size, width, look))
+        val next = old?.with(clean, size, color, center, frame, look.font, look.hollow) ?: TextBox(clean, size, color, frame, center, place(t.page), font = look.font, hollow = look.hollow)
         doc.edit(t.page, if (old != null) items.map { if (it === old) next else it } else items + next)
         fresh += Fresh(t.page, next, version)
+        onChanged(t.page, listOfNotNull(old, next))
     }
 
     // ------------------------------------------------------------ выделение
@@ -1643,7 +1724,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun release() {
         when (act) {
             Act.Write -> finishWriting()
-            Act.Erase -> finishErasing()
+            Act.Erase -> { finishErasing(); if (settings.eraseOnce && settings.tool == Tool.Erase) settings.tool = settings.lastTool.takeIf { it.colored } ?: Tool.Write }
             Act.Lasso -> finishLasso()
             Act.Move -> {
                 val held = lift; drop()
@@ -1679,6 +1760,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun reset() {
         removeCallbacks(hold)
         act = Act.None; pointer = MotionEvent.INVALID_POINTER_ID; byFinger = false; page = null
+        if (ducked) { ducked = false; onUnder(false) }
         active = null; wetTwins.clear(); slow = null
         rail = null; twins = emptyList(); snapper = null; grip = -1
         lineX = null; lineY = null; hitAt = null; tape = null; sample = null; peeled.clear()
@@ -1703,6 +1785,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val TAP_MS = 280L
         /** Три пальца легли за это время — это жест, а не ладонь. */
         const val TOGETHER_MS = 600L
+        /** Панель приехала: через столько лист рисуется начисто в новом размере. */
+        const val REST_MS = 150L
         /** Пятно касания больше этого, dp, — ладонь, а не палец. */
         const val PALM = 130f
         /** Больше предметов под пальцами не рисуем. */
@@ -1710,6 +1794,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val GAZE_MS = 5_000L
         /** Палец на месте дольше этого — жест «задержал». */
         const val PRESS_MS = 480L
+        /** Как часто отменяется, пока пальцы держат; потом втрое быстрее. */
+        const val RAPID_MS = 240L
         /** Кнопку пера нажали и отпустили быстрее этого — щелчок. */
         const val CLICK_MS = 600L
         /** С какого расстояния притягивает, dp. */

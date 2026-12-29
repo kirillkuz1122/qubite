@@ -40,6 +40,8 @@ object InkCodec {
     // Флаги предмета и штриха.
     private const val LOCKED = 1
     private const val GROUPED = 2
+    private const val MACHINE = 4
+    private const val GUEST = 8
     private const val SHAPE = 1
     private const val RAW = 2
 
@@ -103,13 +105,13 @@ object InkCodec {
     private fun DataOutputStream.place(item: InkItem) {
         writeLong(item.id.mostSignificantBits); writeLong(item.id.leastSignificantBits)
         val group = item.place.group
-        writeByte((if (item.place.locked) LOCKED else 0) or (if (group != null) GROUPED else 0))
+        writeByte((if (item.place.locked) LOCKED else 0) or (if (group != null) GROUPED else 0) or when (item.place.by) { By.Hand -> 0; By.Machine -> MACHINE; By.Guest -> GUEST })
         writeInt(item.place.layer); writeLong(item.place.born)
         if (group != null) { writeLong(group.mostSignificantBits); writeLong(group.leastSignificantBits) }
     }
     private fun DataInputStream.place(): Place {
         val flags = readUnsignedByte(); val layer = readInt(); val born = readLong()
-        return Place(layer, if (flags and GROUPED != 0) UUID(readLong(), readLong()) else null, flags and LOCKED != 0, born)
+        return Place(layer, if (flags and GROUPED != 0) UUID(readLong(), readLong()) else null, flags and LOCKED != 0, born, if (flags and MACHINE != 0) By.Machine else if (flags and GUEST != 0) By.Guest else By.Hand)
     }
 
     private fun DataOutputStream.stroke(s: InkStroke) {

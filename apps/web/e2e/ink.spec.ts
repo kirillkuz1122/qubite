@@ -235,6 +235,45 @@ test('папки: положить рисунок, открыть папку, д
   expect(items.every((item) => item.folder === '')).toBe(true);
 });
 
+test('папка целиком: переименовать, убрать, вернуть; тетрадь — из папки', async ({ page }) => {
+  await mockDocs(page);
+  const items = await mockInk(page);
+  for (const item of items.slice(0, 2)) item.folder = 'Физика';
+  await page.goto('/ink');
+  const cards = page.getByRole('region', { name: 'Рисунки' }).getByRole('listitem');
+  const folders = page.getByRole('radiogroup', { name: 'Папки' });
+  await expect(page.getByRole('button', { name: 'Папка «Физика»' })).toHaveCount(0);
+  await folders.getByRole('radio', { name: /^Физика/ }).click();
+  await page.getByRole('button', { name: 'Папка «Физика»' }).click();
+  await page.getByRole('menuitem', { name: 'Переименовать папку' }).click();
+  await page.getByRole('textbox', { name: 'Название' }).fill('Физика 9');
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(folders.getByRole('radio', { name: /^Физика 9/ })).toBeChecked();
+  await expect(cards).toHaveCount(2);
+  await fits(page);
+
+  await page.getByRole('button', { name: `Ещё: ${items[0]!.title}` }).click();
+  await page.getByRole('menuitem', { name: 'Убрать из папки' }).click();
+  await expect(cards).toHaveCount(1);
+  expect(items[0]!.folder).toBe('');
+
+  await page.getByRole('button', { name: 'Папка «Физика 9»' }).click();
+  await page.getByRole('menuitem', { name: 'Убрать папку, рисунки оставить' }).click();
+  await expect(folders.getByRole('radio', { name: /^Физика/ })).toHaveCount(0);
+  await expect(cards).toHaveCount(4);
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'больше нет' })
+    .getByRole('button', { name: 'Вернуть' })
+    .click();
+  await expect(folders.getByRole('radio', { name: /^Физика 9/ })).toBeChecked();
+
+  await page.getByRole('button', { name: 'Папка «Физика 9»' }).click();
+  await page.getByRole('menuitem', { name: 'В корзину вместе с рисунками' }).click();
+  await expect(cards).toHaveCount(3);
+  expect(items[1]!.trashed_at).not.toBeNull();
+});
+
 test('вставить рисунок через «/» и убрать его из документа', async ({ page }) => {
   const docs = await mockDocs(page);
   await mockInk(page);
