@@ -23,7 +23,7 @@ class Gesture(val frames: List<Frame>) {
     /** Больше всего касаний сразу. */
     val most get() = frames.maxOfOrNull { it.fingers.size } ?: 0
 
-    /** Щипок, который забрал планшет: лист узнаёт его по обстановке. */
+    /** Щипок, который забрал планшет: до листа дошли два пальца и отмена. */
     val stolen: Stolen.Place? get() {
         val end = frames.lastOrNull { it.what == 'c' } ?: return null
         return Stolen.place(frames.filter { it.what == 'd' }.mapNotNull { f -> f.fingers.firstOrNull { it.id == f.who }?.let { Landing(f.time.toLong(), it.x, it.y) } }, end.time.toLong())

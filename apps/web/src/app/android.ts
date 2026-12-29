@@ -76,6 +76,8 @@ export interface AppUpdate {
   step: 'quiet' | 'asking' | 'fresh' | 'found' | 'loading' | 'installing';
   /** Доля скачанного, 0…1. */
   part: number;
+  /** Скачано целиком, осталось поставить (с 0.2.50). */
+  ready?: boolean;
   /** Почему не вышло. */
   problem: string | null;
 }

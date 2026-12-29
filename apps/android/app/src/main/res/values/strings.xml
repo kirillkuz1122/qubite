@@ -9,5 +9,5 @@
     <string name="widget_book">Тетрадь</string>
     <string name="thought">Мысль</string>
     <string name="lab">Для разработки</string>
-    <string name="phone_inbox">Уведомления планшета во «Входящие»</string>
+    <string name="phone_inbox">Чужие уведомления во «Входящие»</string>
 </resources>
