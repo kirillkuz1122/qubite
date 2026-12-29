@@ -727,13 +727,15 @@ export function AppShell() {
             <DotText text="qubite" pitch={3.2} assemble={false} label="Qubite" repel={0} />
             <span className="q-dot" />
           </div>
-          <SideNav items={items} current={id} onGo={go} />
-          {modules.length > 0 && (
-            <>
-              <div className="side-group">Модули</div>
-              <SideNav items={modules} current={id} onGo={go} label="Модули" />
-            </>
-          )}
+          <div className="side-scroll">
+            <SideNav items={items} current={id} onGo={go} />
+            {modules.length > 0 && (
+              <>
+                <div className="side-group">Модули</div>
+                <SideNav items={modules} current={id} onGo={go} label="Модули" />
+              </>
+            )}
+          </div>
           <div className="side-foot">
             <SideMe />
             {!away && <Bell look="side" />}
