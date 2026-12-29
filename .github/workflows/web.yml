@@ -1,4 +1,12 @@
 # Проверки web-приложения и TS-пакетов Qubite.
+#
+# Параллельные джобы (D-134 — Firefox и Chromium оба обязательны):
+# - static: format, lint, typecheck, unit-тесты и сборка `dist/` (артефакт web-dist);
+# - api-client: проверка, что OpenAPI-клиент совпадает с Rust-сервером;
+# - e2e: 10 шардов по проектам и браузерам поверх готового `dist/` (vite preview);
+# - csp: проверка сайта под настоящей CSP из deploy/pi/qubite.caddy;
+# - report: склейка blob-отчётов в один HTML, только если какой-то шард упал;
+# - check: итоговый статус для branch protection и deploy/pi/update.sh.
 name: web
 
 on:
@@ -17,6 +25,18 @@ on:
       - 'eslint.config.js'
       - '.github/workflows/web.yml'
   pull_request:
+    paths:
+      - 'apps/**'
+      - '!apps/android/**'
+      - 'packages/**'
+      - 'crates/qubite-server/src/**'
+      - 'crates/qubite-sync/fixtures/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - 'eslint.config.js'
+      - '.github/workflows/web.yml'
 
 concurrency:
   group: web-${{ github.ref }}
@@ -27,10 +47,10 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  static:
+    name: static
     runs-on: ubuntu-latest
-    # 60, не 45: с тестами Диска (drive.spec.ts) браузерный прогон в 3 проектах упирался в 45 мин.
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -50,8 +70,26 @@ jobs:
         run: pnpm test
       - name: Сборка
         run: pnpm build
+      - name: Сохранить сборку сайта
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 1
 
-      # Клиент API должен совпадать с описанием сервера.
+  api-client:
+    name: api-client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Зависимости
+        run: pnpm install --frozen-lockfile
       - name: Rust из rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -63,22 +101,140 @@ jobs:
             exit 1;
           }
 
-      - name: Браузеры Playwright
-        run: pnpm --filter @qubite/web exec playwright install --with-deps firefox chromium
-      - name: Браузерные тесты (Firefox и Chromium)
-        run: pnpm e2e
+  e2e:
+    name: e2e (${{ matrix.label }})
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: 'firefox 1/3', browser: firefox, project: firefox, shard: '1/3' }
+          - { label: 'firefox 2/3', browser: firefox, project: firefox, shard: '2/3' }
+          - { label: 'firefox 3/3', browser: firefox, project: firefox, shard: '3/3' }
+          - { label: 'firefox-mobile 1/3', browser: firefox, project: firefox-mobile, shard: '1/3' }
+          - { label: 'firefox-mobile 2/3', browser: firefox, project: firefox-mobile, shard: '2/3' }
+          - { label: 'firefox-mobile 3/3', browser: firefox, project: firefox-mobile, shard: '3/3' }
+          - { label: 'chromium 1/3', browser: chromium, project: chromium, shard: '1/3' }
+          - { label: 'chromium 2/3', browser: chromium, project: chromium, shard: '2/3' }
+          - { label: 'chromium 3/3', browser: chromium, project: chromium, shard: '3/3' }
+          - { label: 'touch + frames', browser: chromium, project: chromium-touch, frames: true }
+    env:
+      PW_BLOB: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Зависимости
+        run: pnpm install --frozen-lockfile
+      - name: Скачать сборку сайта
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+      - name: Браузер (${{ matrix.browser }})
+        run: pnpm --filter @qubite/web exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Браузерные тесты (${{ matrix.label }})
+        run: |
+          if [ -n "${{ matrix.shard }}" ]; then
+            pnpm --filter @qubite/web exec playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}
+          else
+            pnpm --filter @qubite/web exec playwright test --project=${{ matrix.project }}
+          fi
+      - name: Замер кадров (frames)
+        if: ${{ matrix.frames == true }}
+        env:
+          PW_NO_DEPS: '1'
+        run: pnpm --filter @qubite/web exec playwright test --project=frames
       - name: Снимки жестов MOB-002
-        if: ${{ !cancelled() && hashFiles('docs/design/screens/MOB-002/*.png') != '' }}
+        if: ${{ !cancelled() && matrix.project == 'chromium-touch' && hashFiles('docs/design/screens/MOB-002/*.png') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mob-002-screens
           path: docs/design/screens/MOB-002/*.png
+      - name: Отчёт шарда (при падении)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: blob-${{ strategy.job-index }}
+          path: apps/web/blob-report
+          retention-days: 7
+
+  csp:
+    name: csp
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PW_SKIP_BUILD: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Зависимости
+        run: pnpm install --frozen-lockfile
+      - name: Скачать сборку сайта
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+      - name: Браузер (chromium)
+        run: pnpm --filter @qubite/web exec playwright install --with-deps chromium
       # Те же экраны под настоящей CSP из deploy/pi/qubite.caddy (SEC-002, DS-013).
       - name: Сайт под настоящей CSP
         run: pnpm --filter @qubite/web e2e:csp
+
+  report:
+    name: playwright-report
+    if: failure()
+    needs: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Зависимости
+        run: pnpm install --frozen-lockfile
+      - name: Скачать blob-отчёты
+        uses: actions/download-artifact@v4
+        with:
+          pattern: blob-*
+          path: apps/web/all-blob-reports
+          merge-multiple: true
+      - name: Склеить HTML-отчёт
+        run: pnpm --filter @qubite/web exec playwright merge-reports --reporter html ./all-blob-reports
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: failure()
         with:
           name: playwright-report
           path: apps/web/playwright-report
           retention-days: 7
+
+  check:
+    name: check
+    if: always()
+    needs: [static, api-client, e2e, csp]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Итог всех web-проверок
+        env:
+          STATIC: ${{ needs.static.result }}
+          API_CLIENT: ${{ needs.api-client.result }}
+          E2E: ${{ needs.e2e.result }}
+          CSP: ${{ needs.csp.result }}
+        run: |
+          echo "static=$STATIC api-client=$API_CLIENT e2e=$E2E csp=$CSP"
+          if [ "$STATIC" != "success" ] || [ "$API_CLIENT" != "success" ] || [ "$E2E" != "success" ] || [ "$CSP" != "success" ]; then
+            exit 1
+          fi

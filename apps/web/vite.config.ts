@@ -29,8 +29,9 @@ export default defineConfig({
     // ws — WebSocket «есть новое» для Входящих (/api/v1/sync/ws)
     proxy: { '/api': { target: apiTarget, changeOrigin: false, ws: true } },
   },
-  // проверка CSP (playwright.csp.config.ts): предпросмотр отдаёт сайт с заголовком из Caddy
+  // проверка CSP (playwright.csp.config.ts) и e2e в CI (vite preview): тот же прокси /api, что в dev
   preview: {
+    proxy: { '/api': { target: apiTarget, changeOrigin: false, ws: true } },
     headers: process.env.QUBITE_CSP ? { 'Content-Security-Policy': process.env.QUBITE_CSP } : {},
   },
   test: {

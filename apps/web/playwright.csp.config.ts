@@ -32,7 +32,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `pnpm exec vite build && pnpm exec vite preview --port ${port} --strictPort --host 127.0.0.1`,
+    command: process.env.PW_SKIP_BUILD
+      ? `pnpm exec vite preview --port ${port} --strictPort --host 127.0.0.1`
+      : `pnpm exec vite build && pnpm exec vite preview --port ${port} --strictPort --host 127.0.0.1`,
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
     timeout: 180_000,
