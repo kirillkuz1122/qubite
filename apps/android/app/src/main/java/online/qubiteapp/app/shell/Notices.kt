@@ -208,7 +208,7 @@ object Notices {
     }
 
     /** Приложение обновилось. Открыться само оно не может, поэтому зовёт уведомлением. */
-    fun updated(context: Context, name: String) = show(context, "update", AGENT, "Qubite обновлён до $name", "Нажмите, чтобы открыть", null, emptyList())
+    fun updated(context: Context, name: String) { show(context, "update", AGENT, "Qubite обновлён до $name", "Нажмите, чтобы открыть", null, emptyList()) }
 
     // ------------------------------------------------------------ колокольчик
 
@@ -224,25 +224,31 @@ object Notices {
         for (item in plan.show.sortedBy { it.time }) {
             val isTest = testId != null && item.id == testId
             if (!watching || isTest) {
-                show(context, item.task ?: item.id, if (item.kind == "reminder") REMIND else AGENT, item.title, item.text, item.id, item.options)
-                prefs(context).edit { putLong("last_at", now) }
-                touched = true
-            }
-            if (isTest) {
-                val ms = (SystemClock.elapsedRealtime() - pendingTestAt).coerceAtLeast(1L)
-                pendingTestId = null
-                prefs(context).edit { putLong("test_ms", ms); putLong("last_at", now) }
-                touched = true
+                val delivered = show(context, item.task ?: item.id, if (item.kind == "reminder") REMIND else AGENT, item.title, item.text, item.id, item.options)
+                if (delivered) {
+                    prefs(context).edit { putLong("last_at", now) }
+                    touched = true
+                }
+                if (isTest) {
+                    pendingTestId = null
+                    if (delivered) {
+                        val ms = (SystemClock.elapsedRealtime() - pendingTestAt).coerceAtLeast(1L)
+                        prefs(context).edit { putLong("test_ms", ms); putLong("last_at", now) }
+                        touched = true
+                    }
+                }
             }
         }
         // Если пробное попало раньше окна `since`, всё равно замеряем и показываем его.
         if (testId != null && pendingTestId == testId) {
             items.firstOrNull { it.id == testId }?.let { item ->
-                show(context, item.id, AGENT, item.title, item.text, item.id, item.options)
-                val ms = (SystemClock.elapsedRealtime() - pendingTestAt).coerceAtLeast(1L)
+                val delivered = show(context, item.id, AGENT, item.title, item.text, item.id, item.options)
                 pendingTestId = null
-                prefs(context).edit { putLong("test_ms", ms); putLong("last_at", now) }
-                touched = true
+                if (delivered) {
+                    val ms = (SystemClock.elapsedRealtime() - pendingTestAt).coerceAtLeast(1L)
+                    prefs(context).edit { putLong("test_ms", ms); putLong("last_at", now) }
+                    touched = true
+                }
             }
         }
         // То же напоминание, но теперь с номером: можно отметить прочитанным, а звука второй раз нет.
@@ -256,8 +262,8 @@ object Notices {
     private fun shown(context: Context, tag: String) = context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.tag == tag }
     fun hide(context: Context, tag: String) = NotificationManagerCompat.from(context).cancel(tag, 1)
 
-    private fun show(context: Context, tag: String, channel: String, title: String, text: String, id: String?, options: List<Pair<String, String>>, quiet: Boolean = false) {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    private fun show(context: Context, tag: String, channel: String, title: String, text: String, id: String?, options: List<Pair<String, String>>, quiet: Boolean = false): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val manager = NotificationManagerCompat.from(context)
         manager.createNotificationChannel(NotificationChannel(REMIND, "Напоминания", NotificationManager.IMPORTANCE_HIGH).apply { description = "О делах со временем" })
         manager.createNotificationChannel(NotificationChannel(AGENT, "Сообщения агента", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Агент пишет первым, и служебное" })
@@ -270,6 +276,7 @@ object Notices {
         for ((key, words) in options.take(3)) note.addAction(0, words, act(NoticeReceiver.ANSWER, key))
         if (id != null && options.isEmpty()) note.addAction(0, "Прочитано", act(NoticeReceiver.READ, null))
         manager.notify(tag, 1, note.build())
+        return true
     }
 }
 
@@ -304,8 +311,9 @@ class NoticeWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 if (answer == null) api.send("POST", "/api/v1/notifications/$id/read", JSONObject()) else api.send("POST", "/api/v1/notifications/$id/answer", JSONObject().put("answer", answer))
             }
         } catch (error: ApiException) { if (error.status >= 500) return again() } catch (_: IOException) { return again() }
+        val ok = Notices.refresh(applicationContext)
         SiteCache.refresh(applicationContext)
-        return if (Notices.refresh(applicationContext)) Result.success() else again()
+        return if (ok) Result.success() else again()
     }
     private fun again() = if (runAttemptCount > 5) Result.success() else Result.retry()
 }

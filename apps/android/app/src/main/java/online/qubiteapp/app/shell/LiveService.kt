@@ -15,9 +15,11 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +33,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import online.qubiteapp.app.R
+import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.sync.Api
 import org.json.JSONObject
 
@@ -54,10 +57,13 @@ object LiveBackoff {
  */
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var socket: WebSocket? = null
+    @Volatile private var socket: WebSocket? = null
+    @Volatile private var socketKey: String? = null
+    private val refreshPending = AtomicBoolean(false)
+    private val refreshRunning = AtomicBoolean(false)
     private var retryJob: Job? = null
     private var attempts = 0
-    private var stopped = false
+    @Volatile private var stopped = false
     private var registered = false
 
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -95,21 +101,56 @@ class LiveService : Service() {
             halt()
             return START_NOT_STICKY
         }
-        if (socket == null) {
+        val key = sessionKey()
+        if (key == null) {
+            halt()
+            return START_NOT_STICKY
+        }
+        if (socket == null || socketKey != key) {
+            attempts = 0
             setState("waiting")
             connect()
         }
         return START_STICKY
     }
 
+    /** Идентификатор текущего аккаунта и его сессии: смена аккаунта требует нового сокета. */
+    private fun sessionKey(): String? {
+        val account = Api(this).account ?: return null
+        val session = CookieManager.getInstance().getCookie(SITE)?.split(';')?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("qubite_session=") }?.substringAfter('=')?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return "$account|$session"
+    }
+
+    /** Объединять частые сигналы `changed`: один активный refresh и максимум один отложенный повтор. */
+    private fun pokeRefresh() {
+        refreshPending.set(true)
+        if (!refreshRunning.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                while (!stopped && refreshPending.getAndSet(false)) {
+                    Notices.refresh(applicationContext)
+                }
+            } finally {
+                refreshRunning.set(false)
+                if (!stopped && refreshPending.get()) pokeRefresh()
+            }
+        }
+    }
+
     private fun connect() {
         if (stopped) return
         val api = Api(this)
-        if (!Notices.liveWanted(this) || !Notices.wanted(this) || !api.signedIn) {
+        val key = sessionKey()
+        if (!Notices.liveWanted(this) || !Notices.wanted(this) || !api.signedIn || key == null) {
             halt()
             return
         }
-        socket?.cancel()
+        val previous = socket
+        socket = null
+        socketKey = null
+        previous?.cancel()
         setState("waiting")
         val ws = api.socket("/api/v1/sync/ws", object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -118,10 +159,10 @@ class LiveService : Service() {
                     "ready" -> {
                         attempts = 0
                         setState("on")
-                        scope.launch { Notices.refresh(applicationContext) }
+                        pokeRefresh()
                     }
                     "changed" -> {
-                        scope.launch { Notices.refresh(applicationContext) }
+                        pokeRefresh()
                     }
                 }
             }
@@ -132,23 +173,48 @@ class LiveService : Service() {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (webSocket !== socket) return
+                val closedKey = socketKey
                 socket = null
-                if (code == CLOSE_FORBIDDEN || stopped) halt() else reconnect()
+                socketKey = null
+                if (stopped) {
+                    halt()
+                } else if (code == CLOSE_FORBIDDEN) {
+                    val fresh = sessionKey()
+                    if (fresh != null && fresh != closedKey) {
+                        attempts = 0
+                        schedule(0)
+                    } else {
+                        halt()
+                    }
+                } else {
+                    reconnect()
+                }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (webSocket !== socket) return
+                val closedKey = socketKey
                 socket = null
+                socketKey = null
                 val status = response?.code
-                if (status == 401 || status == 403 || stopped) {
-                    Log.i(TAG, "живая связь закрыта сервером: $status")
+                if (stopped) {
                     halt()
+                } else if (status == 401 || status == 403) {
+                    val fresh = sessionKey()
+                    if (fresh != null && fresh != closedKey) {
+                        attempts = 0
+                        schedule(0)
+                    } else {
+                        Log.i(TAG, "живая связь закрыта сервером: $status")
+                        halt()
+                    }
                 } else {
                     Log.d(TAG, "разрыв связи, переподключаюсь: ${t.message}")
                     reconnect()
                 }
             }
         })
+        socketKey = key
         socket = ws
     }
 
@@ -171,8 +237,10 @@ class LiveService : Service() {
     private fun halt() {
         stopped = true
         retryJob?.cancel()
-        socket?.close(1000, "off")
+        val previous = socket
         socket = null
+        socketKey = null
+        previous?.close(1000, "off")
         setState("off")
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -181,8 +249,10 @@ class LiveService : Service() {
     override fun onDestroy() {
         stopped = true
         retryJob?.cancel()
-        socket?.cancel()
+        val previous = socket
         socket = null
+        socketKey = null
+        previous?.cancel()
         if (registered) {
             try {
                 getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
