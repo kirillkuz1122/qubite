@@ -13,10 +13,10 @@
 //! [`board`] — документы, дела и события карточками на листе.
 
 pub mod board;
+mod draw;
 pub mod files;
 pub mod live;
 pub mod people;
-mod draw;
 pub mod talk;
 pub mod think;
 pub mod tidy;
