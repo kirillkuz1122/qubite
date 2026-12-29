@@ -151,7 +151,12 @@ fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var text by remember(cut) { mutableStateOf<String?>(null) }
     // Прочитано ещё пока писали: показать сразу, а модель тем временем оформит — заголовки, формулы, таблицы.
-    val early by produceState<String?>(null, cut) { value = withContext(Dispatchers.IO) { Reading.known(context, listOf(cut.strokes)).first().takeIf { rows -> rows.isNotEmpty() && rows.all { it.second != null } }?.joinToString("\n") { it.second.orEmpty() } } }
+    // Только для чисто рукописного выделения: иначе при замене кэш штрихов потерял бы печатный текст и таблицы.
+    val early by produceState<String?>(null, cut) {
+        value = if (cut.strokes.isNotEmpty() && cut.strokes.size == cut.ids.size) {
+            withContext(Dispatchers.IO) { Reading.known(context, listOf(cut.strokes)).first().takeIf { rows -> rows.isNotEmpty() && rows.all { it.second != null } }?.joinToString("\n") { it.second.orEmpty() } }
+        } else null
+    }
     var error by remember(cut) { mutableStateOf<String?>(null) }
     fun read() { error = null; scope.launch { try { text = Think.ask(context, "markdown", listOf(cut.picture), draft = cut.strokes).text } catch (problem: IOException) { error = problem.message ?: "Нет связи с Qubite" } } }
     LaunchedEffect(cut) { read() }

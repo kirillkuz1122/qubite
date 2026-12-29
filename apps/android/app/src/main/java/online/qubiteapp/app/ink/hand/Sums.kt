@@ -21,6 +21,8 @@ import online.qubiteapp.app.ink.model.tight
 class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
     /** [text] — «12·8=», [meaning] — что это значит, [sure] — насколько оно лучше ближайшего прочтения с другим смыслом, [cost] — чего стоит в пересчёте на штрих. */
     class Read(val text: String, val meaning: String, val sure: Float, val cost: Float)
+    /** Итог чтения вместе с лучшими черновиками: без общего изменяемого поля между потоками. */
+    class Outcome(val read: Read?, val guesses: List<String>)
 
     private val own = hand.forms
     /** Во сколько раз цифра выше строчной буквы. */
@@ -35,12 +37,16 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
     private class Way(val text: String, val cost: Float, val box: Box?)
 
     /** [meaning] — что значит запись, null — бессмыслица. [names] — буквы, которые уже что-то значат: `x`. [whole] — запись целиком: после «=» есть ответ. */
-    fun read(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Read? {
-        val line = order(strokes); val m = line.size; guesses = emptyList()
-        if (m == 0 || m > MOST) return null
+    fun read(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Read? =
+        inspect(strokes, names, whole, meaning).read
+
+    /** Потокобезопасное чтение: возвращает и итог, и лучшие черновики без гонки по общему полю. */
+    fun inspect(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Outcome {
+        val line = order(strokes); val m = line.size
+        if (m == 0 || m > MOST) return Outcome(null, emptyList())
         val boxes = line.map { it.tight }; val tallest = boxes.maxOf { it.height }
         // Одно тире или подчёркивание: ни у одного штриха нет высоты, мерить строку нечем.
-        if (tallest <= 0f) return null
+        if (tallest <= 0f) return Outcome(null, emptyList())
         // Показатель степени меньше и стоит выше соседа: ни роста цифр, ни низа строки по нему не меряют.
         val grown = boxes.filter { it.height > tallest * .35f }
         val tall = grown.filterNot { b -> grown.any { abs(it.cx - b.cx) < tallest * 2 && b.height < it.height * .85f && it.bottom - b.bottom > it.height * .42f } }.ifEmpty { grown }; val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
@@ -71,11 +77,12 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             }
         }
         val best = ways[m].sortedBy { it.cost }.distinctBy { it.text }.take(CHOICE)
-        guesses = best.take(4).map { it.text }
+        val foundGuesses = best.take(4).map { it.text }
+        guesses = foundGuesses
         val fit = best.mapNotNull { way -> meaning(way.text)?.let { way to it } }
-        val (way, means) = fit.firstOrNull() ?: return null
-        if (way.cost / way.text.length.coerceAtLeast(1) > POOR) return null
-        return Read(way.text, means, (fit.firstOrNull { it.second != means }?.first?.cost ?: (way.cost + 2f)) - way.cost, way.cost / m)
+        val (way, means) = fit.firstOrNull() ?: return Outcome(null, foundGuesses)
+        if (way.cost / way.text.length.coerceAtLeast(1) > POOR) return Outcome(null, foundGuesses)
+        return Outcome(Read(way.text, means, (fit.firstOrNull { it.second != means }?.first?.cost ?: (way.cost + 2f)) - way.cost, way.cost / m), foundGuesses)
     }
 
     /** Слева направо; что перекрывается — вместе и в том порядке, в каком писали: плюс — два штриха подряд. */

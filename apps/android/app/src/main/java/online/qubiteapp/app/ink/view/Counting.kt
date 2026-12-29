@@ -186,10 +186,14 @@ class Counting(private val context: Context, private val view: InkView, private 
         waits()
         val pre = asked[look]
         val exact = withTimeoutOrNull(MODEL_MS) {
-            if (pre != null) try { pre.await() } catch (_: CancellationException) {
+            val got = if (pre != null) try { pre.await() } catch (_: CancellationException) {
                 currentCoroutineContext().ensureActive()
+                null
+            } else null
+            if (got != null) got else {
+                if (pre != null && asked[look] === pre) asked.remove(look)
                 exact(line, one)
-            } else exact(line, one)
+            }
         }
         return exact?.takeIf { Count.answer(it, known) != null || it.any(Char::isLetter) && it.any(Char::isDigit) } ?: one.text
     }
@@ -199,8 +203,8 @@ class Counting(private val context: Context, private val view: InkView, private 
         seen[key]?.let { return it }
         return withContext(MyHand.swift) {
             val sums = MyHand.sumsNow(context); val names = known.keys.filter { it.length == 1 }.mapTo(HashSet(if (Sums.equal(line)) LETTERS else emptySet())) { it[0] }
-            val read = sums.read(line, names, whole = true) { Count.answer("$it=", known) }
-            Seen(read?.text, read != null && read.sure > SURE, sums.guesses)
+            val out = sums.inspect(line, names, whole = true) { Count.answer("$it=", known) }
+            Seen(out.read?.text, out.read != null && out.read.sure > SURE, out.guesses)
         }.also { seen[key] = it }
     }
     /** Есть ли тут что считать. Ни цифр, ни знаков — это не пример, а начало формулы: «F =». */
