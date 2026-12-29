@@ -32,7 +32,12 @@ export default defineConfig({
   // проверка CSP (playwright.csp.config.ts) и e2e в CI (vite preview): тот же прокси /api, что в dev
   preview: {
     proxy: { '/api': { target: apiTarget, changeOrigin: false, ws: true } },
-    headers: process.env.QUBITE_CSP ? { 'Content-Security-Policy': process.env.QUBITE_CSP } : {},
+    headers: {
+      ...(process.env.QUBITE_CSP ? { 'Content-Security-Policy': process.env.QUBITE_CSP } : {}),
+      ...(process.env.QUBITE_PERMISSIONS_POLICY
+        ? { 'Permissions-Policy': process.env.QUBITE_PERMISSIONS_POLICY }
+        : {}),
+    },
   },
   test: {
     environment: 'jsdom',
