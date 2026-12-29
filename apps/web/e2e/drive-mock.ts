@@ -2164,9 +2164,19 @@ export async function mockDrive(page: Page, options: DriveMockOptions = {}): Pro
           return fail(route, bad('Байтов больше, чем обещали'));
         }
         if (chunkMs > 0) await new Promise((resolve) => setTimeout(resolve, chunkMs));
-        // Загрузку могли отменить, пока кусок ждал: тогда ничего не пишем и не заводим файл.
+        // Загрузку могли отменить или сдвинуть другой кусок, пока этот ждал (перезагрузка
+        // страницы в тесте обрыва): не дописываем устаревший кусок поверх нового offset.
         if (!uploads.includes(upload) || upload.state !== 'uploading') {
           return fail(route, missing('Нет такой загрузки'));
+        }
+        if (offset !== upload.offset) {
+          return route.fulfill({
+            status: 409,
+            json: { error: 'gap', message: 'Кусок не с того места — продолжите с offset' },
+          });
+        }
+        if (upload.offset + body.length > upload.size) {
+          return fail(route, bad('Байтов больше, чем обещали'));
         }
         const parts = chunkParts.get(upload.id) ?? [];
         parts.push(new Uint8Array(body));
