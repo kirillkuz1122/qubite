@@ -30,11 +30,11 @@ class Bringer(private val context: Context, private val api: Api, private val le
     }
     private fun leaf(o: JSONObject) = Leaf(o.getString("id"), PhoneFile(o.getString("path"), o.getLong("size"), OffsetDateTime.parse(o.getString("modified_at")).toInstant().toEpochMilli()), o.getString("sha256"))
 
-    /** Скачать один файл на его место. false — не вышло именно с ним. */
-    suspend fun bring(leaf: Leaf, got: (Long) -> Unit): Boolean {
+    /** Скачать один файл на его место. [own] — копия этого же телефона (иначе не помечаем как уже загруженный). */
+    suspend fun bring(leaf: Leaf, own: Boolean = true, got: (Long) -> Unit): Boolean {
         val to = Phone.file(Phone.memories(context), leaf.file.path)
-        // Недокачанное лежит рядом под именем с точки: копия его не возьмёт, а продолжить можно.
-        val part = File(to.parentFile, ".${leaf.sha.take(16)}.qubite"); var tries = 0
+        // Недокачанное лежит рядом под именем с точки и с id файла: два одинаковых файла в одной папке не пересекутся.
+        val part = File(to.parentFile, ".${leaf.id.take(12)}.${leaf.sha.take(8)}.qubite"); var tries = 0
         while (part.length() < leaf.file.size || !part.exists()) {
             try {
                 to.parentFile?.mkdirs()
@@ -54,7 +54,7 @@ class Bringer(private val context: Context, private val api: Api, private val le
         if (Courier.hash(part) != leaf.sha) { part.delete(); return false }
         part.setLastModified(leaf.file.time)
         if (to.exists() || !part.renameTo(to)) { part.delete(); return false }
-        ledger.brought(Phone.of(to, leaf.file.path), leaf.id)
+        if (own) ledger.brought(Phone.of(to, leaf.file.path), leaf.id)
         // Чтобы снимок сразу появился в галерее.
         MediaScannerConnection.scanFile(context, arrayOf(to.path), null, null)
         return true

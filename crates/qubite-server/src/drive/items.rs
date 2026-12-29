@@ -1190,12 +1190,13 @@ pub(super) async fn add_file(
         .map_err(db_error)?;
         if let Some(old) = old {
             if old.sha256.as_deref() != Some(file.sha256.0.as_slice()) {
+                let archive_id = Uuid::now_v7();
                 sqlx::query(
                     "INSERT INTO drive_items \
-                         (id, owner_id, parent_id, kind, name, sha256, size, mime, modified_at, trashed_at) \
-                     VALUES ($1, $2, $3, 'file', $4, $5, $6, $7, $8, now())",
+                         (id, owner_id, parent_id, kind, name, sha256, size, mime, modified_at, trashed_at, trashed_with) \
+                     VALUES ($1, $2, $3, 'file', $4, $5, $6, $7, $8, now(), $1)",
                 )
-                .bind(Uuid::now_v7())
+                .bind(archive_id)
                 .bind(account)
                 .bind(old.parent_id)
                 .bind(&old.name)

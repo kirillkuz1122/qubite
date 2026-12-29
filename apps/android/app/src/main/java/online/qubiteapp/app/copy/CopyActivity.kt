@@ -80,7 +80,12 @@ import online.qubiteapp.app.ui.Unfold
 class CopyActivity : ComponentActivity() {
     private var allowed by mutableStateOf(false)
     private val settings by lazy { CopySettings(this) }
-    private val files = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var pendingBack: String? = null
+    private val files = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { allowed = Phone.allowed(this) }
+    private val writeBack = registerForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
+        val folder = pendingBack; pendingBack = null
+        if (given && folder != null) CopyJobs.now(this, folder)
+    }
     // Отказ не мешает: без уведомлений копия идёт молча, без места съёмки — теряет только его.
     private val extras = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { CopyJobs.now(this) }
 
@@ -100,7 +105,10 @@ class CopyActivity : ComponentActivity() {
     override fun onPause() { shown = false; super.onPause() }
 
     private fun allow() {
-        if (Build.VERSION.SDK_INT < 30) { files.launch(Manifest.permission.READ_EXTERNAL_STORAGE); return }
+        if (Build.VERSION.SDK_INT < 30) {
+            files.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
+            return
+        }
         try { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:$packageName".toUri())) }
         catch (_: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
     }
@@ -225,7 +233,12 @@ class CopyActivity : ComponentActivity() {
             QText("Скачает из копии то, чего в телефоне нет, и положит на прежние места. Остальное не тронет.", QText.small, c.mute, Modifier.padding(bottom = 12.dp))
             val all = phones
             if (all == null) Loader() else if (all.isEmpty()) QText("Копий на Диске пока нет", QText.small, c.mute)
-            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((id, name) in all) QButton(name, { CopyJobs.now(this@CopyActivity, id) }, enabled = free) }
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, name) in all) QButton(name, {
+                    if (Phone.canWrite(this@CopyActivity)) CopyJobs.now(this@CopyActivity, id)
+                    else { pendingBack = id; writeBack.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
+                }, enabled = free)
+            }
         }
     }
 

@@ -61,7 +61,7 @@ object Copier {
     ) {
         val size get() = kept + going
         val part get() = if (allSize > 0) (size.toDouble() / allSize).toFloat().coerceIn(0f, 1f) else if (all > 0) count.toFloat() / all else 0f
-        val full get() = all > 0 && count + failed >= all
+        val full get() = all > 0 && failed == 0 && count >= all
     }
 
     private const val TAG = "QubiteCopy"
@@ -153,12 +153,12 @@ object Copier {
     }
     private suspend fun back(context: Context, api: Api, ledger: Ledger, folder: String) = coroutineScope {
         current.update { it.copy(step = Step.Returning, count = 0, all = 0, kept = 0, allSize = 0, failed = 0) }
-        val bringer = Bringer(context, api, ledger); val left = ArrayDeque(bringer.missing(folder)); val meter = Meter(); val moving = ConcurrentHashMap<String, Long>()
+        val bringer = Bringer(context, api, ledger); val own = folder == ledger[Ledger.ROOT]; val left = ArrayDeque(bringer.missing(folder)); val meter = Meter(); val moving = ConcurrentHashMap<String, Long>()
         current.update { it.copy(all = left.size, allSize = left.sumOf { leaf -> leaf.file.size }) }
         val told = launch { moving.tell(meter) {} }
         coroutineScope { repeat(HANDS) { launch { while (true) {
             val leaf = synchronized(left) { left.removeFirstOrNull() } ?: break; val path = leaf.file.path
-            val came = try { bringer.bring(leaf) { moving.moved(path, it, meter) } } finally { moving -= path }
+            val came = try { bringer.bring(leaf, own) { moving.moved(path, it, meter) } } finally { moving -= path }
             current.update { if (came) it.copy(count = it.count + 1, fresh = it.fresh + 1, kept = it.kept + leaf.file.size) else it.copy(failed = it.failed + 1) }
         } } } }
         told.cancel()

@@ -60,6 +60,10 @@ object Phone {
     fun allowed(context: Context) = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
         else ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
+    /** Есть право писать в общие папки: для возврата файлов на Android 10 нужно WRITE_EXTERNAL_STORAGE. */
+    fun canWrite(context: Context) = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
     /** Как назвать папку на Диске: имя, которое человек дал телефону, иначе модель. */
     fun name(context: Context): String = (Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL)
         .replace(Regex("[/\\p{Cntrl}]"), " ").trim().take(80).ifEmpty { "Телефон" }
