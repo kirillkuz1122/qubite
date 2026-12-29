@@ -17,6 +17,7 @@ mod command;
 pub mod console;
 pub mod deploy;
 pub mod docs;
+pub mod drive;
 pub mod email;
 pub mod english;
 pub mod english_lessons;
@@ -89,6 +90,8 @@ pub struct AppState {
     pub blobs: qubite_objects::BlobStore,
     /// Общие для всех проектов слоты потоковой загрузки (SEC-002a).
     pub project_uploads: Arc<Semaphore>,
+    /// «Диск» (DRIVE-001): хранилище файлов, предел места, слоты загрузки.
+    pub drive: Arc<drive::Drive>,
     /// AI кнопками (AI-003): ключ шифрования, ChatGPT, ключ OpenRouter.
     pub ai_panel: Arc<ai_console::AiPanel>,
     /// «Работа агентов» (HAR-002): GitHub Issues токеном сервера.
@@ -126,6 +129,9 @@ impl AppState {
             // В тестах — временная папка; `qubite serve` задаёт `QUBITE_DATA_DIR`.
             blobs: qubite_objects::BlobStore::new(std::env::temp_dir().join("qubite-blobs")),
             project_uploads: Arc::new(Semaphore::new(4)),
+            drive: Arc::new(drive::Drive::local(
+                &std::env::temp_dir().join("qubite-drive"),
+            )),
             ai_panel: Arc::new(ai_console::AiPanel::default()),
             work: Arc::new(harness::Work::default()),
             pult: Arc::new(pult::Pult::default()),
@@ -154,6 +160,12 @@ impl AppState {
     /// Где лежат файлы (`<QUBITE_DATA_DIR>/blobs`, общая папка с ботом).
     pub fn with_blobs(mut self, blobs: qubite_objects::BlobStore) -> Self {
         self.blobs = blobs;
+        self
+    }
+
+    /// Хранилище «Диска» (`QUBITE_DRIVE_STORAGE_URL`); в тестах — своя папка.
+    pub fn with_drive(mut self, drive: drive::Drive) -> Self {
+        self.drive = Arc::new(drive);
         self
     }
 
@@ -425,6 +437,33 @@ impl AppState {
         docs::create_version,
         docs::rename_version,
         docs::delete_version,
+        drive::items::list,
+        drive::items::get,
+        drive::items::create_folder,
+        drive::items::change,
+        drive::items::move_to,
+        drive::items::trash,
+        drive::items::restore,
+        drive::items::delete,
+        drive::items::empty_trash,
+        drive::items::usage,
+        drive::uploads::list,
+        drive::uploads::start,
+        drive::uploads::one,
+        drive::uploads::chunk,
+        drive::uploads::cancel,
+        drive::content::content,
+        drive::content::picture,
+        drive::content::light,
+        drive::archive::archive,
+        drive::links::list,
+        drive::links::create,
+        drive::links::remove,
+        drive::links::shared,
+        drive::links::shared_content,
+        drive::links::shared_picture,
+        drive::links::shared_light,
+        drive::links::shared_archive,
         ink::list,
         ink::create,
         ink::get,
@@ -776,6 +815,26 @@ impl AppState {
         docs::DocVersionItem,
         docs::DocVersion,
         docs::DocVersions,
+        drive::DriveItem,
+        drive::items::DriveCrumb,
+        drive::items::DriveList,
+        drive::items::DriveView,
+        drive::items::DriveSort,
+        drive::items::DriveOne,
+        drive::items::DriveFolderNew,
+        drive::items::DriveChange,
+        drive::items::DriveIds,
+        drive::items::DriveMove,
+        drive::items::DriveUsage,
+        drive::uploads::DriveUploadNew,
+        drive::uploads::DriveUploadState,
+        drive::uploads::DriveUpload,
+        drive::uploads::DriveUploads,
+        drive::links::DriveLinkNew,
+        drive::links::DriveLink,
+        drive::links::DriveLinks,
+        drive::links::DriveOpen,
+        drive::links::DriveShared,
         ink::InkList,
         ink::InkItem,
         ink::InkCover,
@@ -1360,6 +1419,61 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             "/api/v1/docs/{id}",
             get(projects::get_my_doc).put(projects::edit_my_doc),
         )
+        .route("/api/v1/drive/items", get(drive::items::list))
+        .route(
+            "/api/v1/drive/items/{id}",
+            get(drive::items::get).patch(drive::items::change),
+        )
+        .route(
+            "/api/v1/drive/items/{id}/content",
+            get(drive::content::content),
+        )
+        .route(
+            "/api/v1/drive/items/{id}/picture",
+            get(drive::content::picture),
+        )
+        .route("/api/v1/drive/items/{id}/light", get(drive::content::light))
+        .route("/api/v1/drive/items/{id}/links", post(drive::links::create))
+        .route("/api/v1/drive/folders", post(drive::items::create_folder))
+        .route("/api/v1/drive/move", post(drive::items::move_to))
+        .route(
+            "/api/v1/drive/trash",
+            post(drive::items::trash).delete(drive::items::empty_trash),
+        )
+        .route("/api/v1/drive/restore", post(drive::items::restore))
+        .route("/api/v1/drive/delete", post(drive::items::delete))
+        .route("/api/v1/drive/usage", get(drive::items::usage))
+        .route("/api/v1/drive/archive", get(drive::archive::archive))
+        .route(
+            "/api/v1/drive/uploads",
+            get(drive::uploads::list).post(drive::uploads::start),
+        )
+        .route(
+            "/api/v1/drive/uploads/{id}",
+            get(drive::uploads::one)
+                .put(drive::uploads::chunk)
+                .delete(drive::uploads::cancel)
+                .layer(DefaultBodyLimit::max(drive::MAX_CHUNK)),
+        )
+        .route("/api/v1/drive/links", get(drive::links::list))
+        .route("/api/v1/drive/links/{id}", delete(drive::links::remove))
+        .route("/api/drive-link/{token}", post(drive::links::shared))
+        .route(
+            "/api/drive-link/{token}/items/{id}/content",
+            get(drive::links::shared_content),
+        )
+        .route(
+            "/api/drive-link/{token}/items/{id}/picture",
+            get(drive::links::shared_picture),
+        )
+        .route(
+            "/api/drive-link/{token}/items/{id}/light",
+            get(drive::links::shared_light),
+        )
+        .route(
+            "/api/drive-link/{token}/archive",
+            get(drive::links::shared_archive),
+        )
         .route("/api/v1/ink", get(ink::list).post(ink::create))
         .route(
             "/api/v1/ink/ask",
@@ -1482,7 +1596,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// Загрузка файла проекта (`POST /api/v1/projects/{id}/files`), исходного PDF тетради
-/// (`PUT /api/v1/ink/{id}/pdf`) или страницы со штрихами: по слабой сети это дольше 30 секунд.
+/// (`PUT /api/v1/ink/{id}/pdf`), страницы со штрихами или куска файла «Диска»: по слабой сети
+/// это дольше 30 секунд.
 fn is_file_upload(method: &axum::http::Method, path: &str) -> bool {
     let one = |prefix: &str, suffix: &str| {
         path.strip_prefix(prefix)
@@ -1492,6 +1607,7 @@ fn is_file_upload(method: &axum::http::Method, path: &str) -> bool {
     (method == axum::http::Method::POST && one("/api/v1/projects/", "/files"))
         || (method == axum::http::Method::PUT
             && (one("/api/v1/ink/", "/pdf")
+                || one("/api/v1/drive/uploads/", "")
                 || path
                     .strip_prefix("/api/v1/ink/")
                     .is_some_and(|rest| rest.contains("/pages/") || rest.contains("/files/"))))
@@ -1813,6 +1929,10 @@ mod timeout_tests {
             &Method::GET,
             &format!("/api/v1/projects/{id}/files")
         ));
+        // Кусок файла «Диска».
+        let upload = format!("/api/v1/drive/uploads/{id}");
+        assert!(is_file_upload(&Method::PUT, &upload));
+        assert!(!is_file_upload(&Method::GET, &upload));
         assert!(!is_file_upload(
             &Method::POST,
             &format!("/api/v1/projects/{id}/files/a.txt")

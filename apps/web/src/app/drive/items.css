@@ -1,0 +1,564 @@
+/* DRIVE-001 (T9): экран «Диск» — список, карточки, окна действий. Цвета и форма — только токены @qubite/ui. */
+
+/* ---------- экран ---------- */
+/* Файлам нужна ширина: в ряду шесть-семь карточек, а не четыре в узкой колонке. */
+@media (min-width: 900px) {
+  .main-in:has(.drive-screen) {
+    max-width: 1100px;
+  }
+}
+.drive-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+/* Поиск, вид и загрузка — всегда одной строкой: на телефоне до файлов должно быть близко. */
+.drive-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.drive-search {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 460px;
+}
+/* подпись поля остаётся для читалки экрана, а на виду её нет (как у .ink-search) */
+.drive-search .q-field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.drive-top-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.drive-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.drive-bar > * {
+  min-width: 0;
+  max-width: 100%;
+}
+/* первое слово пути стоит вровень со списком: отступ его кнопки выносим за край */
+.drive-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: -6px;
+}
+.drive-crumb.q-btn {
+  flex: 0 1 auto;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 6px;
+  line-height: 44px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--q-mute);
+}
+.drive-crumb-current {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--q-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.drive-crumb-sep,
+.drive-crumb-dots {
+  flex: none;
+}
+.drive-crumb-sep {
+  color: var(--q-dim);
+}
+.drive-crumb-dots {
+  color: var(--q-mute);
+}
+.drive-sel {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  background: var(--q-panel);
+  border: 1px solid var(--q-line-2);
+  border-radius: calc(var(--q-round) * 14px);
+  box-shadow: 0 8px 16px -12px var(--q-shadow);
+}
+.drive-sel-count {
+  min-width: 0;
+  margin-right: auto;
+  font-weight: 500;
+  color: var(--q-ink);
+}
+/* сколько живёт удалённое и как убрать всё сразу */
+.drive-trash {
+  display: flex;
+  flex: 1 1 280px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--q-mute);
+}
+.drive-trash .q-btn {
+  flex: none;
+}
+.drive-note {
+  margin: 0;
+}
+.drive-body {
+  display: block;
+  min-width: 0;
+}
+.drive-state {
+  margin: 0;
+  font-size: 13px;
+  color: var(--q-mute);
+  overflow-wrap: anywhere;
+}
+.drive-foot {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--q-dim);
+}
+.drive-sentinel {
+  width: 100%;
+  height: 1px;
+}
+.drive-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--q-mute);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- окна ---------- */
+.drive-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.drive-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.drive-move {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.drive-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.drive-pick-row.q-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: left;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+  background: transparent;
+  color: var(--q-ink);
+  font-weight: 400;
+}
+.drive-pick-row .drive-glyph {
+  flex: none;
+  color: var(--q-mute);
+}
+.drive-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- список и карточки ---------- */
+.drive-lists {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+  margin: 8px 0 0;
+}
+.drive-lists:has(.drive-items--list) {
+  gap: 0;
+}
+.drive-items {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.drive-items--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 20px 12px;
+}
+.drive-items--grid.drive-folders {
+  gap: 8px 12px;
+}
+.drive-items--list {
+  display: flex;
+  flex-direction: column;
+}
+.drive-item {
+  position: relative;
+  min-width: 0;
+}
+/* карточка с фокусом вне окна: остаётся в разметке, но не занимает место в списке */
+.drive-item.drive-pinned {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.drive-card.q-btn {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 8px;
+  justify-items: stretch;
+  align-items: start;
+  align-content: start;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--q-round) * 12px);
+  background: transparent;
+  color: var(--q-ink);
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  /* долгое нажатие выделяет карточку, а не выделяет текст и не зовёт меню браузера */
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+  .drive-card.q-btn {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+.drive-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-width: 0;
+  background: var(--q-panel);
+  border: 1px solid var(--q-line);
+  transition: border-color 0.15s;
+}
+.drive-items--grid .drive-pic {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: calc(var(--q-round) * 12px);
+}
+.drive-thumb {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.drive-glyph {
+  display: grid;
+  place-items: center;
+  color: var(--q-mute);
+}
+/* размер значка задаёт вид списка: карточка не перерисовывается при смене вида */
+.drive-items--grid .drive-glyph svg {
+  width: 32px;
+  height: 32px;
+}
+.drive-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.drive-name {
+  min-width: 0;
+  color: var(--q-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+.drive-item.is-selected .drive-name {
+  font-weight: 500;
+}
+/*
+ * Карточка: имя — до двух строк, «…» стоит в конце первой, и текст его обтекает. Окно списка
+ * считает ряды по высоте первой карточки, поэтому место у всех одно, а размер и дата идут сразу
+ * под именем: пустая строка остаётся снизу.
+ */
+.drive-items--grid:not(.drive-folders) .drive-info {
+  align-content: start;
+  height: 60px;
+  padding: 0 2px;
+}
+.drive-items--grid:not(.drive-folders) .drive-name {
+  max-height: 40px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.drive-items--grid:not(.drive-folders) .drive-item:has(.drive-more) .drive-name::before {
+  content: '';
+  float: right;
+  width: 28px;
+  height: 20px;
+}
+/* видно сокращённое имя, а читалка экрана читает полное */
+.drive-items--grid:not(.drive-folders) .drive-name > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.drive-items--grid:not(.drive-folders) .drive-name::after {
+  content: attr(data-short);
+  content: attr(data-short) / '';
+  white-space: pre-line;
+}
+.drive-folders .drive-name,
+.drive-items--list .drive-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--q-dim);
+}
+.drive-size::after {
+  content: ' · ';
+}
+/* звёздочка и ссылка: на картинке — в углу, в строках — рядом с именем */
+.drive-marks {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+.drive-star,
+.drive-link-badge {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+  color: var(--q-orange);
+}
+.drive-link-badge {
+  color: var(--q-sky);
+}
+/* зона нажатия 44 px, а сам значок — в конце первой строки имени */
+.drive-more {
+  position: absolute;
+  right: 0;
+  bottom: 28px;
+}
+.drive-more .q-icon-btn {
+  color: var(--q-dim);
+}
+.drive-items--grid:not(.drive-folders) .drive-more .q-icon-btn {
+  justify-items: end;
+  padding-right: 2px;
+}
+.drive-more .q-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* папка сеткой: узкая строчка, картинки у неё не бывает */
+.drive-folders .drive-card.q-btn,
+.drive-items--list .drive-card.q-btn {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: center;
+  align-content: center;
+}
+.drive-items--grid.drive-folders .drive-card.q-btn {
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--q-line);
+  background: var(--q-panel);
+}
+.drive-items--grid.drive-folders .drive-pic {
+  width: 20px;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.drive-items--grid.drive-folders .drive-glyph svg {
+  width: 20px;
+  height: 20px;
+}
+.drive-items--grid.drive-folders .drive-meta {
+  display: none;
+}
+.drive-items--grid.drive-folders .drive-item:has(.drive-more) .drive-card.q-btn {
+  padding-right: 40px;
+}
+.drive-folders .drive-marks,
+.drive-items--list .drive-marks {
+  position: static;
+}
+.drive-folders .drive-star,
+.drive-folders .drive-link-badge,
+.drive-items--list .drive-star,
+.drive-items--list .drive-link-badge {
+  width: 14px;
+  height: 14px;
+  background: none;
+}
+.drive-folders .drive-more,
+.drive-items--list .drive-more {
+  top: 50%;
+  right: 0;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+
+/* строками: картинка, имя, размер и дата */
+.drive-items--list .drive-card.q-btn {
+  height: 56px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--q-line);
+  border-radius: 0;
+}
+.drive-items--list .drive-item:has(.drive-more) .drive-card.q-btn {
+  padding-right: 44px;
+}
+.drive-items--list .drive-pic {
+  width: 40px;
+  height: 40px;
+  border-radius: calc(var(--q-round) * 8px);
+}
+.drive-items--list .drive-glyph svg {
+  width: 20px;
+  height: 20px;
+}
+@media (min-width: 600px) {
+  .drive-items--list .drive-info {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 16px;
+  }
+  .drive-items--list .drive-meta {
+    font-size: 13px;
+  }
+}
+
+.drive-item.is-selected .drive-pic,
+.drive-item.is-drop .drive-pic {
+  outline: 2px solid var(--q-orange);
+  outline-offset: -2px;
+}
+.drive-item.is-drop .drive-pic {
+  background: var(--q-panel-2);
+}
+.drive-items--grid.drive-folders .drive-item:is(.is-selected, .is-drop) .drive-card.q-btn {
+  outline: 2px solid var(--q-orange);
+  outline-offset: -2px;
+}
+.drive-items--grid.drive-folders .drive-item:is(.is-selected, .is-drop) .drive-pic {
+  outline: 0;
+  background: none;
+}
+.drive-items--list .drive-item.is-selected .drive-card.q-btn {
+  background: var(--q-panel);
+}
+.drive-folders .drive-card.q-btn:active:not(:disabled, [aria-disabled='true']),
+.drive-items--list .drive-card.q-btn:active:not(:disabled, [aria-disabled='true']),
+.drive-pick-row.q-btn:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--q-panel-2);
+}
+.drive-card.q-btn:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: 2px;
+}
+.drive-pick-row.q-btn:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .drive-crumb.q-btn:hover:not(:disabled, [aria-disabled='true']) {
+    color: var(--q-ink);
+  }
+  .drive-card.q-btn:hover:not(:disabled, [aria-disabled='true']) .drive-pic {
+    border-color: var(--q-mute);
+  }
+  .drive-folders .drive-card.q-btn:hover:not(:disabled, [aria-disabled='true']),
+  .drive-items--list .drive-card.q-btn:hover:not(:disabled, [aria-disabled='true']),
+  .drive-pick-row.q-btn:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--q-panel-2);
+  }
+  .drive-more .q-icon-btn:hover:not(:disabled) {
+    color: var(--q-ink);
+  }
+}

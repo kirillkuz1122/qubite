@@ -7,7 +7,9 @@
 //! - `qubite openapi` — напечатать описание API (для генерации клиента);
 //! - `qubite owner create` — создать единственного owner платформы;
 //! - `qubite owner password` — сменить пароль owner (все его сессии закрываются);
-//! - `qubite ai …` — AI: лимиты, модели, режим «owner без личного лимита».
+//! - `qubite ai …` — AI: лимиты, модели, режим «owner без личного лимита»;
+//! - `qubite storage-agent` — «кладовщик»: файлы «Диска» на сервере-хранилище;
+//! - `qubite drive-media` — превью и лёгкие копии видео для «Диска».
 
 use std::{io::BufRead, net::SocketAddr, time::Duration};
 
@@ -105,6 +107,18 @@ enum Command {
         db: DbArgs,
         #[command(subcommand)]
         command: qubite_server::home::HomeCommand,
+    },
+    /// «Кладовщик»: отдаёт и принимает файлы «Диска» на сервере-хранилище. База не нужна.
+    StorageAgent(qubite_server::drive::keeper::KeeperArgs),
+    /// Служба «Диска»: превью, даты съёмки и лёгкие копии видео.
+    DriveMedia {
+        #[command(flatten)]
+        db: DbArgs,
+        #[command(flatten)]
+        drive: qubite_server::drive::DriveArgs,
+        /// Папка данных Qubite, та же, что у `qubite serve`.
+        #[arg(long, env = "QUBITE_DATA_DIR", default_value = "./data")]
+        data_dir: std::path::PathBuf,
     },
 }
 
@@ -261,6 +275,9 @@ struct ServeArgs {
     /// Папка данных Qubite: файлы проектов (`blobs`, та же, что у `qubite bot`).
     #[arg(long, env = "QUBITE_DATA_DIR", default_value = "./data")]
     data_dir: std::path::PathBuf,
+
+    #[command(flatten)]
+    drive: qubite_server::drive::DriveArgs,
     /// Через сколько дней корзина Входящих удаляется навсегда; 0 — никогда (D-199).
     #[arg(long, env = "QUBITE_INBOX_TRASH_DAYS", default_value_t = qubite_inbox::TRASH_DAYS)]
     inbox_trash_days: u32,
@@ -675,6 +692,20 @@ async fn run(dotenv: Option<std::path::PathBuf>) -> anyhow::Result<()> {
             db.close().await;
             Ok(())
         }
+        Command::StorageAgent(args) => {
+            qubite_server::drive::keeper::serve(args, shutdown_signal()).await
+        }
+        Command::DriveMedia {
+            db,
+            drive,
+            data_dir,
+        } => {
+            let db = Database::connect(&db.config()).await?;
+            let drive = drive.drive(&data_dir).context("настройки «Диска»")?;
+            qubite_server::drive::media::serve(db.pool(), &drive, shutdown_signal()).await?;
+            db.close().await;
+            Ok(())
+        }
         Command::Maintenance { db, action } => {
             let db = Database::connect(&db.config()).await?;
             db.migrate().await?;
@@ -887,7 +918,12 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         .with_notify(channels.clone())
         .with_english(args.ai.english())
         .with_work(args.github.settings())
-        .with_blobs(qubite_objects::BlobStore::new(args.data_dir.join("blobs")));
+        .with_blobs(qubite_objects::BlobStore::new(args.data_dir.join("blobs")))
+        .with_drive(
+            args.drive
+                .drive(&args.data_dir)
+                .context("настройки «Диска»")?,
+        );
     let (openrouter, chatgpt) = match qubite_server::ai::start(&db, &args.ai).await {
         Ok(ai) => {
             state = state.with_ai(ai.gateway).with_ai_panel(ai.panel);
@@ -908,6 +944,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     );
     let trash = qubite_server::inbox::spawn_trash_cleanup(db.pool().clone(), args.inbox_trash_days);
     let ink_trash = qubite_server::ink::spawn_trash_cleanup(db.pool().clone());
+    let drive_cleanup = qubite_server::drive::items::spawn_cleanup(state.clone());
+    let drive_uploads = qubite_server::drive::uploads::spawn_unfinished(state.clone());
     // Напоминания английского (ENG-002): раз в день в выбранное время, не в тишину.
     let english_remind = qubite_english::remind::spawn(db.pool().clone());
     // Напоминания и доставка — задачи очереди jobs (PLAN-004), без отдельного процесса.
@@ -942,6 +980,8 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     maintenance.abort();
     trash.abort();
     ink_trash.abort();
+    drive_cleanup.abort();
+    drive_uploads.abort();
     english_remind.abort();
     let _ = stop_jobs.send(true);
     let _ = tokio::time::timeout(Duration::from_secs(10), jobs).await;

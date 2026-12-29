@@ -1,0 +1,296 @@
+/* DRIVE-001: плашка загрузок над нижней каплей (телефон) и строкой Command (ПК) и зона перетаскивания. */
+
+.drive-uploads {
+  position: fixed;
+  z-index: 45;
+  left: 12px;
+  right: 12px;
+  bottom: calc(max(12px, env(safe-area-inset-bottom, 0px)) + 64px + 8px);
+  display: flex;
+  flex-direction: column;
+  max-height: 45vh;
+  max-height: 45dvh;
+  margin-inline: 0;
+  overflow: hidden;
+  border: 1px solid var(--q-line-2);
+  border-radius: calc(var(--q-round) * 20px);
+  background: var(--q-panel);
+  box-shadow: 0 16px 40px -18px var(--q-shadow);
+  will-change: transform, opacity;
+}
+
+@media (min-width: 900px) {
+  .drive-uploads {
+    /* Без transform: он занят свайпом; поля по краям центрируют так же, как строка Command. */
+    left: var(--side, 248px);
+    right: 0;
+    width: min(660px, calc(100vw - var(--side, 248px) - 64px));
+    margin-inline: auto;
+    bottom: 92px;
+  }
+}
+
+.drive-uploads-head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  touch-action: pan-x pinch-zoom;
+}
+
+.drive-uploads-open.q-btn {
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: calc(var(--q-round) * 16px);
+  color: var(--q-ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+}
+
+.drive-uploads-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.drive-uploads-caret {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--q-mute);
+  transition: transform 0.15s ease;
+}
+
+.drive-uploads-open[aria-expanded='true'] .drive-uploads-caret {
+  transform: rotate(180deg);
+}
+
+.drive-uploads-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: calc(var(--q-round) * 4px);
+  background: var(--q-faint);
+}
+
+.drive-uploads-bar i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--q-orange);
+  transform-origin: left center;
+}
+
+.drive-uploads-head .drive-uploads-bar {
+  margin: 0 8px;
+}
+
+.drive-uploads[data-done] .drive-uploads-head .drive-uploads-bar i {
+  background: var(--q-green);
+}
+
+.drive-uploads-pending {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  max-height: 30vh;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+}
+
+.drive-uploads-head + .drive-uploads-pending {
+  border-top: 1px solid var(--q-line);
+}
+
+.drive-uploads-pending-card {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px;
+  border: 1px solid var(--q-line);
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel-2);
+}
+
+.drive-uploads-pending-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--q-ink);
+  overflow-wrap: anywhere;
+}
+
+.drive-uploads-pending-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.drive-uploads-error {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--q-red-ink);
+  overflow-wrap: anywhere;
+}
+
+.drive-uploads-error .q-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--q-red);
+}
+
+.drive-uploads-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.drive-uploads-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border-top: 1px solid var(--q-line);
+}
+
+.drive-uploads-row {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--q-line);
+}
+
+.drive-uploads-row:last-child {
+  border-bottom: 0;
+}
+
+.drive-uploads-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.drive-uploads-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--q-ink);
+  overflow-wrap: anywhere;
+}
+
+.drive-uploads-meta {
+  flex: none;
+  max-width: 50%;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--q-mute);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.drive-uploads-row[data-status='done'] .drive-uploads-meta {
+  color: var(--q-green-ink);
+}
+
+.drive-uploads-row[data-status='done'] .drive-uploads-bar i {
+  background: var(--q-green);
+}
+
+.drive-uploads-row[data-status='failed'] .drive-uploads-bar i {
+  background: var(--q-red);
+}
+
+.drive-uploads-act {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: -4px -8px -4px 0;
+}
+
+/* Зона перетаскивания файлов из системы: рамка лежит поверх содержимого и не ловит события. */
+.drive-drop {
+  position: relative;
+  min-height: 320px;
+}
+
+/* Рамка в видимой части экрана: список бывает длинным, и подпись в середине сетки ушла бы за край. */
+.drive-drop-frame {
+  position: fixed;
+  inset: 8px;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  border: 2px dashed var(--q-orange);
+  border-radius: calc(var(--q-round) * 16px);
+  background: var(--q-veil);
+  opacity: 0;
+  transform: scale(0.98);
+  pointer-events: none;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+
+@media (min-width: 900px) {
+  .drive-drop-frame {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    left: calc(var(--side, 248px) + 12px);
+  }
+}
+
+.drive-drop-frame[data-on] {
+  opacity: 1;
+  transform: none;
+}
+
+.drive-drop-caption {
+  padding: 12px 16px;
+  border: 1px solid var(--q-line-2);
+  border-radius: calc(var(--q-round) * 12px);
+  background: var(--q-panel);
+  color: var(--q-ink);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-uploads-caret,
+  .drive-drop-frame {
+    transition: none;
+  }
+}

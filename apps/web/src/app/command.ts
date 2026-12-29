@@ -56,6 +56,8 @@ export type CommandRun =
   | { type: 'go'; to: ShellSectionId; obj?: string; open?: boolean }
   /** открыть тетрадь */
   | { type: 'ink'; id: string }
+  /** открыть файл или папку Диска */
+  | { type: 'drive'; id: string }
   | { type: 'theme'; value: ThemeChoice }
   /** подставить текст в строку: «/д » или запрос из недавнего */
   | { type: 'fill'; text: string }
@@ -81,6 +83,7 @@ const SECTION_WORDS: Record<ShellSectionId, string[]> = {
   agent: ['агент', 'лента', 'что сделал', 'откат', 'история', 'agent'],
   docs: ['доки', 'документы', 'конспекты', 'заметки', 'нейт'],
   ink: ['рисование', 'тетради', 'тетрадь', 'черновик', 'рисунок', 'планшет', 'стилус', 'ink'],
+  drive: ['диск', 'файлы', 'файл', 'хранилище', 'загрузки', 'drive'],
   english: ['английский', 'уроки', 'глаголы', 'разговор', 'english'],
   pult: ['пульт', 'агенты', 'сессии', 'pult'],
   settings: ['настройки', 'параметры', 'вид', 'settings', 'фоти'],
@@ -95,6 +98,7 @@ const SECTION_COLOR = {
   agent: 'orange',
   docs: 'sky',
   ink: 'sky',
+  drive: 'sky',
   english: 'sky',
   pult: 'orange',
   settings: 'mute',
