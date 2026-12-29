@@ -169,10 +169,11 @@ object Notices {
     /** Забрать колокольчик и ближайшие напоминания. false — нет сети, повторить. */
     suspend fun refresh(context: Context, force: Boolean = false): Boolean = lock.withLock { withContext(Dispatchers.IO) {
         val api = Api(context)
-        if ((!wanted(context) && !force) || !api.signedIn) return@withContext true
+        val enabled = wanted(context)
+        if ((!enabled && !force) || !api.signedIn) return@withContext true
         try {
-            plan(context, api.get("/api/v1/notifications/upcoming").getJSONArray("items").objects().map(BellItem::ahead))
-            bell(context, api.get("/api/v1/notifications?limit=50").getJSONArray("items").objects().map(BellItem::of))
+            if (enabled) plan(context, api.get("/api/v1/notifications/upcoming").getJSONArray("items").objects().map(BellItem::ahead))
+            bell(context, api.get("/api/v1/notifications?limit=50").getJSONArray("items").objects().map(BellItem::of), onlyTest = !enabled)
             true
         } catch (error: ApiException) { Log.i("QubiteNotices", "сервер: ${error.status}"); error.status < 500 }
         catch (error: IOException) { false }
@@ -216,9 +217,23 @@ object Notices {
     private fun rung(context: Context): JSONObject = JSONObject(prefs(context).getString("rung", "{}").orEmpty())
     private fun JSONObject.recent(now: Long): Map<String, Long> = keys().asSequence().map { it to getLong(it) }.filter { now - it.second < 3 * DAY }.toMap()
 
-    private fun bell(context: Context, items: List<BellItem>) {
-        val now = System.currentTimeMillis(); val seen = seen(context).recent(now); val rung = rung(context).recent(now)
+    private fun bell(context: Context, items: List<BellItem>, onlyTest: Boolean = false) {
+        val now = System.currentTimeMillis()
         val testId = pendingTestId
+        if (onlyTest) {
+            if (testId == null) return
+            items.firstOrNull { it.id == testId }?.let { item ->
+                val delivered = show(context, item.id, AGENT, item.title, item.text, item.id, item.options)
+                pendingTestId = null
+                if (delivered) {
+                    val ms = (SystemClock.elapsedRealtime() - pendingTestAt).coerceAtLeast(1L)
+                    prefs(context).edit { putLong("test_ms", ms); putLong("last_at", now) }
+                    bump()
+                }
+            }
+            return
+        }
+        val seen = seen(context).recent(now); val rung = rung(context).recent(now)
         val plan = BellPlan.of(items, seen.keys, rung, maxOf(prefs(context).getLong("since", now), now - DAY))
         var touched = false
         for (item in plan.show.sortedBy { it.time }) {
