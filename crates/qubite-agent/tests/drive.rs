@@ -455,18 +455,25 @@ async fn drive_tools_lifecycle_read_guards_and_revert() {
 
 #[tokio::test]
 async fn revoked_agent_grant_blocks_drive_reads() {
-    let test_db = TestDb::migrated().await;
-    let pool = test_db.pool();
+    let (test_db, db) = TestDb::migrated().await;
+    let pool = db.pool();
 
-    // Есть право на «Диск», но грант «agent» отозван — чтение файлов Диска агентом запрещено.
-    let user = person(pool, "no-agent@test.local", &["drive"]).await;
+    // Во время разговора отзывают грант «agent», оставляя «drive» — чтение Диска должно отказать.
+    let user = person(pool, "no-agent@test.local", &["agent", drive::MODULE]).await;
+    let run = start_run(pool, user, Trigger::Manual).await.unwrap();
     let sha = [9u8; 32];
     let file_id = seed_file(pool, user, None, "secret.txt", "text/plain", sha, 6).await;
     let mut blobs = HashMap::new();
     blobs.insert(sha, b"secret".to_vec());
     let blobs = MemBlobs(blobs);
-    let who = Who::agent(user, Uuid::now_v7());
 
+    sqlx::query("DELETE FROM module_grants WHERE account_id = $1 AND module_id = 'agent'")
+        .bind(user)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let who = Who::agent(&run);
     for (tool, args) in [
         (SEARCH_TOOL, json!({ "query": "secret" })),
         (GET_TOOL, json!({ "item_id": file_id })),
