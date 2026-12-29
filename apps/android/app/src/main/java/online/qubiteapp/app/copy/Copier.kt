@@ -200,12 +200,18 @@ object Copier {
             if (!alive) throw Halt(Stop.Deleted)
             return id
         }
-        fun folder(name: String, parent: String?): String = try {
-            api.send("POST", "/api/v1/drive/folders", JSONObject().put("name", name).put("parent_id", parent ?: JSONObject.NULL)).getString("id")
-        } catch (error: ApiException) {
-            // Уже есть: приложение переустановили или рядом другой телефон.
-            if (error.status != 409) throw error
-            children(api, parent).first { it.getString("kind") == "folder" && it.getString("name") == name }.getString("id")
+        fun folder(base: String, parent: String?): String {
+            for (attempt in 1..20) {
+                val candidate = if (attempt == 1) base else "$base ($attempt)"
+                try {
+                    return api.send("POST", "/api/v1/drive/folders", JSONObject().put("name", candidate).put("parent_id", parent ?: JSONObject.NULL)).getString("id")
+                } catch (error: ApiException) {
+                    // Уже есть: переиспользуем существующую папку; если имя занято файлом — пробуем свободное.
+                    if (error.status != 409) throw error
+                    children(api, parent).firstOrNull { it.getString("kind") == "folder" && it.getString("name") == candidate }?.let { return it.getString("id") }
+                }
+            }
+            throw Halt(Stop.Offline)
         }
         return folder(Phone.name(context), folder(HOME, null)).also { ledger[Ledger.ROOT] = it }
     }

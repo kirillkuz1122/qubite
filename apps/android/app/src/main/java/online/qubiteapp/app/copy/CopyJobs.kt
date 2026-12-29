@@ -162,7 +162,18 @@ object CopyNotice {
     fun done(context: Context) {
         val now = Copier.state.value
         if (CopyActivity.shown || now.stop?.wait == true) return
-        show(context, if (now.stop != null) "Копия телефона остановилась" else if (now.note != null) "Файлы вернулись" else "Телефон скопирован", now.stop?.say ?: now.note ?: if (now.fresh > 0) "Новых: ${Words.files(now.fresh)}" else "Нового не было")
+        val title = when {
+            now.stop != null -> "Копия телефона остановилась"
+            now.note != null -> "Файлы вернулись"
+            now.failed > 0 -> "Копия телефона неполная"
+            else -> "Телефон скопирован"
+        }
+        val text = now.stop?.say ?: now.note ?: when {
+            now.failed > 0 -> "Не загрузились: ${Words.files(now.failed)}"
+            now.fresh > 0 -> "Новых: ${Words.files(now.fresh)}"
+            else -> "Нового не было"
+        }
+        show(context, title, text)
     }
     /** Сама не копируется уже неделю: значит, без человека не обойтись. Напоминаем раз в неделю. */
     fun stuck(context: Context) {

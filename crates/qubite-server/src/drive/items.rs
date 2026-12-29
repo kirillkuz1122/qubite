@@ -317,7 +317,7 @@ pub async fn tree(
              UNION ALL \
              SELECT c.id, c.kind, w.path || '/' || c.name, c.size, c.modified_at, c.sha256, w.depth + 1 \
              FROM drive_items c JOIN walk w ON c.parent_id = w.id \
-             WHERE c.owner_id = $1 AND c.trashed_at IS NULL AND w.kind = 'folder' AND w.depth < 64 \
+             WHERE c.owner_id = $1 AND c.trashed_at IS NULL AND w.kind = 'folder' AND w.depth < 65 \
          ) \
          SELECT id, path, size, modified_at, sha256 \
          FROM walk \
