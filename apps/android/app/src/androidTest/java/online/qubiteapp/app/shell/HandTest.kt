@@ -21,8 +21,10 @@ import kotlin.math.sin
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.SITE
 import online.qubiteapp.app.ink.hand.HandPad
+import online.qubiteapp.app.ink.sync.Api
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +59,8 @@ class HandTest {
             fun until(limit: Long, ok: () -> Boolean): Boolean { val end = SystemClock.uptimeMillis() + limit; while (!ok()) { if (SystemClock.uptimeMillis() > end) return false; SystemClock.sleep(200) }; return true }
             // Сайт открывается по сети. Нет её — проверять нечего: мост отвечает только своему сайту.
             assumeTrue("сайт не открылся", until(60_000) { js("document.readyState + location.origin").contains("complete$SITE") })
+            // На своём планшете с входом проверка дошла бы до настоящей модели и потратила её бюджет.
+            assumeFalse("в приложении кто-то вошёл", Api(app).signedIn)
             js("window.__hand = []; addEventListener('qubite:hand', (e) => __hand.push(e.detail)); QubiteAndroid.writeByHand()")
             assertTrue("место для письма не открылось", until(10_000) { on { find(root(it), HandPad::class.java)?.let { pad -> pad.width > 0 } == true } })
             // Сайт поджался над панелью, как над клавиатурой.

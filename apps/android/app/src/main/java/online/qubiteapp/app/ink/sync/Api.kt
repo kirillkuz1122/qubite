@@ -32,9 +32,7 @@ class ApiException(val status: Int, val code: String, message: String) : IOExcep
  * Запросы к серверу Qubite от имени того, кто вошёл в приложении. Сессия — та же cookie, что у сайта внутри
  * приложения; аккаунт называем явно, чтобы чужая сессия не приняла наши рисунки (D-894).
  */
-class Api(context: Context) {
-    /** Кто вошёл. */
-    val account = InkStore.account(context)
+class Api(context: Context, /** Кто вошёл. */ val account: String? = InkStore.account(context)) {
     private val cookies = CookieManager.getInstance()
 
     val signedIn get() = account != null && cookie("qubite_session") != null

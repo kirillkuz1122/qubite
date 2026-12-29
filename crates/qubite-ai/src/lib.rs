@@ -69,6 +69,8 @@ pub use voice::{
 
 /// Микродоллары: 1 $ = 1 000 000.
 pub const MICROS_PER_USD: i64 = 1_000_000;
+/// На столько общий предел вызова дальше собственного срока адаптера ([`Provider::patience`]).
+const PATIENCE_MARGIN: Duration = Duration::from_secs(2);
 
 /// Потолок вызовов в одном ходе ([`InTurn`]): распознавание, модель и голос по
 /// предложениям укладываются с большим запасом; больше — зацикливание внутри хода.
@@ -526,10 +528,18 @@ impl Gateway {
     /// Сколько шлюз ждёт ответа провайдера на один вызов. HTTP-запрос, который ждёт AI,
     /// должен жить дольше этого предела (ревью 12.11, №10).
     pub fn call_timeout(&self) -> Duration {
-        self.providers
+        let one = self
+            .providers
             .values()
             .filter_map(|provider| provider.patience())
-            .fold(self.config.timeout, Duration::max)
+            .map(|own| own + PATIENCE_MARGIN)
+            .fold(self.config.timeout, Duration::max);
+        // Первая промолчала весь свой срок — за ней отвечает запасная.
+        if self.spare.is_some() {
+            one + self.config.timeout
+        } else {
+            one
+        }
     }
 
     /// Запасная модель (D-1160): бесплатный основной провайдер не ответил после всех
@@ -977,7 +987,15 @@ impl Gateway {
                     .await
                 {
                     Ok(done) => done,
-                    Err(_) => return Err(error),
+                    // Запасной тоже нет или она не настроена — говорим о первой. А потерянный ответ
+                    // и кончившийся бюджет — уже новости о самом вызове: их не прячем.
+                    Err(
+                        AiError::ProviderUnavailable { .. }
+                        | AiError::ModelNotAllowed
+                        | AiError::ModelBlocked(_)
+                        | AiError::SourceNotReady(_),
+                    ) => return Err(error),
+                    Err(spare) => return Err(spare),
                 }
             }
             (first, _) => first?,
@@ -1024,14 +1042,16 @@ impl Gateway {
                 quick,
             } => {
                 let provider = self.providers[&model.provider_id].clone();
-                let patience = provider
-                    .patience()
-                    .map_or(self.config.timeout, |own| own.max(self.config.timeout));
+                // Терпеливый адаптер сам скажет, что срок вышел и показывал ли он что-нибудь;
+                // общий предел чуть дальше и нужен, только если он этого не сделал.
+                let patience = provider.patience().map_or(self.config.timeout, |own| {
+                    (own + PATIENCE_MARGIN).max(self.config.timeout)
+                });
                 let call = ProviderCall {
                     external_id: model.external_id.clone(),
                     messages: guarded.messages.clone(),
                     images: images.to_vec(),
-                    max_output_tokens: *max_output_tokens,
+                    max_output_tokens: provider.ceiling(*max_output_tokens),
                     input_tokens_estimate: input_units,
                     routing: Routing {
                         providers: model.routing_providers.clone(),
@@ -1137,15 +1157,22 @@ impl Gateway {
             return Err(AiError::ModelNotAllowed);
         }
 
+        // Сколько ответ может занять на самом деле, знает провайдер.
+        let max_output_units = match &plan.work {
+            Work::Chat {
+                max_output_tokens, ..
+            } => u64::from(self.providers[&model.provider_id].ceiling(*max_output_tokens)),
+            _ => plan.max_output_units,
+        };
         let estimate_usd = cost(
             plan.input_units,
-            plan.max_output_units,
+            max_output_units,
             model.price_in_per_mtok,
             model.price_out_per_mtok,
         );
         let estimate_tokens = i64::try_from(plan.input_units)
             .unwrap_or(i64::MAX)
-            .saturating_add(i64::try_from(plan.max_output_units).unwrap_or(i64::MAX));
+            .saturating_add(i64::try_from(max_output_units).unwrap_or(i64::MAX));
 
         // Резерв и отметка «отправляется» — до вызова, одной транзакцией.
         let mut tx = self.pool.begin().await?;
@@ -1325,6 +1352,13 @@ impl Gateway {
                         tokio::time::sleep(*delay).await;
                         continue;
                     }
+                    return Err(AiError::ProviderUnavailable {
+                        alternatives: self.alternatives(&model.id).await?,
+                    });
+                }
+                Ok(Err(ProviderError::Silent(reason))) => {
+                    self.release_not_sent(id, &reservations, attempt, "timeout", &reason)
+                        .await?;
                     return Err(AiError::ProviderUnavailable {
                         alternatives: self.alternatives(&model.id).await?,
                     });

@@ -10,10 +10,17 @@ import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.InkItem
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
+import online.qubiteapp.app.ink.model.Turn
 
 /** Готовый контур предмета в единицах листа. Цвета здесь нет: смена темы контур не трогает. */
 class InkShape(val coats: List<Coat>, val points: Int) {
-    class Coat(val path: Path, val opacity: Float)
+    /** [opacity] — плотность в среднем, [shade] — если она по ходу линии разная. */
+    class Coat(val path: Path, val opacity: Float, val shade: Shade? = null)
+    /**
+     * Как карандаш темнеет от нажима и светлеет от наклона: лента вдоль линии чуть шире её — точка слева, точка справа, — и у
+     * каждой такой пары своя плотность. [outside] — всё, что вне контура: этим лента обрезается по линии.
+     */
+    class Shade(val band: FloatArray, val opacity: FloatArray, val outside: Path)
 }
 
 /**
@@ -37,7 +44,9 @@ object InkShapes {
     }
 
     private fun stroke(s: InkStroke): InkShape {
-        val shape = Brushes.mesh(s).shape
+        // Кончик у пера и карандаша не круглый. Повёрнутый штрих строим как написали, а поворачиваем уже готовый контур.
+        val there = if (s.nib == 0f) null else Turn.around(s.bounds.cx, s.bounds.cy, 1f, s.nib)
+        val shape = Brushes.mesh(if (there == null) s else s.turned(Turn.around(s.bounds.cx, s.bounds.cy, 1f, -s.nib))).shape
         var total = 0
         val vec = MutableVec()
         val coats = List(shape.getRenderGroupCount()) { group ->
@@ -46,13 +55,38 @@ object InkShapes {
                 val n = shape.getOutlineVertexCount(group, outline)
                 if (n == 0) continue
                 val xy = FloatArray(n * 2)
-                for (i in 0 until n) { shape.populateOutlinePosition(group, outline, i, vec); xy[i * 2] = vec.x; xy[i * 2 + 1] = vec.y }
+                for (i in 0 until n) { shape.populateOutlinePosition(group, outline, i, vec); xy[i * 2] = there?.x(vec.x, vec.y) ?: vec.x; xy[i * 2 + 1] = there?.y(vec.x, vec.y) ?: vec.y }
                 total += path.polygon(xy, thin(xy))
             }
-            InkShape.Coat(path, if (s.pen == PenKind.Pencil) Brushes.PENCIL_COATS.getOrElse(group) { 1f } else 1f)
+            val coat = if (s.pen == PenKind.Pencil) Brushes.PENCIL.getOrNull(group) else null
+            if (coat == null || s.count == 0) InkShape.Coat(path, 1f) else {
+                val all = FloatArray(s.count) { Brushes.density(s, coat, it) }
+                InkShape.Coat(path, all.average().toFloat(), if (all.max() - all.min() < EVEN) null else shade(s, all, path).also { total += it.band.size })
+            }
         }
         return InkShape(coats, total)
     }
+
+    /** Лента вдоль линии: в каждой её точке — плотность [all]. Точки, где почти ничего не поменялось, пропускаются. */
+    private fun shade(s: InkStroke, all: FloatArray, path: Path): InkShape.Shade {
+        val band = ArrayList<Float>(); val opacity = ArrayList<Float>(); var dx = 1f; var dy = 0f; var last = -1
+        fun pair(x: Float, y: Float, half: Float, dense: Float) { band += x - dy * half; band += y + dx * half; band += x + dy * half; band += y - dx * half; opacity += dense }
+        for (i in 0 until s.count) {
+            val a = maxOf(i - 1, 0); val b = minOf(i + 1, s.count - 1); val x = s.x(b) - s.x(a); val y = s.y(b) - s.y(a); val length = hypot(x, y)
+            val edge = i == 0 || i == s.count - 1
+            if (!edge && hypot(s.x(i) - s.x(last), s.y(i) - s.y(last)) < 1f && abs(all[i] - all[last]) < EVEN / 2) continue
+            if (length > 1e-3f) { dx = x / length; dy = y / length }
+            val half = s.half(i)
+            // След выходит за первую и последнюю точки на половину ширины.
+            if (i == 0) pair(s.x(i) - dx * half, s.y(i) - dy * half, half, all[i])
+            pair(s.x(i), s.y(i), half, all[i])
+            if (i == s.count - 1) pair(s.x(i) + dx * half, s.y(i) + dy * half, half, all[i])
+            last = i
+        }
+        return InkShape.Shade(band.toFloatArray(), opacity.toFloatArray(), Path(path).apply { toggleInverseFillType() })
+    }
+    /** Меньшую разницу в плотности глаз не видит. */
+    private const val EVEN = .05f
 
     private fun Path.polygon(xy: FloatArray, n: Int): Int {
         if (n == 0) return 0

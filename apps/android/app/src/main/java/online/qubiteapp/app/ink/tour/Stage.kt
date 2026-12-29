@@ -18,12 +18,15 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.sin
 import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.hand.Hand
 import online.qubiteapp.app.ink.hand.Manner
 import online.qubiteapp.app.ink.hand.Scribe
+import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ui.Atom
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.QColors
@@ -162,11 +165,12 @@ class Stage(val scope: DrawScope, val t: Float, val c: QColors, private val meas
     fun inside(shape: Path, block: () -> Unit) = scope.clipPath(shape) { block() }
 
     // --- рука ---
-    /** Перо остриём в точке; [up] — насколько поднято. [button] — нажата кнопка на корпусе. */
-    fun pen(at: Offset, up: Float = 0f, alpha: Float = 1f, button: Float = 0f) {
+    /** Перо остриём в точке; [up] — насколько поднято, [lean] 1 — почти лежит. [button] — нажата кнопка на корпусе. */
+    fun pen(at: Offset, up: Float = 0f, alpha: Float = 1f, button: Float = 0f, lean: Float = 0f) {
         if (alpha <= 0) return
-        val a = Offset(at.x + up * 5, at.y - up * 8); fun p(along: Float, side: Float = 0f) = Offset(a.x + along * .61f + side * .79f, a.y - along * .79f + side * .61f)
-        scope.drawLine(Color.Black.copy(alpha = .14f * alpha * (1 - up * .6f)), Offset(at.x + 3 + up * 9, at.y + 1.5f), Offset(at.x + 42 + up * 9, at.y - 34), 5.5f, StrokeCap.Round)
+        val turn = mix(.913f, .3f, lean); val dx = cos(turn); val dy = sin(turn)
+        val a = Offset(at.x + up * 5, at.y - up * 8); fun p(along: Float, side: Float = 0f) = Offset(a.x + along * dx + side * dy, a.y - along * dy + side * dx)
+        scope.drawLine(Color.Black.copy(alpha = .14f * alpha * (1 - up * .6f)), Offset(at.x + 3 + up * 9, at.y + 1.5f), Offset(at.x + mix(42f, 58f, lean) + up * 9, at.y - mix(34f, 11f, lean)), 5.5f, StrokeCap.Round)
         val body = if (c.dark) Color(0xFFF3EDE3) else Color(0xFF3A342F)
         scope.drawLine(body.copy(alpha = alpha), p(15f), p(58f), 8f, StrokeCap.Round)
         val nose = Path().apply { p(0f).let { moveTo(it.x, it.y) }; p(14f, 4f).let { lineTo(it.x, it.y) }; p(14f, -4f).let { lineTo(it.x, it.y) }; close() }
@@ -174,7 +178,7 @@ class Stage(val scope: DrawScope, val t: Float, val c: QColors, private val meas
         scope.drawLine(androidx.compose.ui.graphics.lerp(c.mute, c.orange, button).copy(alpha = alpha), p(25f, -1f), p(35f, -1f), 3f, StrokeCap.Round)
         if (button > 0) scope.drawCircle(c.orange.copy(alpha = button * alpha), 9f, p(30f, -1f), style = Stroke(1.4f))
     }
-    fun pen(trip: Trip, alpha: Float = 1f, button: Float = 0f) = pen(trip.where(t), trip.up(t), alpha, button)
+    fun pen(trip: Trip, alpha: Float = 1f, button: Float = 0f, lean: Float = 0f) = pen(trip.where(t), trip.up(t), alpha, button, lean)
     /** Подушечка пальца; [press] 1 — касается. */
     fun finger(at: Offset, press: Float = 1f, alpha: Float = 1f) {
         if (alpha <= 0) return
@@ -237,10 +241,26 @@ class Stage(val scope: DrawScope, val t: Float, val c: QColors, private val meas
     }
     fun note(text: String, span: Span) = note(text, span.from, span.to)
 
-    /** Ряд инструментов — такой же, как над листом; [on] — что взято. */
-    fun tools(on: FloatArray?, alpha: Float = 1f) {
-        panel(Rect(160 - ROW.size * STEP / 2 - 5, 6f, 160 + ROW.size * STEP / 2 + 5, 27f), alpha, 7f)
-        for (one in ROW) icon(one, spot(one), one === on, alpha)
+    /** Главный ряд — такой же, как над листом: кисть, ластик, лассо, фигуры, инструменты, «+» и цвета. [on] — что взято, [pen] — какая кисть. */
+    fun tools(on: FloatArray?, pen: FloatArray = DotIcons.Pen, alpha: Float = 1f, tint: Color? = null) {
+        val left = 160 - WIDTH / 2; panel(Rect(left, 6f, left + WIDTH, 27f), alpha, 7f)
+        ROW.forEachIndexed { i, one ->
+            val at = spot(one); icon(if (i == 0) pen else one, at, one === on, alpha)
+            // Уголок: за этой кнопкой не один инструмент.
+            if (one !== DotIcons.Lasso) for ((dx, dy) in listOf(0f to 0f, 1.7f to 0f, 0f to 1.7f)) dot(at + Offset(8f - dx, 8f - dy), .6f, c.dim, alpha)
+        }
+        scope.drawLine(c.line2.copy(alpha = c.line2.alpha * alpha), Offset(hue(0).x - 11, 11f), Offset(hue(0).x - 11, 22f), 1f)
+        for (i in 0 until HUES) { val color = InkSettings.PALETTE[i]; dot(hue(i), if (tint == null && i == 0 || tint != null && Color(color) == tint) 5.6f else 4.2f, if (color == 0) ink else Color(color), alpha) }
+    }
+    /** Список, который выпал из кнопки [from]; [under] — над чем палец. */
+    fun menu(from: Offset, rows: List<Pair<FloatArray, String>>, under: Int, alpha: Float) {
+        if (alpha <= 0) return
+        val box = Rect(from.x.coerceIn(MENU / 2 + 6, WIDE - MENU / 2 - 6) - MENU / 2, 31f, from.x.coerceIn(MENU / 2 + 6, WIDE - MENU / 2 - 6) + MENU / 2, 35f + rows.size * LINE)
+        panel(box, alpha)
+        rows.forEachIndexed { i, (dots, name) ->
+            val y = item(from, i).y; if (i == under) fill(Rect(box.left + 2, y - LINE / 2 + 1, box.right - 2, y + LINE / 2 - 1), c.panel2, 5f, alpha)
+            icon(dots, Offset(box.left + 13, y), alpha = alpha, tint = if (i == under) c.ink else null, size = 11f); label(name, Offset(box.left + 26, y), if (i == under) c.ink else c.mute, 8f, alpha, center = false)
+        }
     }
     /** Нейт; [p] — шаг его точек, низ середины тела — в [at]. */
     fun neit(at: Offset, p: Float, happy: Boolean = false, alpha: Float = 1f) {
@@ -259,8 +279,16 @@ class Stage(val scope: DrawScope, val t: Float, val c: QColors, private val meas
         private val FRAME = Color(0xFF3EA9E8)
         val MIDDLE = Offset(WIDE / 2, HIGH / 2)
         private const val STEP = 20f
-        private val ROW = listOf(DotIcons.Pen, DotIcons.Fountain, DotIcons.Pencil, DotIcons.Highlighter, DotIcons.Eraser, DotIcons.Lasso, DotIcons.Fill, DotIcons.Shapes, DotIcons.Text, DotIcons.Plus, DotIcons.Ruler)
-        /** Где в ряду инструментов этот значок. */
-        fun spot(icon: FloatArray) = Offset(160 + (ROW.indexOfFirst { it === icon } - (ROW.size - 1) / 2f) * STEP, 16.5f)
+        private const val HUES = 5
+        private const val WIDTH = 6 * STEP + 5 * 13f + 22
+        private const val MENU = 116f
+        private const val LINE = 17f
+        private val ROW = listOf(DotIcons.Pen, DotIcons.Eraser, DotIcons.Lasso, DotIcons.Shapes, DotIcons.Ruler, DotIcons.Plus)
+        /** Где в ряду этот значок. */
+        fun spot(icon: FloatArray) = Offset(160 - WIDTH / 2 + 15 + ROW.indexOfFirst { it === icon } * STEP, 16.5f)
+        /** Где в ряду цвет номер [i]. */
+        fun hue(i: Int) = Offset(160 - WIDTH / 2 + 5 + ROW.size * STEP + 13 + i * 13, 16.5f)
+        /** Где пункт [i] списка, выпавшего из кнопки [from]. */
+        fun item(from: Offset, i: Int) = Offset(from.x.coerceIn(MENU / 2 + 6, WIDE - MENU / 2 - 6) + 20, 33 + LINE * (i + .5f))
     }
 }

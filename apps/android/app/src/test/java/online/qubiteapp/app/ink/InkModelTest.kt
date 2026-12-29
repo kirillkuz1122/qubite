@@ -10,6 +10,8 @@ import java.util.UUID
 import java.util.zip.GZIPOutputStream
 import kotlin.math.PI
 import kotlin.math.abs
+import online.qubiteapp.app.ink.engine.LeanLog
+import online.qubiteapp.app.ink.engine.leanAt
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Access
 import online.qubiteapp.app.ink.model.Area
@@ -294,5 +296,18 @@ class InkModelTest {
         assertEquals(.75f, turned.zoom, .001f)
         val both = Turn.move(5f, 5f) * Turn.around(0f, 0f, 2f)
         assertEquals(25f, both.x(10f, 10f), .001f)
+    }
+
+    /** Наклон карандаша привязан ко времени: хранится, переживает перенос и ластик и ни к чему не обязывает остальные кисти. */
+    @Test fun leanTravelsWithThePencil() {
+        val log = LeanLog(); for (i in 0..100) log.add(i * 8f, if (i < 50) .3f else .3f + (i - 50) * .01f)
+        val all = log.samples(); assertTrue("ровный наклон не копится: ${all.size / 2}", all.size / 2 < 60)
+        assertEquals(.3f, log.at(-5f), .001f); assertEquals(.3f, log.at(200f), .03f); assertEquals(.6f, log.at(640f), .04f); assertEquals(.8f, log.at(5_000f), .03f)
+        val pencil = InkStroke(PenKind.Pencil, 0, 4f, FloatArray(160) { val i = it / 4; when (it % 4) { 0 -> i * 6f; 1 -> 0f; 2 -> .5f; else -> i * 20f } }, lean = all); val pen = InkStroke(PenKind.Pen, 0, 4f, pencil.points)
+        val (a, b) = InkCodec.decode(InkCodec.encode(Content(listOf(pencil, pen)))).items.map { it as InkStroke }
+        for (ms in listOf(0f, 330f, 500f, 790f)) assertEquals(leanAt(all, ms), leanAt(checkNotNull(a.lean), ms), .01f)
+        assertNull(b.lean); assertEquals("точки соседа не сбились", pen.x(39), b.x(39), .1f)
+        val pieces = checkNotNull(InkGeometry.cut(a.turned(Turn.move(10f, 0f)), 130f, -20f, 130f, 20f, 8f)); assertEquals(2, pieces.size)
+        val end = pieces.last(); assertEquals("у куска наклон своего времени", leanAt(all, end.time(end.count - 1)), leanAt(checkNotNull(end.lean), end.time(end.count - 1)), .01f)
     }
 }

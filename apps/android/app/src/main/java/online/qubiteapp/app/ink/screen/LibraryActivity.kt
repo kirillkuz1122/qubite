@@ -303,6 +303,8 @@ class LibraryActivity : ComponentActivity() {
                         if (book.folder.isNotEmpty()) QButton("Убрать из папки", { place = ""; save() })
                         QButton("В корзину", { Shelf.delete(this@LibraryActivity, book.id); chosen = null })
                     }
+                    Spacer(Modifier.height(8.dp))
+                    ShareRow(this@LibraryActivity, book)
                 }
             }
         }

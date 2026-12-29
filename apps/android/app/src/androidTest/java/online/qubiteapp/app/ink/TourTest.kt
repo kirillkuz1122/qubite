@@ -1,6 +1,9 @@
 package online.qubiteapp.app.ink
 
 import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,6 +14,7 @@ import online.qubiteapp.app.ink.engine.Symmetry
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.screen.EditorActivity
+import online.qubiteapp.app.ink.screen.shown
 import online.qubiteapp.app.ink.tour.Coach
 import online.qubiteapp.app.ink.tour.Topics
 import org.junit.Assert.assertEquals
@@ -36,6 +40,27 @@ class TourTest : TabletTest() {
     }
     private fun Desk.zigzag() { val (a, b) = all(); pen(List(60) { val k = it / 59f; (a.first + (b.first - a.first) * k) to (if (it / 3 % 2 == 0) a.second - 6 else b.second + 6) }) }
     private fun Desk.kit(name: String) { press("Инструменты"); press(name) }
+    /** Зажать кнопку, довести до пункта выпавшего списка и отпустить. */
+    private fun Desk.choose(button: String, item: String) {
+        val from = checkNotNull(see(button)).let { Rect().also(it::getBoundsInScreen) }; var to = from; val start = SystemClock.uptimeMillis()
+        fun send(action: Int, x: Float, y: Float) { val e = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }; tools.uiAutomation.injectInputEvent(e, true); e.recycle() }
+        send(MotionEvent.ACTION_DOWN, from.exactCenterX(), from.exactCenterY())
+        try {
+            until("список под кнопкой «$button»") { node(item, top = true)?.let { n -> to = Rect().also(n::getBoundsInScreen); to.top > from.bottom - 20 } == true }; SystemClock.sleep(700)
+            node(item, top = true)?.getBoundsInScreen(to)
+            for (i in 1..12) { SystemClock.sleep(16); send(MotionEvent.ACTION_MOVE, from.exactCenterX() + (to.exactCenterX() - from.exactCenterX()) * i / 12, from.exactCenterY() + (to.exactCenterY() - from.exactCenterY()) * i / 12) }
+            SystemClock.sleep(250); if (button == "Ручка") shoot("o3-spisok-$item", 0)
+        } finally { send(MotionEvent.ACTION_UP, to.exactCenterX(), to.exactCenterY()) }
+        tools.waitForIdleSync(); SystemClock.sleep(700)
+    }
+    /** Пером ведут кривую линию, а второй рукой прижимают палец. */
+    private fun Desk.second() {
+        val (x, y) = at(350f, 420f); val path = List(30) { (x + it * 14f) to (y - it * 5f + 9 * sin(it * 1.3f)) }; val hand = at(180f, 250f)
+        touch(MotionEvent.ACTION_DOWN, listOf(path[0]), MotionEvent.TOOL_TYPE_STYLUS); for (p in path.drop(1)) touch(MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS)
+        touch(MotionEvent.ACTION_POINTER_DOWN, listOf(path.last(), hand), MotionEvent.TOOL_TYPE_STYLUS, 1, MotionEvent.TOOL_TYPE_FINGER)
+        val end = path.last().let { (a, b) -> a + 160 to b + 60 }; for (p in line(path.last().first, path.last().second, end.first, end.second, 10)) touch(MotionEvent.ACTION_MOVE, listOf(p, hand), MotionEvent.TOOL_TYPE_STYLUS, 0, MotionEvent.TOOL_TYPE_FINGER)
+        touch(MotionEvent.ACTION_POINTER_UP, listOf(end, hand), MotionEvent.TOOL_TYPE_STYLUS, 1, MotionEvent.TOOL_TYPE_FINGER); touch(MotionEvent.ACTION_UP, listOf(end), MotionEvent.TOOL_TYPE_STYLUS)
+    }
     /** Место подписи, которая начинается с [part]. */
     private fun place(part: String): Rect {
         fun find(n: AccessibilityNodeInfo?): AccessibilityNodeInfo? = if (n == null) null else n.takeIf { it.isVisibleToUser && it.contentDescription?.startsWith(part) == true } ?: (0 until n.childCount).firstNotNullOfOrNull { find(n.getChild(it)) }
@@ -45,13 +70,22 @@ class TourTest : TabletTest() {
     /** Как человек выполнил бы каждую пробу. Счёт на листе здесь пропускаем: рукой по осям цифры не написать. */
     private fun Desk.ways(): Map<String, () -> Unit> = mapOf(
         "write" to { pen(wave(300f)); pause(1_000); finger(width * .5f, height * .55f, width * .5f, height * .35f) },
-        "pens" to { press("Маркер"); pen(wave(370f)); press("Маркер") },
-        "steady" to { press("Стабилизация"); pen(wave(300f)) },
+        "pens" to { choose("Ручка", "Маркер"); pen(wave(370f)) },
+        "lean" to { choose("Ручка", "Карандаш"); tilt = 1.2f; pen(wave(300f)); tilt = 0f },
+        "rest" to {
+            val (x, y) = at(500f, 420f); touch(MotionEvent.ACTION_DOWN, listOf(x to y), MotionEvent.TOOL_TYPE_STYLUS); until("палитра под пером") { count("Красный") > 1 }; pause(600)
+            val red = checkNotNull(node("Красный", top = true)).let { Rect().also(it::getBoundsInScreen) }; val to = red.exactCenterX() to red.exactCenterY()
+            for (one in line(x, y, to.first, to.second, 12)) touch(MotionEvent.ACTION_MOVE, listOf(one), MotionEvent.TOOL_TYPE_STYLUS); shoot("o3-palitra", 0)
+            touch(MotionEvent.ACTION_UP, listOf(to), MotionEvent.TOOL_TYPE_STYLUS); pause(800); pen(wave(300f))
+        },
+        "steady" to { press("Ручка"); press("Стабилизация: ${settings.steady.shown()}"); pen(wave(300f)) },
         "colors" to { val row = place("Голубой"); finger(row.exactCenterX() + 60, row.exactCenterY(), row.exactCenterX() - 90, row.exactCenterY(), ms = 500); pen(wave(300f)) },
         "undo" to { val (a, b) = all(); pen(line(a.first, b.second + 30, b.first, b.second + 34)); pause(500); fingers(2, width * .5f, height * .3f, 60f, 60f); pause(700); fingers(3, width * .5f, height * .3f, 70f, 70f) },
         "button" to { press("Ластик"); zigzag() },
         "scribble" to { zigzag() },
         "eraser" to { press("Ластик"); zigzag() },
+        "both" to { second() },
+        "whole" to { fingers(2, width * .5f, height * .45f, 120f, 420f); pause(700); fingers(2, width * .5f, height * .45f, 420f, 90f) },
         "select" to { ring() },
         "move" to {
             ring(); val (a, b) = all(); val x = (a.first + b.first) / 2; val y = (a.second + b.second) / 2; pen(line(x, y, x + 60, y + 90)); pause(700)
@@ -62,14 +96,17 @@ class TourTest : TabletTest() {
         "marks" to { ring(); press("Копия") },
         "hold" to { val (x, y) = at(500f, 320f); pen(circle(x, y, height * .12f), hold = 900) },
         "shapes" to { press("Фигуры"); pen(at(350f, 250f).let { (x, y) -> line(x, y, x + 260, y + 160) }); tick(800f, 500f) },
-        "fill" to { press("Заливка"); tick(500f, 420f) },
+        "fill" to {
+            val (x, y) = at(500f, 420f); val orange = place("Оранжевый"); finger(orange.exactCenterX(), orange.exactCenterY(), x, y, ms = 700); pause(1_500)
+            val (a, b) = at(330f, 410f); val green = place("Зелёный"); finger(green.exactCenterX(), green.exactCenterY(), a, b, ms = 700)
+        },
         "pick" to { val (x, y) = at(500f, 340f); tap(x, y, hold = 800) },
         "rule" to { kit("Линейка"); pen(at(320f, 330f).let { (x, y) -> line(x, y, x + 400, y) }) },
         "mirror" to { kit(Symmetry.Sides.title); pen(at(560f, 300f).let { (x, y) -> circle(x + 60, y, 60f) }) },
-        "layers" to { press("Слои"); press("Скрыть слой") },
+        "layers" to { finger(width * .7f, height * .55f, width * .4f, height * .55f); press("Слои", top = true); press("Скрыть слой") },
         "ask" to { ring(); press("Реши") },
-        "type" to { press("Текст"); tick(400f, 300f); type("Текст на листе", "Привет"); press("Готово") },
-        "insert" to { press("Вставить"); press("График по формуле"); type("y = a·x² + b", "y = x", top = true); press("Построить") },
+        "type" to { kit("Текст"); tick(400f, 300f); type("Текст на листе", "Привет"); press("Готово") },
+        "insert" to { choose("Вставить", "График"); type("y = a·x² + b", "y = x", top = true); press("Построить") },
         "tape" to { kit("Лента"); val (a, b) = all(); val y = (a.second + b.second) / 2; pen(line(a.first - 10, y, b.first + 10, y)); pause(700); tap((a.first + b.first) / 2, y) },
         "laser" to { kit("Лазерная указка"); pen(wave(380f), hold = 700) },
         "loupe" to { kit("Окно для мелкого письма"); pen(wave(250f)) },
@@ -77,7 +114,7 @@ class TourTest : TabletTest() {
     )
 
     @Test fun everyLessonCanBeTried() {
-        settings.learnt = emptyList(); val books = InkStore.of(app).notebooks.value.size; val pen = settings.pen; val palette = settings.palette.name; val color = settings.color()
+        settings.fullBar = false; settings.learnt = emptyList(); val books = InkStore.of(app).notebooks.value.size; val pen = settings.pen; val palette = settings.palette.name; val color = settings.color()
         ActivityScenario.launch<EditorActivity>(EditorActivity.practice(app, Coach.TRIED.first().key)).use { scenario -> told(name.methodName) { Desk(scenario).run {
             until("лист не открылся") { on { it.view.width > 0 && it.doc.pages[0].content != null } }
             val ways = ways(); val failed = ArrayList<String>()

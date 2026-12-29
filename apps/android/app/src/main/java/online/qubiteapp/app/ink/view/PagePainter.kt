@@ -17,6 +17,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
 import online.qubiteapp.app.ink.engine.Brushes
+import online.qubiteapp.app.ink.engine.InkShape
 import online.qubiteapp.app.ink.engine.InkShapes
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.model.Area
@@ -51,12 +52,20 @@ class PageShot(val info: PageInfo, val content: Content, val picture: Bitmap?, v
  * Кисти свои у каждого экземпляра: один экземпляр — один поток. [files] — где лежит файл тетради: картинка или шаблон.
  */
 class PagePainter(private val files: (String) -> File? = { null }) {
+    /** Рисуем в файл PDF: плавной плотности он не умеет, поэтому карандашная линия там вся одной, средней. */
+    var vector = false
     private val fill = Paint()
     private val rule = Paint(Paint.ANTI_ALIAS_FLAG)
     private val photo = Paint(Paint.FILTER_BITMAP_FLAG)
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
     private val neat = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     private val way = Path()
+    // Цвета точек ленты берутся как есть: белая кисть их не меняет, а новое ложится вместо прежнего, а не поверх.
+    private val band = Paint().apply { color = Color.WHITE; blendMode = BlendMode.SRC }
+    private val wipe = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.CLEAR }
+    private val rect = RectF()
+    /** Все линии непрозрачны: ищем стены для заливки. */
+    private var solid = false
     private val mates = MatePainter()
 
     /**
@@ -219,17 +228,32 @@ class PagePainter(private val files: (String) -> File? = { null }) {
     }
 
     private fun stroke(canvas: Canvas, s: InkStroke, scale: Float, dark: Boolean) {
-        val color = Brushes.ink(s.pen, s.color, dark, s.opacity)
+        val color = if (solid) Brushes.visible(s.color, dark) else Brushes.ink(s.pen, s.color, dark, s.opacity)
         when {
             // Ровная фигура: углы должны остаться углами, а перо их скруглило бы.
             s.shape -> { neat.color = color; neat.strokeWidth = s.size; canvas.drawPath(outline(s, 0f), neat) }
             // На мелком масштабе разницы в толщине не видно, а линия рисуется в десятки раз быстрее контура.
             s.size * scale < THIN -> {
-                neat.color = color; neat.strokeWidth = maxOf(s.size, .9f / scale)
+                neat.color = if (s.pen == PenKind.Pencil && !solid) Brushes.faded(color, Brushes.pale(s)) else color; neat.strokeWidth = maxOf(s.size, .9f / scale)
                 canvas.drawPath(outline(s, .7f / scale), neat)
             }
-            else -> for (coat in InkShapes[s].coats) { body.color = Brushes.faded(color, coat.opacity); canvas.drawPath(coat.path, body) }
+            else -> for (coat in InkShapes[s].coats) {
+                val shade = coat.shade
+                if (shade != null && !vector && !solid) shaded(canvas, coat, shade, color) else { body.color = if (solid) color else Brushes.faded(color, coat.opacity); canvas.drawPath(coat.path, body) }
+            }
         }
+    }
+
+    /** Линия, плотность которой по ходу меняется: сначала лента с переливом, потом всё вне контура стирается. */
+    private fun shaded(canvas: Canvas, coat: InkShape.Coat, shade: InkShape.Shade, color: Int) {
+        coat.path.computeBounds(rect, true); rect.inset(-1f, -1f)
+        val saved = canvas.saveLayer(rect, null)
+        // На крутом повороте между кусками ленты снаружи бывает щель: под ней — средняя плотность.
+        canvas.drawColor(Brushes.faded(color, coat.opacity), BlendMode.SRC)
+        val tints = IntArray(shade.band.size / 2) { Brushes.faded(color, shade.opacity[it / 2]) }
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLE_STRIP, shade.band.size, shade.band, 0, null, 0, tints, 0, null, 0, 0, band)
+        canvas.drawPath(shade.outside, wipe)
+        canvas.restoreToCount(saved)
     }
 
     /** Линия штриха; точки чаще [step] пропускаются. */
@@ -288,7 +312,8 @@ class PagePainter(private val files: (String) -> File? = { null }) {
 
     /** Где на листе линии: стены для заливки. Маркер и сама заливка — не стены, а линии таблицы — стены: клетки красят. */
     fun walls(content: Content, area: Box, scale: Float): Walls {
-        val picture = cutout(content.order.flatMap { it.second }.filter { it.bounds.touches(area) && (it is InkStroke && it.pen != PenKind.Highlighter || it is Table) }, area, scale, dark = false)
+        solid = true // Бледная линия — тоже стена.
+        val picture = try { cutout(content.stack.filter { it.bounds.touches(area) && (it is InkStroke && it.pen != PenKind.Highlighter || it is Table) }, area, scale, dark = false) } finally { solid = false }
         val width = picture.width; val height = picture.height
         val pixels = IntArray(width * height)
         picture.getPixels(pixels, 0, width, 0, 0, width, height); picture.recycle()

@@ -18,6 +18,8 @@ data class Mate(
     val count: Int = 0, val ready: Int = 0,
     /** Удалено в Qubite. */
     val gone: Boolean = false,
+    /** Когда это узнали, мс: на двух планшетах верна карточка поновее. */
+    val at: Long = 0,
 ) {
     enum class Kind(val key: String, val title: String, private val address: String) {
         Task("planner.task", "Дело", "/planner?task="), Doc("docs.page", "Документ", "/docs/"), Project("planner.project", "Проект", "/planner/project/"),
@@ -46,12 +48,12 @@ data class Mate(
         return "${WEEK[d.dayOfWeek.value - 1]}, ${d.dayOfMonth} ${MONTHS[d.monthValue - 1]}" + (if (d.year == today.year) "" else " ${d.year}") + if (time.isEmpty()) "" else ", $time"
     }
 
-    fun toJson(): JSONObject = JSONObject().put("kind", kind.key).put("id", id).put("by", by).put("done", done).put("date", date).put("time", time).put("count", count).put("ready", ready).put("gone", gone)
+    fun toJson(): JSONObject = JSONObject().put("kind", kind.key).put("id", id).put("by", by).put("done", done).put("date", date).put("time", time).put("count", count).put("ready", ready).put("gone", gone).put("at", at)
 
     companion object {
         /** null — вид из более новой версии: останется обычная ссылка. */
         fun of(o: JSONObject): Mate? = Kind.of(o.optString("kind"))?.let { kind ->
-            Mate(kind, o.getString("id"), o.optString("by"), o.optBoolean("done"), o.optString("date"), o.optString("time"), o.optInt("count"), o.optInt("ready"), o.optBoolean("gone"))
+            Mate(kind, o.getString("id"), o.optString("by"), o.optBoolean("done"), o.optString("date"), o.optString("time"), o.optInt("count"), o.optInt("ready"), o.optBoolean("gone"), o.optLong("at"))
         }
         private val WEEK = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
         private val MONTHS = listOf("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")

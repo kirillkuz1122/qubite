@@ -42,7 +42,9 @@ abstract class TabletTest {
         settings.tool = Tool.Write; settings.pen = PenKind.Pen; settings.fingerDraws = false; settings.penSeen = true
         settings.darkPaper = false; settings.paint(InkStroke.INK_COLOR)
         settings.symmetry = Symmetry.None; settings.snaps = true; settings.snapsToGrid = false; settings.penButton = Deed.Eraser; settings.longPress = Deed.Pick
-        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo; settings.eraseOnce = false
+        settings.twoFingers = Deed.Undo; settings.threeFingers = Deed.Redo; settings.eraseOnce = false; settings.penHold = Deed.Near; settings.fourFingers = Deed.Bare
+        // Эти проверки ищут инструменты по кнопкам: полный ряд. Главный проверяет обучение.
+        settings.fullBar = true
     }
 
     /** Экран глазами читалки. Она запоминает прошлый вид, и без сброса отвечает про то, чего уже нет. */
@@ -160,19 +162,24 @@ abstract class TabletTest {
         fun pause(ms: Long) { clock += ms; tools.waitForIdleSync(); SystemClock.sleep(ms) }
         fun until(what: String, limit: Long = 20_000, ok: () -> Boolean) { val end = SystemClock.uptimeMillis() + limit; while (!ok()) { if (SystemClock.uptimeMillis() > end) throw AssertionError("не дождались: $what"); SystemClock.sleep(30) } }
 
-        fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0) {
+        /** Как наклонено перо: 0 — прямо, π/2 — лежит. */
+        var tilt = 0f
+        /** [second] — чем касается второй: перо и палец вместе. */
+        fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type) = send(listOf(event(action, at, type, index, second)))
+        private fun send(events: List<MotionEvent>) { on { for (e in events) it.view.dispatchTouchEvent(e) }; events.forEach(MotionEvent::recycle) }
+        private fun event(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type): MotionEvent {
             clock += 8
-            val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = type } }
-            val coords = Array(at.size) { i -> MotionEvent.PointerCoords().apply { x = at[i].first; y = at[i].second; pressure = .6f; size = 1f } }
-            val e = MotionEvent.obtain(clock, clock, action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), at.size, props, coords, 0, 0, 1f, 1f, 0, 0,
+            val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = if (i == 0) type else second } }
+            val coords = Array(at.size) { i -> MotionEvent.PointerCoords().apply { x = at[i].first; y = at[i].second; pressure = .6f; size = 1f; if (props[i].toolType == MotionEvent.TOOL_TYPE_STYLUS) setAxisValue(MotionEvent.AXIS_TILT, tilt) } }
+            return MotionEvent.obtain(clock, clock, action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), at.size, props, coords, 0, 0, 1f, 1f, 0, 0,
                 if (type == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN, 0)
-            on { it.view.dispatchTouchEvent(e) }
-            e.recycle()
         }
-        /** Линия стилусом; [hold] — сколько подержать в конце, мс. */
+        /**
+         * Линия стилусом; [hold] — сколько подержать в конце, мс. Вся разом: на медленном эмуляторе между точками выходили паузы, и
+         * лист честно решал, что перо замерло.
+         */
         fun pen(points: List<Pair<Float, Float>>, hold: Long = 0) {
-            touch(MotionEvent.ACTION_DOWN, listOf(points.first()), MotionEvent.TOOL_TYPE_STYLUS)
-            for (p in points.drop(1)) touch(MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS)
+            send(points.mapIndexed { i, p -> event(if (i == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS) })
             if (hold > 0) pause(hold)
             touch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
             tools.waitForIdleSync()

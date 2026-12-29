@@ -71,7 +71,13 @@ class InkStore internal constructor(private val root: File) {
     }
 
     /** Тетрадь, о которой рассказал сервер: листы докачает [online.qubiteapp.app.ink.sync.InkSync]. */
-    fun adopt(notebook: Notebook) = synchronized(lock) { if (notebook.id !in books.value) save(notebook) }
+    fun adopt(notebook: Notebook) = synchronized(lock) {
+        val old = books.value[notebook.id]
+        if (old == null) save(notebook)
+        // Такую же удалили насовсем, а сервер ещё не знает: заводим чистой, прошлые листы уходят и с него.
+        else if (old.deleted) save(notebook.copy(created = old.created, gone = (old.gone + old.pages.map { it.id }).distinct()))
+        else Unit
+    }
 
     fun update(id: String, touch: Boolean = true, change: (Notebook) -> Notebook): Notebook? = synchronized(lock) {
         val now = books.value[id] ?: return@synchronized null
@@ -240,8 +246,9 @@ class InkStore internal constructor(private val root: File) {
         private fun prefs(context: Context) = context.getSharedPreferences("account", Context.MODE_PRIVATE)
         fun account(context: Context): String? = prefs(context).getString("id", null)
 
-        fun of(context: Context): InkStore = synchronized(stores) {
-            val name = account(context) ?: NOBODY
+        /** [account] — чья полка: обмен с сервером называет его сам, чтобы вход другого человека посередине ничего не перепутал. */
+        fun of(context: Context, account: String? = account(context)): InkStore = synchronized(stores) {
+            val name = account ?: NOBODY
             stores.getOrPut(name) { InkStore(File(File(context.filesDir, "ink"), name)) }
         }
 

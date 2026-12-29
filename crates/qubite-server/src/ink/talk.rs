@@ -31,6 +31,11 @@ use crate::{
 
 /// Вся тетрадь словами: сотня листов.
 const MAX_NOTES: usize = 100_000;
+/// Сколько байт тетради и прошлых реплик уходит модели: шлюз берёт до 256 КБ на всё, а русская
+/// буква — два байта. Остальное — вопросу и подписи к картинке.
+const ROOM: usize = qubite_ai::guard::MAX_UNTRUSTED_BYTES - 16 * 1024;
+/// Из них прошлым репликам — не больше.
+const ROOM_FOR_PAST: usize = 64 * 1024;
 /// Картинка в base64, тексты и прошлые реплики.
 pub const MAX_BODY: usize = qubite_ai::MAX_IMAGE_BYTES / 3 * 4 + 1024 * 1024;
 
@@ -234,6 +239,31 @@ fn event(name: &str, data: &impl Serialize) -> Event {
         .unwrap_or_else(|_| Event::default().event("error").data("{}"))
 }
 
+/// Тетрадь и прошлые реплики, сколько влезет в [`ROOM`]: разговор важнее с конца, поэтому
+/// старые реплики уступают первыми, а у тетради отрезается хвост.
+fn fit(notes: &str, history: &[InkAskTurn]) -> Vec<Untrusted> {
+    let mut past = Vec::new();
+    let mut left = ROOM_FOR_PAST;
+    for turn in history.iter().rev().map(InkAskTurn::told) {
+        if turn.text.len() > left {
+            break;
+        }
+        left -= turn.text.len();
+        past.push(turn);
+    }
+    let room = ROOM - (ROOM_FOR_PAST - left);
+    let mut all = Vec::new();
+    if !notes.is_empty() {
+        let mut end = notes.len().min(room);
+        while !notes.is_char_boundary(end) {
+            end -= 1;
+        }
+        all.push(Untrusted::new("ink.notes", &notes[..end]));
+    }
+    all.extend(past.into_iter().rev());
+    all
+}
+
 /// Один ответ модели: куски уходят в поток, как только их видно.
 async fn speak(
     ai: &Gateway,
@@ -299,11 +329,7 @@ pub async fn talk(
         });
     }
 
-    let mut untrusted = Vec::new();
-    if !input.notes.trim().is_empty() {
-        untrusted.push(Untrusted::new("ink.notes", input.notes.trim()));
-    }
-    untrusted.extend(input.history.iter().map(InkAskTurn::told));
+    let mut untrusted = fit(input.notes.trim(), &input.history);
     if !images.is_empty() {
         let what = if input.cut {
             "На картинке — кусок листа, который он обвёл."
@@ -374,6 +400,25 @@ mod tests {
         assert_eq!(visible("почта a@b.ru\n@все"), "почта a@b.ru\n@все");
         assert_eq!(visible("1. F = m·a\n"), "1. F = m·a");
         assert_eq!((visible("@дум"), visible("@думать")), ("", ""));
+    }
+
+    #[test]
+    fn long_talk_still_fits() {
+        let turn = |n: usize| InkAskTurn {
+            question: format!("вопрос {n}"),
+            answer: "о".repeat(6_000),
+        };
+        let history: Vec<_> = (0..8).map(turn).collect();
+        let notes = "ж".repeat(MAX_NOTES);
+        let all = fit(&notes, &history);
+        let bytes: usize = all.iter().map(|part| part.text.len()).sum();
+        assert!(bytes <= ROOM, "{bytes}");
+        // Уступили старые реплики, а порядок прежний: последняя — в конце.
+        assert!(all.len() > 3 && all.len() < 9, "{}", all.len());
+        assert!(all.last().unwrap().text.contains("вопрос 7"));
+        // Короткий разговор уходит целиком.
+        assert_eq!(fit("лист 1", &history[..2]).len(), 3);
+        assert!(fit("", &[]).is_empty());
     }
 
     #[test]

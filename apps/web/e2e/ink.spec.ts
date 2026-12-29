@@ -46,8 +46,13 @@ async function mockInk(page: Page) {
     if (!id) {
       const q = url.searchParams.get('q')?.toLowerCase() ?? '';
       const trash = url.searchParams.get('trash') === 'true';
+      const folder = url.searchParams.get('folder');
+      // Давняя тетрадь в общий список уже не помещается: её отдаёт только своя папка.
       const found = items.filter(
-        (item) => item.title.toLowerCase().includes(q) && !!item.trashed_at === trash,
+        (item) =>
+          item.title.toLowerCase().includes(q) &&
+          !!item.trashed_at === trash &&
+          (folder === null ? item.title !== 'Давняя' : item.folder === folder),
       );
       return route.fulfill({ json: { items: found } });
     }
@@ -238,7 +243,8 @@ test('папки: положить рисунок, открыть папку, д
 test('папка целиком: переименовать, убрать, вернуть; тетрадь — из папки', async ({ page }) => {
   await mockDocs(page);
   const items = await mockInk(page);
-  for (const item of items.slice(0, 2)) item.folder = 'Физика';
+  items.push(notebook(5, { title: 'Давняя' }));
+  for (const item of [items[0]!, items[1]!, items[4]!]) item.folder = 'Физика';
   await page.goto('/ink');
   const cards = page.getByRole('region', { name: 'Рисунки' }).getByRole('listitem');
   const folders = page.getByRole('radiogroup', { name: 'Папки' });
@@ -250,6 +256,7 @@ test('папка целиком: переименовать, убрать, ве�
   await page.getByRole('button', { name: 'Сохранить' }).click();
   await expect(folders.getByRole('radio', { name: /^Физика 9/ })).toBeChecked();
   await expect(cards).toHaveCount(2);
+  expect(items[4]!.folder).toBe('Физика 9');
   await fits(page);
 
   await page.getByRole('button', { name: `Ещё: ${items[0]!.title}` }).click();

@@ -43,6 +43,17 @@ fn payload<T: for<'de> Deserialize<'de>>(job: &Job) -> std::result::Result<T, St
         .map_err(|error| format!("задача {}: {error}", job.kind))
 }
 
+/// Права проверяются заново: забрали Planner или заблокировали — о делах молчим.
+async fn may_see(conn: &mut PgConnection, account: Uuid) -> Result<bool> {
+    let module = ModuleId::new(qubite_planner::MODULE)
+        .map_err(|error| crate::Error::Invalid(error.to_string()))?;
+    Ok(
+        qubite_policy::decide_in::<Read>(conn, &Subject::account(account, None), &module)
+            .await
+            .is_ok(),
+    )
+}
+
 /// Пришло время напоминания: положить в колокольчик (доставка — следом).
 /// Возвращает сообщение или `None`, если напоминание устарело.
 pub async fn remind(pool: &PgPool, task_id: Uuid, at_ms: i64) -> Result<Option<crate::Notice>> {
@@ -50,13 +61,7 @@ pub async fn remind(pool: &PgPool, task_id: Uuid, at_ms: i64) -> Result<Option<c
     let Some((task, plan)) = reminder::due(&mut conn, task_id, at_ms).await? else {
         return Ok(None);
     };
-    // Права проверяются заново: забрали Planner или заблокировали — молчим.
-    let module = ModuleId::new(qubite_planner::MODULE)
-        .map_err(|error| crate::Error::Invalid(error.to_string()))?;
-    if qubite_policy::decide_in::<Read>(&mut conn, &Subject::account(task.owner_id, None), &module)
-        .await
-        .is_err()
-    {
+    if !may_see(&mut conn, task.owner_id).await? {
         return Ok(None);
     }
     let body = body_of(&task);
@@ -98,6 +103,9 @@ pub struct Upcoming {
 /// Напоминания человека на ближайшие `hours` часов, ранние сверху. Устаревшие задачи очереди
 /// (дело перенесли, сделали, удалили) пропускаются так же, как при срабатывании.
 pub async fn upcoming(conn: &mut PgConnection, account: Uuid, hours: i32) -> Result<Vec<Upcoming>> {
+    if !may_see(conn, account).await? {
+        return Ok(Vec::new());
+    }
     let jobs: Vec<(Uuid, i64, OffsetDateTime)> = sqlx::query_as(
         "SELECT o.id, (j.payload->>'at_ms')::bigint, j.run_at FROM jobs j \
          JOIN objects o ON o.id = (j.payload->>'task_id')::uuid \

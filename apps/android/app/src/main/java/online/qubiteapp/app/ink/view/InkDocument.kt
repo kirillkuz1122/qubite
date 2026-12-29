@@ -356,6 +356,20 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         version++
         onChange(page, null)
     }
+    /** Листы, которые удалили на другом устройстве, уходят и с экрана. Лист, на котором здесь как раз рисуют, остаётся и вернётся и там. */
+    fun agree() {
+        if (hold) { later.addLast(::agree); return }
+        val here = store[id]?.pages?.mapTo(HashSet()) { it.id } ?: return
+        val (busy, gone) = pages.filter { it.info.id !in here }.partition { page -> page.sheet?.let { it.dirty || it.writing } == true }
+        if (busy.isNotEmpty()) {
+            store.update(id) { book ->
+                val back = busy.map { page -> (book.trash.firstOrNull { it.page.id == page.info.id }?.page ?: page.info).let { it.copy(edits = it.edits + 1) } }
+                book.copy(pages = (book.pages + back).sortedBy { it.position }, trash = book.trash.filterNot { one -> back.any { it.id == one.page.id } })
+            }
+            onSaved()
+        }
+        if (gone.isNotEmpty()) { pages = pages - gone.toSet(); pagesChanged() }
+    }
     private fun catchUp(page: DocPage) { page.late?.let { change -> page.late = null; if (page in pages) receive(change) } }
 
     companion object {

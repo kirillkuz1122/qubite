@@ -22,6 +22,8 @@ export function reclassifyCommand(id: string, kind: CommandKind) {
 /** Сколько ждать ответа агента: он думает основательно и делает дело по шагам. */
 const AGENT_WAIT_MS = 180_000;
 const AGENT_POLL_MS = 1_500;
+/** Столько сообщений за раз. */
+const AGENT_PAGE = 50;
 
 /**
  * Дождаться ответа агента на поручение. Отвечает он в своём разговоре, а человек спрашивал здесь.
@@ -31,14 +33,20 @@ export async function agentReply(
   ticket: components['schemas']['AgentTicket'],
   alive: () => boolean,
 ): Promise<string | null> {
+  // Разговор общий: пока ждём, в нём могут появиться и другие сообщения. Читаем дальше, а не одно и то же.
+  let after = ticket.seq;
   for (let waited = 0; waited < AGENT_WAIT_MS && alive(); waited += AGENT_POLL_MS) {
     await new Promise((resolve) => setTimeout(resolve, AGENT_POLL_MS));
     try {
-      const chat = await must(
-        api.GET('/api/v1/agent/chat', { params: { query: { after: ticket.seq, limit: 50 } } }),
-      );
-      const reply = chat.messages.find((message) => message.reply_to === ticket.id);
-      if (reply) return reply.text;
+      for (let full = true; full && alive();) {
+        const { messages } = await must(
+          api.GET('/api/v1/agent/chat', { params: { query: { after, limit: AGENT_PAGE } } }),
+        );
+        const reply = messages.find((message) => message.reply_to === ticket.id);
+        if (reply) return reply.text;
+        after = messages.at(-1)?.seq ?? after;
+        full = messages.length === AGENT_PAGE;
+      }
     } catch {
       // Связь мигнула — спросим ещё раз.
     }

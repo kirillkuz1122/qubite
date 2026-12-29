@@ -45,18 +45,22 @@ class Notes(val text: String, /** Сколько в тетради слов по
                 catch (error: CancellationException) { throw error } catch (error: Exception) { Log.i("QubiteAgent", "листы не дочитаны", error) }
                 read = Reading.known(context, ink)
             }
-            val pages = sheets.mapIndexed { n, items ->
-                val missing = read[n].count { it.second == null }
+            // Слова листа и сколько строк на нём ещё не прочитано: второе — служебное, за сказанное не считается.
+            val words = sheets.mapIndexed { n, items ->
                 val rows = read[n].mapNotNull { (box, text) -> text?.takeIf { it.isNotBlank() }?.let { box.top to it } } +
                     items.mapNotNull { item -> InkSync.printed(item).takeIf { it.isNotBlank() }?.let { item.bounds.top to it.take(4_000) } }
-                rows.sortedBy { it.first }.joinToString("\n") { it.second } + if (missing > 0) "\n[ещё не прочитано строк: $missing]" else ""
+                rows.sortedBy { it.first }.joinToString("\n") { it.second }
             }
+            val pages = words.mapIndexed { n, text -> val missing = read[n].count { it.second == null }; text + if (missing > 0) "\n[ещё не прочитано строк: $missing]" else "" }
             val lessons = lessons(Lessons.all(store, notebook))
             val head = "Тетрадь «${book?.title.orEmpty()}»" + (book?.folder?.takeIf { it.isNotEmpty() }?.let { ", папка «$it»" } ?: "") + if (canvas) ", черновик без краёв." else ", листов: ${sheets.size}, открыт лист ${open + 1}."
             // Длинная тетрадь целиком не влезет: ближние к открытому листу важнее.
-            val shown = arrayOfNulls<String>(pages.size); var left = MOST - lessons.length
-            for (n in pages.indices.sortedBy { abs(it - open) }) { shown[n] = if (pages[n].isEmpty()) "(пусто или рисунок)" else if (pages[n].length < left) pages[n] else "(не поместился)"; left -= pages[n].length }
-            Notes(head + "\n\n" + shown.withIndex().joinToString("\n\n") { (n, text) -> (if (canvas) "" else "— Лист ${n + 1} —\n") + text } + if (lessons.isEmpty()) "" else "\n\n$lessons", pages.sumOf { it.length } + lessons.length)
+            val shown = arrayOfNulls<String>(pages.size); var left = MOST - lessons.length; var said = lessons.length
+            for (n in pages.indices.sortedBy { abs(it - open) }) {
+                val fits = pages[n].length < left; left -= pages[n].length; if (fits) said += words[n].length
+                shown[n] = if (pages[n].isEmpty()) "(пусто или рисунок)" else if (fits) pages[n] else "(не поместился)"
+            }
+            Notes(head + "\n\n" + shown.withIndex().joinToString("\n\n") { (n, text) -> (if (canvas) "" else "— Лист ${n + 1} —\n") + text } + if (lessons.isEmpty()) "" else "\n\n$lessons", said)
         }
 
         private fun lessons(all: List<Lesson>): String {

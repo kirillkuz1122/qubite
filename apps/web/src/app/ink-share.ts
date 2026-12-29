@@ -196,8 +196,9 @@ export function useSharedInk(token: string) {
       onSuccess: () => qc.invalidateQueries({ queryKey: key }),
     }),
     join: useMutation({
-      mutationFn: (password?: string) =>
-        must(api.POST('/api/v1/ink/join', { body: { token, password: password ?? null } })),
+      // Пропуск есть у каждого, кто видит тетрадь: пароль после обновления страницы уже не спросить.
+      mutationFn: () =>
+        must(api.POST('/api/v1/ink/join', { body: { token, pass: passOf(token) ?? null } })),
     }),
   };
 }

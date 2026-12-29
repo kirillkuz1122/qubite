@@ -68,7 +68,7 @@ fun SchemePanel(view: InkView, item: Scheme, close: () -> Unit) {
 
     Wide("Схема", close, {
         QButton("Ровнее", { now = Schemes.lay(Schemes.blocks(now), now.links, item.size, item.color) }, kind = ButtonKind.Quiet)
-        QButton("Готово", { view.rescheme(item, now.copy(place = item.place)); close() }, kind = ButtonKind.Fill)
+        QButton("Готово", { view.rescheme(item, Schemes.turnedAs(now, item.frame).copy(place = item.place)); close() }, kind = ButtonKind.Fill)
     }) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val shape = RoundedCornerShape(12.dp)

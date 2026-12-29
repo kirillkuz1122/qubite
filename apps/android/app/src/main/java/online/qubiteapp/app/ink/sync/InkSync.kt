@@ -108,7 +108,7 @@ object InkSync {
     suspend fun run(context: Context): Boolean {
         val clean = exchange(context)
         if (clean && current.value == State.Idle) reading.withLock {
-            withContext(Dispatchers.IO) { try { read(context, InkStore.of(context), Api(context)) } catch (error: IOException) { Log.i(TAG, "почерк подождёт: ${error.message}") } }
+            withContext(Dispatchers.IO) { try { val who = InkStore.account(context); read(context, InkStore.of(context, who), Api(context, who)) } catch (error: IOException) { Log.i(TAG, "почерк подождёт: ${error.message}") } }
         }
         return clean
     }
@@ -116,7 +116,8 @@ object InkSync {
     private val reading = Mutex()
     private suspend fun exchange(context: Context): Boolean = lock.withLock {
         withContext(Dispatchers.IO) {
-            val store = InkStore.of(context); val api = Api(context)
+            // Один раз на весь обмен: войдёт другой человек — сервер откажет, а чужие рисунки к нему не уедут.
+            val who = InkStore.account(context); val store = InkStore.of(context, who); val api = Api(context, who)
             if (!api.signedIn) { current.value = State.SignedOut; return@withContext true }
             current.value = State.Busy
             try {
@@ -175,7 +176,12 @@ object InkSync {
         }
         // Файлы раньше листов: другой планшет, получив лист, сразу найдёт и картинку.
         for (name in book.newFiles) {
-            store.file(id, name)?.takeIf { it.exists() }?.let { api.upload("$path/files/$name", it, "application/octet-stream") }
+            try { store.file(id, name)?.takeIf { it.exists() }?.let { api.upload("$path/files/$name", it, "application/octet-stream") } }
+            catch (error: ApiException) {
+                // Такой файл сервер не возьмёт никогда (велик или повреждён): он остаётся здесь и не держит листы.
+                if (error.status != 400 && error.status != 413) throw error
+                Log.w(TAG, "файл $name остался на планшете: ${error.status}")
+            }
             store.update(id, touch = false) { it.copy(newFiles = it.newFiles - name) }
         }
         for (page in book.gone) {
@@ -244,7 +250,11 @@ object InkSync {
             if (trashed > 0 || mine?.seen == item.getLong("revision")) continue
             val full = api.get("/api/v1/ink/$id")
             if (mine == null) store.adopt(Notebook(id, item.getString("title"), item.getString("kind") == "canvas", updated, emptyList(), created = true, pdf = full.getBoolean("pdf"), pdfSent = true, folder = item.optString("folder"), access = access))
-            if (full.getBoolean("pdf") && !store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
+            if (full.getBoolean("pdf")) {
+                if (!store.pdf(id).exists()) api.download("/api/v1/ink/$id/pdf", store.pdf(id))
+                // Тетрадь приехала раньше своего PDF, а теперь он на месте.
+                store.update(id, touch = false) { if (it.pdf) it else it.copy(pdf = true, pdfSent = true) }
+            }
             full.optJSONArray("files")?.let { names -> for (i in 0 until names.length()) {
                 val file = store.file(id, names.getString(i)) ?: continue
                 if (!file.exists()) { file.parentFile?.mkdirs(); api.download("/api/v1/ink/$id/files/${names.getString(i)}", file) }
@@ -268,8 +278,11 @@ object InkSync {
         }
         // Тетради, удалённые на другом устройстве.
         val there = (items + bin).mapTo(HashSet()) { it.getString("id") }
-        for (book in store.notebooks.value.values) if (book.created && !book.waiting && book.id !in there) store.forget(book.id)
+        for (book in store.notebooks.value.values) if (book.created && !book.waiting && book.id !in there && gone(api, book.id)) store.forget(book.id)
     }
+
+    /** Тетради правда больше нет? В списке сервера только пятьсот последних, и отсутствие в нём ещё ничего не значит. */
+    private fun gone(api: Api, id: String) = try { api.get("/api/v1/ink/$id"); false } catch (error: ApiException) { if (error.status == 404) true else throw error }
 
     private fun millis(time: String) = try { OffsetDateTime.parse(time).toInstant().toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
 
@@ -282,10 +295,17 @@ object InkSync {
         store.saveCover(id, PagePainter { store.file(id, it) }.picture(page, content, background, book.canvas, COVER))
     }
 
+    /** Лист, который модель не дочитала: каким он был, когда пробовали; [text] — черновик, который сервер уже получил. */
+    private class Unread(val edits: Long, val at: Long, val text: String?)
+    private val unread = HashMap<String, Unread>()
+    /** Не чаще раза в столько пробуем дочитать: модель может быть занята, а бюджет — кончиться до завтра. */
+    private const val AGAIN_MS = 15 * 60_000L
+
     /** Прочитать почерк на изменившихся листах и отдать текст поиску вместе с местами строк. Не вышло — не беда, попробуем позже. */
     private suspend fun read(context: Context, store: InkStore, api: Api) {
+        val now = SystemClock.elapsedRealtime()
         val todo = store.notebooks.value.values.filter { it.created && it.shown && it.access >= Access.Edit }
-            .flatMap { book -> book.pages.filter { !it.waiting && it.read != it.edits }.map { book.id to it } }
+            .flatMap { book -> book.pages.filter { page -> !page.waiting && page.read != page.edits && unread[page.id].let { it == null || it.edits != page.edits.toLong() || now - it.at > AGAIN_MS } }.map { book.id to it } }
         if (todo.isEmpty()) return
         try {
             Handwriting.open().use { reader ->
@@ -294,20 +314,28 @@ object InkSync {
                     val page = ready.info; val content = ready.content ?: continue
                     if (page.waiting) continue
                     // Прописи читать незачем: там известно, что написано.
-                    val lines = if (content.style.template.startsWith(Copybook.PREFIX)) emptyList() else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
+                    val read = if (content.style.template.startsWith(Copybook.PREFIX)) Reading.Read(emptyList(), true) else Reading.lines(context, reader, content.items.filterIsInstance<InkStroke>())
+                    val lines = read.lines
                     // Прочитали — заодно научились: теперь известно, где тут какая буква и как он её пишет.
                     if (store[id]?.mine == true) MyHand.study(context, lines.filter { it.exact }.map { it.text to it.strokes })
                     val typed = content.items.mapNotNull { item -> printed(item).takeIf { it.isNotBlank() }?.let { Reading.Line(it.take(2_000), "", item.bounds) } }
-                    val all = lines + typed
+                    val all = lines + typed; val text = all.joinToString("\n") { it.text + (if (it.draft.isEmpty()) "" else "\n" + it.draft) }.take(200_000)
+                    // Черновик планшета поиску уже отдан, а нового модель так и не сказала — второй раз не пересылаем.
+                    val before = unread[page.id]?.takeIf { it.edits == page.edits.toLong() }?.text
+                    fun tried(sent: String?) { unread[page.id] = Unread(page.edits.toLong(), SystemClock.elapsedRealtime(), sent) }
+                    if (read.whole) unread -= page.id else tried(before)
+                    if (!read.whole && before == text) continue
                     val body = JSONObject().put("base_revision", page.revision).put("position", page.position)
                         .put("width", page.width.toDouble()).put("height", page.height.toDouble()).put("paper", page.paper.key)
                         .put("pdf_page", page.pdfPage ?: JSONObject.NULL).put("data", base64(InkCodec.encode(content)))
-                        .put("text", all.joinToString("\n") { it.text + (if (it.draft.isEmpty()) "" else "\n" + it.draft) }.take(200_000))
+                        .put("text", text)
                         .put("lines", JSONArray(all.filter { it.text.isNotBlank() }.take(2_000).map { JSONObject().put("t", it.text).put("b", JSONArray(listOf(it.box.left, it.box.top, it.box.width, it.box.height).map { v -> v.toDouble() })) }))
                     val revision = try { api.send("PUT", "/api/v1/ink/$id/pages/${page.id}", body, slow = true).getLong("revision") }
                         catch (error: ApiException) { if (error.status == 409 || error.status == 404) continue else throw error }
                     store.sent(id, ready, revision)
-                    store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
+                    // Только теперь: оборвалась отправка — в следующий раз пошлём ещё раз.
+                    if (!read.whole) tried(text)
+                    if (read.whole) store.update(id, touch = false) { book -> book.copy(pages = book.pages.map { if (it.id == page.id) it.copy(read = page.edits) else it }) }
                 }
             }
         } catch (error: CancellationException) { throw error }
@@ -342,8 +370,11 @@ object InkSync {
             val pages = List(pdf.count) { PageInfo.blank(it + 1.0, Paper.Blank, height = pdf.height(it, PageInfo.WIDTH)).copy(pdfPage = it) }
             if (pages.isEmpty()) throw IOException("В PDF нет страниц")
             val book = Notebook(java.util.UUID.randomUUID().toString(), title, false, System.currentTimeMillis(), pages, pdf = true)
+            // Сначала PDF целиком на своём месте, потом сама тетрадь: оборвалось — её просто нет.
+            val target = store.pdf(book.id); val folder = checkNotNull(target.parentFile); val part = File(folder, "source.part")
+            try { folder.mkdirs(); source.copyTo(part, overwrite = true); if (!part.renameTo(target)) throw IOException("Не удалось сохранить PDF") }
+            catch (error: IOException) { folder.deleteRecursively(); throw IOException("Не удалось сохранить PDF: не хватает места?", error) }
             store.adopt(book)
-            source.copyTo(store.pdf(book.id), overwrite = true)
             pdf.picture(0, COVER)?.let { store.saveCover(book.id, it) }
             book
         }

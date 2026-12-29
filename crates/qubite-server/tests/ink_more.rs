@@ -75,6 +75,41 @@ async fn friend(
     (account.id, browser)
 }
 
+/// В общем списке — пятьсот свежих, а папку правят целиком: она отдаётся вся.
+#[tokio::test]
+async fn folder_comes_whole() {
+    let (_test_db, db, address) = common::setup(AuthSettings::default()).await;
+    let mut me = common::logged_in(address).await;
+    let id = notebook(&mut me, address, "Физика").await;
+    let old: Vec<Uuid> = (0..501).map(|_| Uuid::now_v7()).collect();
+    sqlx::query(
+        "INSERT INTO objects (id, type, module_id, owner_id, created_by, updated_by, title, updated_at) \
+         SELECT one, 'ink.notebook', o.module_id, o.owner_id, o.owner_id, o.owner_id, 'Давняя', \
+             now() - interval '1 year' \
+         FROM unnest($1::uuid[]) AS one, objects o WHERE o.id = $2",
+    )
+    .bind(&old)
+    .bind(id)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ink_notebooks (object_id, kind, folder) \
+         SELECT one, 'pages', 'archive' FROM unnest($1::uuid[]) AS one",
+    )
+    .bind(&old)
+    .execute(db.pool())
+    .await
+    .unwrap();
+    let count = |body: &Value| body["items"].as_array().unwrap().len();
+    let all = me.get(address, "/api/v1/ink").await;
+    assert_eq!(count(&all.body), 500);
+    let folder = me.get(address, "/api/v1/ink?folder=archive").await;
+    assert_eq!(count(&folder.body), 501, "{}", folder.status);
+    let other = me.get(address, "/api/v1/ink?folder=none").await;
+    assert_eq!(count(&other.body), 0);
+}
+
 #[tokio::test]
 async fn folders_trash_and_page_order() {
     let (_test_db, db, address) = common::setup(AuthSettings::default()).await;
@@ -125,6 +160,9 @@ async fn folders_trash_and_page_order() {
     };
     let full = me.get(address, &path).await;
     assert_eq!(order(&full.body), [b.to_string(), a.to_string()]);
+    // Другие устройства узнают о перестановке по версии листа.
+    assert_eq!(full.body["pages"][0]["revision"], 2, "{}", full.body);
+    assert_eq!(full.body["pages"][1]["revision"], 1);
 
     // Лист в корзине не виден, но его можно вернуть.
     assert_eq!(
@@ -257,8 +295,13 @@ async fn versions_are_kept_and_files_are_checked() {
             .body(body)
             .send()
     };
+    let revision = |body: &Value| body["revision"].as_i64().unwrap();
+    let before = revision(&me.get(address, &format!("/api/v1/ink/{id}")).await.body);
     for _ in 0..2 {
         assert_eq!(send(name.clone(), PNG, &me).await.unwrap().status(), 204);
+        // Новый файл другие устройства видят по версии тетради, а повтор её не меняет.
+        let now = me.get(address, &format!("/api/v1/ink/{id}")).await;
+        assert_eq!(revision(&now.body), before + 1);
     }
     assert_eq!(
         send(name.clone(), b"<svg/>", &me).await.unwrap().status(),
@@ -475,6 +518,139 @@ async fn link_password_guests_and_drawing_together() {
         204
     );
     assert_eq!(other.get(address, &sheet_path).await.status, 404);
+}
+
+#[tokio::test]
+async fn access_lives_as_long_as_its_link_and_rights() {
+    let (_test_db, db, address) = common::setup(AuthSettings::default()).await;
+    let mut me = common::logged_in(address).await;
+    let (friend_id, mut other) = friend(&db, address, &mut me).await;
+    let id = notebook(&mut me, address, "Проект").await;
+    let sheet_path = format!("/api/v1/ink/{id}/pages/{}", Uuid::now_v7());
+    me.put_json(address, &sheet_path, page(0, b"QINK")).await;
+    let links = format!("/api/v1/ink/{id}/links");
+    let made = me
+        .post_json(
+            address,
+            &links,
+            json!({ "access": "edit", "password": "маятник", "days": 1 }),
+        )
+        .await;
+    let token = made.body["token"].as_str().unwrap().to_owned();
+
+    // Страницу ссылки обновили: пароля под рукой уже нет, но есть пропуск.
+    let open = format!("/api/ink-link/{token}");
+    let mut guest = Browser::default();
+    let opened = guest
+        .post_json(address, &open, json!({ "password": "маятник" }))
+        .await;
+    let pass = opened.body["pass"].as_str().unwrap().to_owned();
+    let join = |body: Value| ("/api/v1/ink/join", body);
+    let (path, body) = join(json!({ "token": token, "pass": "чужой" }));
+    assert_eq!(other.post_json(address, path, body).await.status, 403);
+    let (path, body) = join(json!({ "token": token, "pass": pass }));
+    let joined = other.post_json(address, path, body).await;
+    assert_eq!(joined.body["access"], "edit", "{}", joined.body);
+
+    // Лист убрали в корзину — по прежнему адресу его гостю не отдают.
+    let sheet = sheet_path.rsplit('/').next().unwrap();
+    let picture = format!("{open}/pages/{sheet}/preview?pass={pass}");
+    let talk = format!("/api/v1/ink/{id}/comments");
+    let note = json!({ "id": Uuid::now_v7(), "page_id": sheet, "parent_id": null,
+        "x": 10.0, "y": 20.0, "body": "Здесь минус" });
+    me.post_json(address, &talk, note).await;
+    let said = |body: &Value| body["items"].as_array().unwrap().len();
+    assert_eq!(said(&me.get(address, &talk).await.body), 1);
+    assert_eq!(guest.get(address, &picture).await.status, 200);
+    me.patch_json(address, &sheet_path, json!({ "trashed": true }))
+        .await;
+    assert_eq!(guest.get(address, &picture).await.status, 404);
+    assert_eq!(said(&me.get(address, &talk).await.body), 0);
+    me.patch_json(address, &sheet_path, json!({ "trashed": false }))
+        .await;
+    assert_eq!(said(&me.get(address, &talk).await.body), 1);
+
+    // Право писать в «Рисовании» забрали — смотреть вместе можно, рисовать нельзя.
+    let write = |on: bool| {
+        sqlx::query("UPDATE module_grants SET can_write = $2 WHERE account_id = $1")
+            .bind(friend_id)
+            .bind(on)
+            .execute(db.pool())
+    };
+    write(false).await.unwrap();
+    let mut mine = live(address, &me, id).await;
+    let mut theirs = live(address, &other, id).await;
+    theirs
+        .send(Message::Text(r#"{"type":"add","n":1}"#.into()))
+        .await
+        .unwrap();
+    assert_eq!(heard(&mut mine).await, None, "зритель не рисует");
+    mine.send(Message::Text(r#"{"type":"add","n":2}"#.into()))
+        .await
+        .unwrap();
+    assert!(heard(&mut theirs).await.is_some(), "но видит");
+    write(true).await.unwrap();
+
+    // Срок ссылки вышел — вместе с ней кончился и доступ.
+    sqlx::query("UPDATE ink_links SET expires_at = now() - interval '1 second'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(other.get(address, &sheet_path).await.status, 404);
+    let shelf = other.get(address, "/api/v1/ink").await;
+    assert_eq!(shelf.body["items"], json!([]));
+    let people = me.get(address, &format!("/api/v1/ink/{id}/people")).await;
+    assert_eq!(people.body["members"], json!([]));
+    // Новая ссылка пускает заново — с её правами, а не с прежними.
+    let made = me
+        .post_json(address, &links, json!({ "access": "view" }))
+        .await;
+    let (path, body) = join(json!({ "token": made.body["token"] }));
+    let joined = other.post_json(address, path, body).await;
+    assert_eq!(joined.body["access"], "view", "{}", joined.body);
+
+    // Лист вычистили из корзины насовсем — комментарии к нему ушли вместе с ним.
+    sqlx::query("UPDATE ink_pages SET trashed_at = now() - interval '31 days'")
+        .execute(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(ink::purge(db.pool()).await.unwrap(), 1);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM ink_comments")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn copybook_starts_clean_after_deletion() {
+    let (_test_db, _db, address) = common::setup(AuthSettings::default()).await;
+    let mut me = common::logged_in(address).await;
+    // У прописей и библиотеки рисунков ID постоянный: он посчитан из имени (UUID версии 3).
+    let book = "6ba7b810-9dad-31d1-80b4-00c04fd430c8"
+        .parse::<Uuid>()
+        .unwrap();
+    let create = |id: Uuid| json!({ "id": id, "title": "Мой почерк", "kind": "pages" });
+    let path = format!("/api/v1/ink/{book}");
+    me.post_json(address, "/api/v1/ink", create(book)).await;
+    me.put_json(
+        address,
+        &format!("{path}/pages/{}", Uuid::now_v7()),
+        page(0, b"QINK"),
+    )
+    .await;
+    assert_eq!(me.delete(address, &path).await.status, 204);
+    assert_eq!(me.get(address, &path).await.status, 404);
+    let again = me.post_json(address, "/api/v1/ink", create(book)).await;
+    assert_eq!(again.status, 200, "{}", again.body);
+    assert_eq!(again.body["pages"], json!([]));
+    assert_eq!(me.get(address, &path).await.status, 200);
+
+    // Обычную тетрадь удалили на другом устройстве — сама она не возвращается.
+    let usual = notebook(&mut me, address, "Физика").await;
+    me.delete(address, &format!("/api/v1/ink/{usual}")).await;
+    let taken = me.post_json(address, "/api/v1/ink", create(usual)).await;
+    assert_eq!(taken.body["error"], "taken", "{}", taken.body);
 }
 
 #[tokio::test]

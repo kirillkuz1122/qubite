@@ -93,7 +93,7 @@ class PlotTest {
         assertTrue((parabola.indices step 2).all { Math.abs(minOf(parabola[it + 1], 15.0) - minOf(2 * parabola[it] * parabola[it], 15.0)) < 1e-9 })
         assertTrue("запись без y", trace("sin(x)").single().size > 1000)
         // Круг: неявная запись и полярная.
-        for (points in trace("x² + y² = 9") + trace("r = 3 + 0*t")) for (i in points.indices step 2) assertEquals(3.0, Math.hypot(points[i], points[i + 1]), .02)
+        for (points in trace("x² + y² = 9") + trace("r = 3 + 0*t") + trace("r = 3") + trace("r = a", "x", "a" to 3.0)) for (i in points.indices step 2) assertEquals(3.0, Math.hypot(points[i], points[i + 1]), .02)
         val side = trace("x = y^2").single(); assertTrue((side.indices step 2).all { side[it] >= 0 })
         val path = online.qubiteapp.app.ink.math.Plot.of("s = v0*t + a*t^2/2", "t")
         assertEquals(listOf("v0", "a"), path.params); assertEquals("t", path.across); assertEquals("s", path.up)

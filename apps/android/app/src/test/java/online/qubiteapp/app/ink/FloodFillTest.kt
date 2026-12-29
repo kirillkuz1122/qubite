@@ -33,6 +33,15 @@ class FloodFillTest {
         assertEquals(FloodFill.Miss.Open, FloodFill(side, side, frame(30)).fill(50, 50, 4, open = true).miss)
     }
 
+    /** Клетка меньше самой щели: утолщённые стены закрывают её целиком, но красится она, а не всё вокруг. */
+    @Test fun tinyCellIsFilledInsideNotOutside() {
+        val cell = BooleanArray(side * side) { val x = it % side; val y = it / side; x in 20..30 && y in 20..30 && !(x in 23..27 && y in 23..27) }
+        for (open in listOf(true, false)) {
+            val rings = FloodFill(side, side, cell).fill(25, 25, 4, open).rings!!
+            assertTrue(InkGeometry.within(rings, 25f, 25f) && !InkGeometry.within(rings, 15f, 25f))
+        }
+    }
+
     @Test fun islandsStayEmptyAndPageEdgeIsAWall() {
         val island = frame(0).also { m -> for (y in 45..55) for (x in 45..55) m[y * side + x] = true }
         val rings = FloodFill(side, side, island).fill(30, 30, 0, open = true).rings!!

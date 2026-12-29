@@ -19,7 +19,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use qubite_policy::Read;
+use qubite_policy::{Read, Write};
 use tokio::sync::broadcast::{self, error::RecvError};
 use uuid::Uuid;
 
@@ -90,16 +90,30 @@ pub async fn socket(
             "Подключение с другого сайта запрещено",
         ));
     }
-    authorize::<Read>(&state, &session, MODULE).await?;
-    let access = {
-        let mut conn = connection(&state).await?;
-        reach(&mut conn, session.0.account_id, id, InkAccess::View)
-            .await?
-            .1
-    };
+    let access = access_of(&state, &session, id).await?;
     Ok(upgrade
         .max_message_size(MAX_MESSAGE)
         .on_upgrade(move |socket| run(socket, state, session, id, access)))
+}
+
+/// Что человеку можно в живой тетради прямо сейчас. Право писать в «Рисовании» забрали — он
+/// остаётся зрителем: правки из этого соединения дальше не идут.
+async fn access_of(
+    state: &AppState,
+    session: &Authenticated,
+    id: Uuid,
+) -> Result<InkAccess, ApiError> {
+    authorize::<Read>(state, session, MODULE).await?;
+    let writes = authorize::<Write>(state, session, MODULE).await.is_ok();
+    let mut conn = connection(state).await?;
+    let access = reach(&mut conn, session.0.account_id, id, InkAccess::View)
+        .await?
+        .1;
+    Ok(if writes {
+        access
+    } else {
+        access.min(InkAccess::Comment)
+    })
 }
 
 async fn run(
@@ -140,17 +154,10 @@ async fn run(
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(_)) => {}
             },
-            _ = recheck.tick() => {
-                let now = async {
-                    authorize::<Read>(&state, &session, MODULE).await?;
-                    let mut conn = connection(&state).await?;
-                    reach(&mut conn, session.0.account_id, id, InkAccess::View).await
-                };
-                match now.await {
-                    Ok((_, fresh)) => access = fresh,
-                    Err(_) => break,
-                }
-            }
+            _ = recheck.tick() => match access_of(&state, &session, id).await {
+                Ok(fresh) => access = fresh,
+                Err(_) => break,
+            },
         }
     }
     drop(inbox);

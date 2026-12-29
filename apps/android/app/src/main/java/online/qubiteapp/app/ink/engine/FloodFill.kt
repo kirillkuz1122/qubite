@@ -14,11 +14,15 @@ class FloodFill(private val width: Int, private val height: Int, private val wal
 
     /** [open] — край маски не стена: дотекло до него — область не замкнута. Контуры — в точках маски. */
     fun fill(startX: Int, startY: Int, gap: Int, open: Boolean): Result {
-        val walls = if (gap > 0) spread(wall, gap) else wall
-        var seed = nearest(startX, startY, walls, gap + 6)
-        // Маленькую фигуру утолщённые стены могли закрыть целиком: пробуем без закрытия щелей.
-        val tight = if (seed < 0 && gap > 0) { seed = nearest(startX, startY, wall, 6); wall } else walls
-        if (seed < 0) return Result(null, Miss.OnLine)
+        val start = nearest(startX, startY, wall, 6)
+        if (start < 0) return Result(null, Miss.OnLine)
+        var seed = start; var tight = wall
+        if (gap > 0) {
+            // Утолщённые стены могли закрыть маленькую фигуру целиком, и ближайшее свободное место — уже снаружи: оно не наше.
+            val own = BooleanArray(width * height).also { flood(start, wall, it) }; val walls = spread(wall, gap)
+            val near = nearest(startX, startY, walls, gap + 6)
+            if (near >= 0 && own[near]) { seed = near; tight = walls }
+        }
         val region = BooleanArray(width * height)
         if (!flood(seed, tight, region) && open) return Result(null, Miss.Open)
         val back = if (tight === wall) region else { val wide = spread(region, gap); BooleanArray(wide.size) { wide[it] && !wall[it] || region[it] } }

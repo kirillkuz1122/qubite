@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -26,6 +27,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import online.qubiteapp.app.ink.model.Content
 import online.qubiteapp.app.ink.model.Layer
 import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
@@ -80,13 +84,11 @@ fun ColumnScope.LayersTab(doc: InkDocument, view: InkView, page: DocPage, select
             IconButton(DotIcons.Up, "Слой выше", { put(layers.toMutableList().apply { add(index + 1, removeAt(index)) }) }, enabled = index < layers.lastIndex)
             IconButton(DotIcons.Down, "Слой ниже", { put(layers.toMutableList().apply { add(index - 1, removeAt(index)) }) }, enabled = index > 0)
             IconButton(DotIcons.Edit, "Переименовать слой", { naming = layer.name })
-            // Слить с нижним: рисунки переходят на него, а этот слой исчезает.
+            // Слить с нижним: рисунки переходят на него, а этот слой исчезает. Вид листа тот же — не выйдет, так и не предлагаем.
+            val joined by produceState<Pair<Layer, Content>?>(null, content, layer) { value = null; value = withContext(Dispatchers.Default) { layers.getOrNull(index - 1)?.let { below -> content.merged(layer, below)?.let { below to it } } } }
             IconButton(DotIcons.Download, "Слить с нижним", {
-                val below = layers[index - 1]
-                page.layer = below.id
-                doc.edit(page, content.with(content.items.map { if (content.layer(it).id == layer.id) it.at(it.place.copy(layer = below.id)) else it }, layers - layer))
-                pick(below.id)
-            }, enabled = index > 0)
+                joined?.let { (below, next) -> view.select(null); page.layer = below.id; doc.edit(page, next); pick(below.id) }
+            }, enabled = joined != null)
             IconButton(DotIcons.Trash, "Удалить слой", {
                 view.select(null)
                 val rest = layers - layer

@@ -25,6 +25,9 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
@@ -103,7 +106,9 @@ class EditorActivity : ComponentActivity() {
         if (topic == null) LessonService.rescue(app, book.id)
         setContent { QubiteTheme { EditorScreen(this, store, doc, view, settings, topic) } }
         lifecycleScope.launch {
-            if (book.pdf && store.pdf(book.id).exists()) try {
+            // Обычно PDF уже здесь, а если ещё едет с сервера — фон встанет под листы, когда приедет.
+            store.notebooks.first { it[book.id]?.pdf == true && store.pdf(book.id).exists() }
+            try {
                 pdf = withContext(Dispatchers.IO) { PdfPages(store.pdf(book.id)) }
                 view.pdf = pdf
             } catch (error: IOException) { Toast.makeText(this@EditorActivity, "PDF этой тетради не открывается", Toast.LENGTH_LONG).show() }
@@ -119,6 +124,7 @@ class EditorActivity : ComponentActivity() {
         lifecycleScope.launch { store.outsideChanges.collect { change ->
             if (change.notebook == book.id && store[book.id]?.pages?.any { it.id == change.info.id } == true) doc.receive(change)
         } }
+        lifecycleScope.launch { store.notebooks.map { all -> all[book.id]?.pages?.map { it.id } }.distinctUntilChanged().collect { doc.agree() } }
     }
 
     // ------------------------------------------------------------ картинки и основы листов

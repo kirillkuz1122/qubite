@@ -23,6 +23,9 @@ import online.qubiteapp.app.ink.model.box
 import online.qubiteapp.app.ink.screen.Pop
 import online.qubiteapp.app.ink.screen.SideMenus
 import online.qubiteapp.app.ink.screen.SideTab
+import online.qubiteapp.app.ink.screen.about
+import online.qubiteapp.app.ink.screen.icon
+import online.qubiteapp.app.ink.screen.shown
 import online.qubiteapp.app.ink.view.InkClipboard
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
@@ -54,8 +57,11 @@ class Desk(private val hand: Hand) {
 }
 
 /** Что человек сделал на листе для пробы с тех пор, как получил задание. */
-class Trial(val view: InkView, val doc: InkDocument, val settings: InkSettings, given: List<InkItem>, val side: SideMenus, val pop: () -> Pop?, val loupe: () -> Boolean) {
+class Trial(val view: InkView, val doc: InkDocument, val settings: InkSettings, given: List<InkItem>, val side: SideMenus, val pop: () -> Pop?, val loupe: () -> Boolean, /** Из кнопки выпал список. */ val menu: () -> Boolean) {
     private val count = given.size; private val start = given.box(); private val sizes = given.filterIsInstance<InkStroke>().sumOf { it.size.toDouble() }
+    /** Цвет, который был в руке. */
+    val shade = settings.shade
+    private val inks = given.map { (it as? InkStroke)?.color }.toSet()
     private val palette = settings.palette.name; private val copied = InkClipboard.items; private val corner = corner()
     private val page get() = doc.pages.first()
     private fun corner() = view.toScreen(page, 0f, 0f).let { (x, y) -> Triple(x, y, view.toScreen(page, 1000f, 0f).first - x) }
@@ -70,6 +76,8 @@ class Trial(val view: InkView, val doc: InkDocument, val settings: InkSettings, 
     val chosen get() = view.selection != null
     val turned get() = settings.palette.name != palette
     val taken get() = InkClipboard.items !== copied && InkClipboard.items.isNotEmpty()
+    /** Лежавшее на листе перекрасили. */
+    val dyed get() = kept.any { it is InkStroke && it.color !in inks }
     /** Лист подвинули или приблизили. */
     val rolled get() = corner().let { (x, y, w) -> hypot(x - corner.first, y - corner.second) > 60 || abs(w / corner.third - 1) > .08f }
     val moved get() = kept.box().let { now -> start != null && now != null && hypot(now.cx - start.cx, now.cy - start.cy) > 40 }
@@ -79,8 +87,10 @@ class Trial(val view: InkView, val doc: InkDocument, val settings: InkSettings, 
 
 object Topics {
     private fun choose(name: String, tool: Tool): Trial.() -> String? = { name.takeIf { settings.tool != tool } }
-    /** Редкое лежит во «Инструментах»: сначала показать на них, потом на нужную строку. */
-    private fun kit(name: String, got: Trial.() -> Boolean): Trial.() -> String? = { if (got()) null else if (pop() == Pop.Kit) name else "Инструменты" }
+    /** Редкое лежит в «Инструментах»: сначала показать на них, потом на нужную строку — в окошке или в выпавшем списке. */
+    private fun kit(name: String, got: Trial.() -> Boolean): Trial.() -> String? = { if (got()) null else if (pop() == Pop.Kit || menu()) name else "Инструменты" }
+    /** Своя кнопка у [name] есть только в полном ряду, в главном он в «Инструментах». */
+    private fun rare(name: String, tool: Tool): Trial.() -> String? = { if (settings.tool == tool) null else if (settings.fullBar || pop() == Pop.Kit || menu()) name else "Инструменты" }
     private val circle = Step("Обведите и замрите, не отрывая перо") { chosen }
     private const val LINE = "Линия: толщина, плавность, нажим"
 
@@ -88,22 +98,25 @@ object Topics {
         Chapter("Писать", listOf(
             Topic("write", DotIcons.Pen, "Писать и двигать лист", "Пером пишете, пальцем двигаете лист, двумя — приближаете и отдаляете. Ладонь на экране не мешает.", Scenes.write, Task(listOf(
                 Step("Напишите что-нибудь") { fresh.isNotEmpty() }, Step("Сдвиньте лист пальцем, а если пишете пальцем — двумя") { rolled }))),
-            Topic("pens", DotIcons.Highlighter, "Четыре пера", "Ручка ровная, перо отзывается на нажим, карандаш зернистый, маркер прозрачный. Нажмите на выбранное ещё раз — толщина, прозрачность, отклик на нажим.", Scenes.pens, Task(listOf(
-                Step("Возьмите маркер и закрасьте слово", { "Маркер".takeIf { settings.pen != PenKind.Highlighter } }) { fresh.any { it is InkStroke && it.pen == PenKind.Highlighter } },
-                Step("Нажмите на маркер ещё раз — откроются его настройки", { "Маркер".takeIf { pop() != Pop.Tool } }) { pop() == Pop.Tool })) { word("важно") }),
+            Topic("pens", DotIcons.Highlighter, "Все кисти одной кнопкой", "Зажмите кисть, ведите вниз и отпустите на нужной — палец отрывать не нужно. Просто нажали ещё раз — толщина, прозрачность, нажим. Так устроены все кнопки с уголком из точек.", Scenes.pens, Task(listOf(
+                Step("Зажмите кисть, ведите вниз, отпустите на «Маркер»", { if (settings.pen == PenKind.Highlighter) null else if (settings.fullBar || menu()) "Маркер" else settings.pen.title }) { settings.pen == PenKind.Highlighter },
+                Step("Закрасьте слово") { fresh.any { it is InkStroke && it.pen == PenKind.Highlighter } })) { word("важно") }),
+            Topic("lean", DotIcons.Pencil, "Чем кисти отличаются", "Ручка — ровная линия, от нажима чуть толще. Перо — плоский кончик: вниз толсто, вбок тонко. Карандаш наклонили — он штрихует широко и мягко, как настоящий. Маркер прозрачный и ложится под чернила.", Scenes.lean, Task(listOf(
+                Step("Возьмите карандаш", { if (settings.pen == PenKind.Pencil) null else if (settings.fullBar || menu()) "Карандаш" else settings.pen.title }) { settings.pen == PenKind.Pencil },
+                Step("Наклоните перо почти до листа и заштрихуйте что-нибудь") { fresh.any { it is InkStroke && it.lean?.let { all -> all.filterIndexed { i, _ -> i % 2 == 1 }.max() > .55f } == true } }))),
+            Topic("rest", DotIcons.Edit, "Палитра под пером", "Поставьте перо и подержите — прямо под ним откроются кисти и цвета. Не отрывая, доведите до нужного и отпустите. Наверх тянуться не надо.", Scenes.rest, Task(listOf(
+                Step("Поставьте перо, подержите, доведите до цвета и отпустите") { settings.shade != shade }, Step("Нарисуйте что-нибудь") { fresh.isNotEmpty() }))),
             Topic("steady", DotIcons.Steady, "Ровная рука", "Стабилизация убирает дрожь, пока вы ведёте линию. Больше — ровнее, но перо чуть отстаёт. «Верёвка» — для самых ровных линий.", Scenes.steady, Task(listOf(
-                Step("Откройте «Стабилизация»", { "Стабилизация".takeIf { pop() != Pop.Steady } }) { pop() == Pop.Steady }, Step("Подвиньте ползунок и проведите длинную волну") { fresh.isNotEmpty() }))),
+                Step("Нажмите на кисть, а в окошке — на «Стабилизация»", { if (pop() == Pop.Steady) null else if (settings.fullBar) "Стабилизация" else if (pop() == Pop.Tool) "Стабилизация: ${settings.steady.shown()}" else settings.pen.title }) { pop() == Pop.Steady }, Step("Подвиньте ползунок и проведите длинную волну") { fresh.isNotEmpty() }))),
             Topic("colors", DotIcons.Palette, "Цвета и палитры", "Проведите по ряду цветов вбок — сменится палитра: Qubite, Школа, Яркая, Мягкая и ваша. Значок рядом — любой цвет и недавние.", Scenes.colors, Task(listOf(
                 Step("Проведите по ряду цветов вбок", { COLORS.takeIf { !turned } }) { turned }, Step("Нажмите на цвет и нарисуйте что-нибудь") { fresh.isNotEmpty() }))),
             Topic("undo", DotIcons.Undo, "Отменить и вернуть", "Коснитесь листа двумя пальцами — последнее отменится, тремя — вернётся; задержите их — пойдёт шаг за шагом. То же делают стрелки справа вверху.", Scenes.undo, Task(listOf(
                 Step("Подчеркните слово") { fresh.isNotEmpty() }, Step("Коснитесь листа двумя пальцами разом", { "Отменить" }) { doc.canRedo }, Step("А теперь тремя", { "Вернуть" }) { !doc.canRedo && fresh.isNotEmpty() })) { word("формула") }),
-            Topic("button", DotIcons.Edit, "Кнопка на пере", "Держите её — перо стирает, щёлкнули в воздухе — вернулся прошлый инструмент. Вместо него можно выбрать палитру прямо у пера: «Ещё» → «Кнопка пера и жесты».", Scenes.button, Task(listOf(
-                Step("Зажмите кнопку на пере и проведите по слову") { lost > 0 })) { word("кнопка") }),
         )),
         Chapter("Исправлять", listOf(
             Topic("scribble", DotIcons.Ink, "Зачеркнуть — сотрётся", "Ошиблись — перечеркните зигзагом. Слово исчезнет, и можно сразу писать дальше, не меняя инструмент.", Scenes.scribble, Task(listOf(
                 Step("Перечеркните слово зигзагом, не отрывая перо") { lost > 0 })) { word("ашибка") }),
-            Topic("eraser", DotIcons.Eraser, "Ластик", "Стирает штрих целиком, едва его задели. Нажмите на ластик ещё раз — можно стирать только под собой и менять размер.", Scenes.eraser, Task(listOf(
+            Topic("eraser", DotIcons.Eraser, "Ластик", "Стирает штрих целиком, едва его задели. Зажмите ластик — можно стирать только под собой, как резинкой. Нажали ещё раз — размер и возврат к перу.", Scenes.eraser, Task(listOf(
                 Step("Возьмите ластик и сотрите слово", choose("Ластик", Tool.Erase)) { lost > 3 })) { word("лишнее") }),
             Topic("select", DotIcons.Lasso, "Обвести и выделить", "Обведите написанное и замрите на полсекунды — оно выделится, и рядом появятся кнопки. Так же выделяет «Лассо».", Scenes.select, Task(listOf(circle)) { word("обведи") }),
             Topic("move", DotIcons.Turn, "Двигать, увеличивать, крутить", "Выделенное тяните за середину; за нижний угол оно растёт, за кружок сверху — поворачивается. Коснулись в стороне — осталось на месте.", Scenes.move, Task(listOf(
@@ -112,7 +125,7 @@ object Topics {
                 circle, Step("Сведите три пальца над листом") { taken }, Step("Разведите три пальца там, куда вставить") { copies })) { word("схема", 300f) }),
             Topic("line", DotIcons.Steady, "Толщина и плавность — потом", "Выделите готовое и нажмите «Линия»: толщину, плавность и нажим можно менять когда угодно, не перерисовывая.", Scenes.relined, Task(listOf(
                 circle, Step("Нажмите «Линия» и подвиньте толщину", { LINE.takeIf { pop() != Pop.Line } }) { relined })) { shaky() }),
-            Topic("marks", DotIcons.More, "Значки у выделенного", "Копия, буфер, группа, линия, библиотека, замок, корзина. Забыли значок — задержите на нём палец или подержите над ним перо: появится подпись.", Scenes.marks, Task(listOf(
+            Topic("marks", DotIcons.More, "Значки у выделенного", "Под рукой — копия, линия и корзина; за «Ещё» — вставить в другом месте, сгруппировать, в библиотеку, закрепить. Забыли значок — задержите на нём палец или подержите над ним перо: появится подпись.", Scenes.marks, Task(listOf(
                 circle, Step("Нажмите «Копия»", { "Копия".takeIf { chosen } }) { copies })) { word("ответ") }),
         )),
         Chapter("Рисовать и чертить", listOf(
@@ -120,8 +133,10 @@ object Topics {
                 Step("Нарисуйте круг и замрите в конце") { fresh.any { it is InkStroke && it.shape } }))),
             Topic("shapes", DotIcons.Shapes, "Фигуры", "Стрелки, оси, многоугольники, кривые. Тяните от угла до угла, потом поправьте за точки. Соседние фигуры притягиваются.", Scenes.shapes, Task(listOf(
                 Step("Возьмите «Фигуры» и выберите любую", choose("Фигуры", Tool.Shape)) { settings.tool == Tool.Shape }, Step("Проведите от угла до угла, потом коснитесь в стороне") { fresh.isNotEmpty() }))),
-            Topic("fill", DotIcons.Fill, "Заливка", "Нажмите внутри контура. Небольшая щель не мешает: какую закрывать — второе нажатие на значок.", Scenes.fill, Task(listOf(
-                Step("Возьмите заливку и нажмите внутри домика", choose("Заливка", Tool.Fill)) { fresh.any { it is Area } })) { figure(330f, 500f, 330f, 320f, 500f, 200f, 670f, 320f, 670f, 500f, 338f, 500f) }),
+            Topic("fill", DotIcons.Fill, "Заливка: перетащить цвет", "Возьмите цвет из ряда и тащите к листу. Отпустили внутри контура — он залился, на линии — она перекрасилась. Небольшая щель в контуре не мешает.", Scenes.fill, Task(listOf(
+                Step("Перетащите любой цвет внутрь домика", { COLORS.takeIf { fresh.none { it is Area } } }) { fresh.any { it is Area } }, Step("А теперь другой — на саму линию", { COLORS }) { dyed })) { figure(330f, 500f, 330f, 320f, 500f, 200f, 670f, 320f, 670f, 500f, 338f, 500f) }),
+            Topic("both", DotIcons.Ruler, "Ровная линия второй рукой", "Ведёте линию пером — прижмите рядом палец второй руки: она выпрямится и потянется за пером, а круг или прямоугольник станет ровным. Не вышло — планшет не отдаёт касания, пока перо на экране: тогда просто замрите в конце.", Scenes.both, Task(listOf(
+                Step("Ведите длинную линию и прижмите палец второй руки в стороне") { fresh.any { it is InkStroke && it.shape } }))),
             Topic("pick", DotIcons.Pipette, "Взять цвет с листа", "Задержите палец на рисунке — перо возьмёт этот цвет.", Scenes.pick, Task(listOf(
                 Step("Задержите палец на круге", { null }) { settings.color() == LILAC })) { disc(LILAC, 500f, 340f, 90f) }),
             Topic("rule", DotIcons.Ruler, "Линейка, угольник, транспортир", "Лежат прямо на листе: один палец двигает, два — поворачивают, а перо идёт точно вдоль края.", Scenes.rule, Task(listOf(
@@ -129,7 +144,7 @@ object Topics {
             Topic("mirror", DotIcons.Mirror, "Симметрия", "Рисуете с одной стороны — вторая появляется сама. Можно по двум осям и по кругу.", Scenes.mirror, Task(listOf(
                 Step("«Инструменты» → «${Symmetry.Sides.title}»", kit(Symmetry.Sides.title) { settings.symmetry != Symmetry.None }) { settings.symmetry != Symmetry.None }, Step("Нарисуйте половину бабочки") { fresh.size > 1 }))),
             Topic("layers", DotIcons.Layers, "Слои", "Чертёж и подписи — на разных слоях: каждый можно спрятать, приглушить или закрепить.", Scenes.layers, Task(listOf(
-                Step("Откройте «Слои»", { "Слои" }) { side.shows(SideTab.Layers) }, Step("Спрячьте слой: нажмите на глаз") { content?.layers.orEmpty().any { !it.visible } })) { word("груз") }),
+                Step("Проведите пальцем по листу влево и выберите «Слои»", { "Слои".takeIf { settings.fullBar } }) { side.shows(SideTab.Layers) }, Step("Спрячьте слой: нажмите на глаз") { content?.layers.orEmpty().any { !it.visible } })) { word("груз") }),
         )),
         Chapter("Учиться", listOf(
             Topic("ask", DotIcons.Agent, "Нейт решит и проверит", "Обведите пример и выберите, что нужно: решить, проверить, подсказать, объяснить. Он ответит справа, а нужную строку положит на лист.", Scenes.ask, Task(listOf(
@@ -137,11 +152,11 @@ object Topics {
             Topic("sums", DotIcons.Graph, "Счёт на листе", "Напишите пример и «=» — ответ допишется сам, оранжевым. Поправите число — пересчитается. «х = 5» запомнит и подставит ниже. Выключается в «Ещё».", Scenes.sums, Task(listOf(
                 Step("Напишите 12 + 5 = и чуть подождите") { fresh.any { it.place.by == By.Machine } }))),
             Topic("type", DotIcons.Text, "Печатный и рукописный", "Выделенную рукопись «Печатным текстом» превратит в буквы, а печатное «Моим почерком» — обратно в вашу руку.", Scenes.type, Task(listOf(
-                Step("Возьмите «Текст», нажмите на лист и напечатайте слово", choose("Текст", Tool.Text)) { fresh.any { it is TextBox } }))),
-            Topic("insert", DotIcons.Plus, "«+» — всё остальное", "Фото, наклейки, таблицы, графики, схемы, ссылки, дела из Qubite и ваша библиотека рисунков.", Scenes.insert, Task(listOf(
-                Step("«+» → «График по формуле» → «Построить»", { if (pop() == Pop.Insert) "График по формуле" else "Вставить" }) { fresh.any { it is Graph } }))),
+                Step("«Инструменты» → «Текст», нажмите на лист и напечатайте слово", rare("Текст", Tool.Text)) { fresh.any { it is TextBox } }))),
+            Topic("insert", DotIcons.Plus, "«+» — всё остальное", "Фото, наклейки, таблицы, графики, схемы, ссылки, дела из Qubite и ваша библиотека. Зажмите «+» и ведите к нужному — или нажмите и выберите.", Scenes.insert, Task(listOf(
+                Step("Зажмите «+», ведите до «График», впишите y = x² и постройте", { if (pop() == Pop.Insert) "График по формуле" else if (menu()) "График" else "Вставить" }) { fresh.any { it is Graph } }))),
             Topic("hand", DotIcons.Ink, "Мой почерк", "Программа узнаёт вашу руку по прописям и по обычным конспектам, а потом пишет вашими буквами. Найти: «Ещё» → «Мой почерк».", Scenes.hand),
-            Topic("lesson", DotIcons.Mic, "Урок: запись и повтор", "Включите запись и пишите. Потом коснитесь слова — услышите, что говорили в ту минуту.", Scenes.lesson),
+            Topic("lesson", DotIcons.Mic, "Урок: запись и повтор", "Проведите пальцем влево, откройте «Урок», включите запись — и пишите. Потом коснитесь слова: услышите, что говорили в ту минуту.", Scenes.lesson),
             Topic("tape", DotIcons.Tape, "Лента: проверить себя", "Заклейте ответ, вспомните — и коснитесь ленты: она откроется.", Scenes.tape, Task(listOf(
                 Step("«Инструменты» → «Лента», потом проведите по слову", kit("Лента") { settings.tool == Tool.Tape }) { fresh.any { it is Tape } }, Step("Коснитесь ленты") { fresh.any { it is Tape && it.open } })) { word("Лима") }),
             Topic("laser", DotIcons.Laser, "Лазерная указка", "Показать что-то другому: след светится, гаснет и на листе не остаётся.", Scenes.laser, Task(listOf(
@@ -152,7 +167,11 @@ object Topics {
         Chapter("Найти и не потерять", listOf(
             Topic("sides", DotIcons.Sheets, "Панели по бокам", "Проведите пальцем по листу вправо — другие рисунки, влево — Нейт, листы, слои, комментарии, урок. Обратным движением закрываются.", Scenes.sides, Task(listOf(
                 Step("Проведите пальцем по листу вправо") { side.left.goal == 1f }, Step("И обратно") { side.left.goal == 0f }, Step("А теперь влево") { side.right.goal == 1f })) { word("лист") }),
+            Topic("whole", DotIcons.EyeOff, "Весь лист и только лист", "Быстро сведите два пальца — лист покажется целиком. Коснитесь четырьмя — кнопки уйдут, останется лист; ещё раз — вернутся.", Scenes.whole, Task(listOf(
+                Step("Приблизьте лист двумя пальцами") { rolled }, Step("Быстро сведите два пальца") { !rolled })) { word("лист") }),
             Topic("shelf", DotIcons.Folder, "Папки, поиск, корзина", "Задержите палец на тетради — название, папка, корзина. «⋯» рядом с папкой переименует или уберёт её. Поиск находит и написанное от руки.", Scenes.shelf),
+            Topic("button", DotIcons.Edit, "Кнопка на пере", "Держите её — перо стирает, щёлкнули в воздухе — вернулся прошлый инструмент. На некоторых планшетах кнопку забирает система, и приложению она не достаётся: тогда есть зачёркивание и палитра под пером.", Scenes.button, Task(listOf(
+                Step("Зажмите кнопку на пере и проведите по слову") { lost > 0 })) { word("кнопка") }),
         )),
     )
     val all = chapters.flatMap { it.topics }
@@ -162,14 +181,15 @@ object Topics {
     class Sign(val icon: FloatArray, val title: String, val text: String, val topic: String)
     val signs = listOf(
         "Над листом" to listOf(
-            Sign(DotIcons.Pen, "Ручка", "ровная линия", "pens"), Sign(DotIcons.Fountain, "Перо", "толще от нажима", "pens"), Sign(DotIcons.Pencil, "Карандаш", "зернистый", "pens"), Sign(DotIcons.Highlighter, "Маркер", "прозрачный, под чернилами", "pens"),
-            Sign(DotIcons.Eraser, "Ластик", "стирает, что задел", "eraser"), Sign(DotIcons.Lasso, "Лассо", "выделяет обведённое", "select"), Sign(DotIcons.Fill, "Заливка", "красит внутри контура", "fill"), Sign(DotIcons.Shapes, "Фигуры", "стрелки, оси, многоугольники", "shapes"),
-            Sign(DotIcons.Text, "Текст", "печатать на листе", "type"), Sign(DotIcons.Plus, "Вставить", "фото, график, таблица, наклейка", "insert"), Sign(DotIcons.Ruler, "Инструменты", "линейка, симметрия, лента, указка", "rule"),
-            Sign(DotIcons.Palette, "Все цвета", "любой цвет, недавние, палитры", "colors"), Sign(DotIcons.Steady, "Стабилизация", "убирает дрожь руки", "steady"),
+            Sign(DotIcons.Pen, "Кисть", "какая в руке; зажмите — остальные", "pens"), Sign(DotIcons.Eraser, "Ластик", "зажмите — целиком или под собой", "eraser"), Sign(DotIcons.Lasso, "Лассо", "выделяет обведённое", "select"),
+            Sign(DotIcons.Shapes, "Фигуры", "стрелки, оси, многоугольники", "shapes"), Sign(DotIcons.Ruler, "Инструменты", "текст, линейка, лента, указка", "rule"), Sign(DotIcons.Plus, "Вставить", "фото, график, таблица, наклейка", "insert"),
+            Sign(DotIcons.Palette, "Все цвета", "любой цвет; зажмите — палитры", "colors"), Sign(DotIcons.Undo, "Отменить", "или коснуться двумя пальцами", "undo"), Sign(DotIcons.Redo, "Вернуть", "или тремя", "undo"),
+            Sign(DotIcons.More, "Ещё", "бумага, жесты, поделиться, обучение", "sides"),
         ),
-        "Справа вверху" to listOf(
-            Sign(DotIcons.Mic, "Урок", "запись звука и повтор", "lesson"), Sign(DotIcons.Layers, "Слои", "прятать и закреплять части рисунка", "layers"), Sign(DotIcons.Undo, "Отменить", "или коснуться двумя пальцами", "undo"), Sign(DotIcons.Redo, "Вернуть", "или тремя", "undo"),
-            Sign(DotIcons.More, "Ещё", "бумага, жесты, поделиться, это обучение", "write"), Sign(DotIcons.Agent, "Нейт", "решить, проверить, спросить", "ask"),
+        "За кнопкой кисти" to PenKind.entries.map { Sign(it.icon, it.title, it.about.replaceFirstChar(Char::lowercase), "lean") },
+        "В «Инструментах»" to listOf(
+            Sign(DotIcons.Text, "Текст", "печатать на листе", "type"), Sign(DotIcons.Fill, "Заливка", "или перетащите цвет", "fill"), Sign(DotIcons.Tape, "Лента", "закрыть ответ", "tape"), Sign(DotIcons.Laser, "Указка", "светится и гаснет", "laser"),
+            Sign(DotIcons.Loupe, "Окно для мелкого письма", "пишете крупно — выходит мелко", "loupe"), Sign(DotIcons.Steady, "Стабилизация", "в окошке кисти: убирает дрожь", "steady"),
         ),
         "У выделенного" to listOf(
             Sign(DotIcons.Text, "Печатным текстом", "прочитать рукопись", "type"), Sign(DotIcons.Ink, "Моим почерком", "печатное — вашей рукой", "type"), Sign(DotIcons.Copy, "Копия", "сразу рядом", "marks"), Sign(DotIcons.Paste, "Скопировать", "чтобы вставить в другом месте", "pinch"),

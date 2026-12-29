@@ -78,10 +78,31 @@ impl DsFree {
         call: &ProviderCall,
         delta: Option<Delta>,
     ) -> Result<ProviderReply, ProviderError> {
+        let mut shown = false;
+        let wait = self.config.patience;
+        match tokio::time::timeout(wait, self.ask(call, delta, &mut shown)).await {
+            Ok(reply) => reply,
+            // Начатый ответ второй раз не начинаем: его начало человек уже читает.
+            Err(_) if shown => Err(ProviderError::Unknown(
+                "ds-free замолчал посреди ответа".into(),
+            )),
+            Err(_) => Err(ProviderError::Silent(format!(
+                "ds-free молчит дольше {} с",
+                wait.as_secs()
+            ))),
+        }
+    }
+
+    async fn ask(
+        &self,
+        call: &ProviderCall,
+        delta: Option<Delta>,
+        shown: &mut bool,
+    ) -> Result<ProviderReply, ProviderError> {
         let mut body = serde_json::json!({
             "model": call.external_id,
             "messages": messages(call),
-            "max_tokens": MAX_TOKENS,
+            "max_tokens": self.ceiling(call.max_output_tokens),
             "reasoning_effort": if call.quick { "none" } else { "max" },
             "stream": delta.is_some(),
         });
@@ -96,9 +117,8 @@ impl DsFree {
             .map_err(broken)?;
         let status = response.status().as_u16();
         let reply = if let (200..=299, Some(delta)) = (status, &delta) {
-            let mut shown = false;
-            match read_stream(response, delta, call, &mut shown).await {
-                Err(ProviderError::Unknown(reason)) if !shown => {
+            match read_stream(response, delta, call, shown).await {
+                Err(ProviderError::Unknown(reason)) if !*shown => {
                     return Err(ProviderError::NotSent(reason));
                 }
                 other => other?,
@@ -197,6 +217,10 @@ impl Provider for DsFree {
 
     fn patience(&self) -> Option<Duration> {
         Some(self.config.patience)
+    }
+
+    fn ceiling(&self, asked: u32) -> u32 {
+        asked.max(MAX_TOKENS)
     }
 }
 

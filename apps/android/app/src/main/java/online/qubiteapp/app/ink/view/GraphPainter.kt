@@ -40,8 +40,7 @@ object GraphPainter {
 
     fun draw(canvas: Canvas, item: Graph, scale: Float, dark: Boolean) {
         val w = item.frame.width; val h = item.frame.height; val s = item.span; val ink = Brushes.visible(0, dark); val ready = ready(item)
-        // Кегль — от размера графика, но на маленьком всё равно читается.
-        val em = (minOf(w, h) * .042f).coerceIn(9f, 22f)
+        val em = item.em
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         val text = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply { textSize = em; color = Brushes.faded(ink, .8f); typeface = Typeface.SANS_SERIF }
         fun px(x: Double) = ((x - s.x0) / s.wide * w).toFloat()
