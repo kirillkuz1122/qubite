@@ -944,6 +944,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     );
     let trash = qubite_server::inbox::spawn_trash_cleanup(db.pool().clone(), args.inbox_trash_days);
     let ink_trash = qubite_server::ink::spawn_trash_cleanup(db.pool().clone());
+    let ink_tidy = qubite_server::ink::tidy::spawn_tidy_loop(state.clone());
     let drive_cleanup = qubite_server::drive::items::spawn_cleanup(state.clone());
     let drive_uploads = qubite_server::drive::uploads::spawn_unfinished(state.clone());
     // Напоминания английского (ENG-002): раз в день в выбранное время, не в тишину.
@@ -980,6 +981,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     maintenance.abort();
     trash.abort();
     ink_trash.abort();
+    ink_tidy.abort();
     drive_cleanup.abort();
     drive_uploads.abort();
     english_remind.abort();

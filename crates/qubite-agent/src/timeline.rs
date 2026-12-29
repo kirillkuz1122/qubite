@@ -34,6 +34,7 @@ pub fn registry() -> Registry {
         .with(crate::files::FileFieldsHandler)
         .with(crate::questions::QuestionFieldsHandler)
         .with(crate::english::EnglishOpFieldsHandler)
+        .with(crate::ink::InkFieldsHandler)
 }
 
 /// Поля, которые откат возвращает (остальные — производные: время
@@ -57,6 +58,7 @@ pub fn revertable_fields(object_type: &str) -> &'static [&'static str] {
         qubite_inbox::ITEM_TYPE => &["status", "body"],
         crate::files::FILE_TYPE => &["body", "pinned", "archived"],
         crate::questions::QUESTION_TYPE => &["status", "answer"],
+        crate::ink::NOTEBOOK_TYPE => crate::ink::FIELDS,
         _ => &[],
     }
 }

@@ -40,6 +40,7 @@ pub mod pult_recos;
 pub mod pult_schedules;
 pub mod registration;
 pub mod routes;
+pub mod shelf;
 pub mod sync;
 pub mod voice_key;
 
@@ -500,7 +501,15 @@ impl AppState {
         ink::people::shared,
         ink::people::shared_preview,
         ink::people::shared_comment,
-        ink::live::socket
+        ink::live::socket,
+        ink::tidy::get,
+        ink::tidy::save_settings,
+        ink::tidy::run,
+        ink::tidy::apply,
+        ink::tidy::undo,
+        ink::tidy::skip,
+        shelf::get,
+        shelf::put
     ),
     components(schemas(
         routes::RoutePoint,
@@ -879,7 +888,22 @@ impl AppState {
         ink::people::InkComment,
         ink::people::InkComments,
         ink::people::InkCommentNew,
-        ink::people::InkCommentChange
+        ink::people::InkCommentChange,
+        ink::tidy::TidyMode,
+        ink::tidy::TidySettings,
+        ink::tidy::TidyKind,
+        ink::tidy::TidyItem,
+        ink::tidy::TidyView,
+        ink::tidy::TidySettingsBody,
+        ink::tidy::TidyRunResponse,
+        ink::tidy::TidyApplyPick,
+        ink::tidy::TidyApplyBody,
+        ink::tidy::TidyApplyResponse,
+        ink::tidy::TidyUndoBody,
+        ink::tidy::TidyUndoResponse,
+        ink::tidy::TidySkipBody,
+        shelf::ShelfLayout,
+        shelf::ShelfLayoutWrite
     )),
     tags(
         (name = "system", description = "Состояние сервера"),
@@ -888,6 +912,7 @@ impl AppState {
         (name = "owner", description = "Owner Console. Для всех, кроме owner, этих адресов нет (404)"),
         (name = "sync", description = "Синхронизация устройств: пакет операций, изменения после курсора, WebSocket «есть новое»"),
         (name = "ink", description = "Рисование: тетради с планшета, картинки страниц, поиск по рукописному тексту, вопрос агенту"),
+        (name = "shelf", description = "Свой порядок карточек и папок между устройствами"),
         (name = "inbox", description = "Входящие: всё, что брошено в Qubite Command, боту или записано без сети"),
         (name = "agent", description = "Агент Qubite: лента «Что сделал агент», откат и исправление, папка записей, разговор, вопросы"),
         (name = "notifications", description = "Колокольчик и каналы напоминаний: push в браузере, Telegram, тишина"),
@@ -1474,7 +1499,16 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             "/api/drive-link/{token}/archive",
             get(drive::links::shared_archive),
         )
+        .route("/api/v1/shelf/{section}", get(shelf::get).put(shelf::put))
         .route("/api/v1/ink", get(ink::list).post(ink::create))
+        .route(
+            "/api/v1/ink/tidy",
+            get(ink::tidy::get).put(ink::tidy::save_settings),
+        )
+        .route("/api/v1/ink/tidy/run", post(ink::tidy::run))
+        .route("/api/v1/ink/tidy/apply", post(ink::tidy::apply))
+        .route("/api/v1/ink/tidy/undo", post(ink::tidy::undo))
+        .route("/api/v1/ink/tidy/skip", post(ink::tidy::skip))
         .route(
             "/api/v1/ink/ask",
             post(ink::ask).layer(DefaultBodyLimit::max(ink::MAX_ASK_BODY)),
@@ -1642,7 +1676,7 @@ impl Limits {
 
 /// Запросы, обработчик которых прямо в себе ждёт ответа модели: реплика репетитора, урок,
 /// разбор мысли, разговор с агентом, проба модели в Console. Только `POST` — чтение быстрое.
-const AI_PATHS: [&str; 10] = [
+const AI_PATHS: [&str; 11] = [
     "/api/command/",
     "/api/v1/english/",
     "/api/v1/agent/",
@@ -1651,10 +1685,11 @@ const AI_PATHS: [&str; 10] = [
     "/api/ai/",
     // «Предложить подузлы» mind map (D-1008): ждёт модель, как остальные AI-вызовы.
     "/api/v1/docs/mindmap/suggest",
-    // Рисование: вопрос про обведённое, чтение почерка, расшифровка урока.
+    // Рисование: вопрос про обведённое, чтение почерка, расшифровка урока, разбор порядка.
     "/api/v1/ink/ask",
     "/api/v1/ink/think",
     "/api/v1/ink/listen",
+    "/api/v1/ink/tidy/run",
 ];
 
 fn waits_for_ai(method: &axum::http::Method, path: &str) -> bool {
