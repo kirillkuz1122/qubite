@@ -11667,7 +11667,7 @@
     "/api/v1/ink/talk": {
       "post": {
         "tags": ["ink"],
-        "summary": "Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`\n(`{\"t\": \"кусок\"}`), `think` (задача трудная, начал думать), в конце `done` ([`InkTalked`])\nили `error` (как обычная ошибка).",
+        "summary": "Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`\n(`{\"t\": \"кусок\"}`), `think` (задача трудная, начал думать), в конце `done` ([`InkTalked`])\nили `error` (как обычная ошибка). После `done` рисует: `draw` (`{\"n\": 0, \"title\": \"…\"}`),\n`code` (`{\"n\": 0, \"t\": \"кусок программы\"}`), `drawn` (`{\"n\": 0, \"error\": null}`).",
         "operationId": "ink_talk",
         "requestBody": {
           "content": {
@@ -19656,6 +19656,40 @@
         "description": "Что человеку можно в тетради. По возрастанию: каждый следующий умеет всё, что прежний.",
         "enum": ["view", "comment", "edit", "owner"]
       },
+      "InkAct": {
+        "type": "object",
+        "description": "Дело: разбирает и выполняет его устройство.",
+        "required": ["kind", "title", "body"],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Текст — строками, заголовок с «# »; схема — Mermaid (`flowchart`), таблица — строки\nMarkdown, график — формулы через «;», рисунок — что на нём должно быть, маркер — слова с\nлиста по одному месту на строку, код — программа."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InkActKind"
+          },
+          "title": {
+            "type": "string",
+            "description": "Название рисунка; у маркера — цвет словом."
+          }
+        }
+      },
+      "InkActKind": {
+        "type": "string",
+        "description": "Дело на листе.",
+        "enum": [
+          "write",
+          "scheme",
+          "table",
+          "graph",
+          "picture",
+          "mark",
+          "sheet",
+          "erase",
+          "code",
+          "look"
+        ]
+      },
       "InkAnswer": {
         "type": "object",
         "required": ["answer", "cost_usd_micros"],
@@ -19956,28 +19990,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "InkDraw": {
-        "type": "object",
-        "description": "Рисунок на лист: разбирает и раскладывает его устройство.",
-        "required": ["kind", "title", "body"],
-        "properties": {
-          "body": {
-            "type": "string",
-            "description": "Схема — Mermaid (`flowchart`), таблица — строки Markdown, график — формулы через «;»,\nрисунок — что на нём должно быть."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/InkDrawKind"
-          },
-          "title": {
-            "type": "string"
-          }
-        }
-      },
-      "InkDrawKind": {
-        "type": "string",
-        "description": "Что нарисовать.",
-        "enum": ["scheme", "table", "graph", "picture"]
       },
       "InkHeard": {
         "type": "object",
@@ -20572,10 +20584,30 @@
           }
         }
       },
+      "InkStep": {
+        "type": "object",
+        "description": "Один круг его работы.",
+        "required": ["said", "got"],
+        "properties": {
+          "got": {
+            "type": "string",
+            "description": "Что вышло: напечатанное программой, какие дела сделаны, а какие нет."
+          },
+          "said": {
+            "type": "string",
+            "description": "Его слова вместе со служебными строками."
+          }
+        },
+        "additionalProperties": false
+      },
       "InkTalk": {
         "type": "object",
         "required": ["request_id", "question"],
         "properties": {
+          "acts": {
+            "type": "boolean",
+            "description": "Приложение умеет делать за ним дела на листе: [`InkAct`] (с 0.9)."
+          },
           "cut": {
             "type": "boolean",
             "description": "Картинка — обведённый кусок, а не лист целиком."
@@ -20607,6 +20639,13 @@
             "format": "uuid",
             "description": "ID действия: повтор с тем же ID не выполняется второй раз."
           },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkStep"
+            },
+            "description": "Что он уже сделал в этом ответе, по порядку: тогда он продолжает его."
+          },
           "want": {
             "$ref": "#/components/schemas/InkWant"
           }
@@ -20616,18 +20655,18 @@
       "InkTalked": {
         "type": "object",
         "description": "Последнее событие потока, `done`: ответ целиком.",
-        "required": ["text", "draw", "cost_usd_micros"],
+        "required": ["text", "acts", "cost_usd_micros"],
         "properties": {
+          "acts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InkAct"
+            },
+            "description": "Что сделать на листе, по порядку."
+          },
           "cost_usd_micros": {
             "type": "integer",
             "format": "int64"
-          },
-          "draw": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InkDraw"
-            },
-            "description": "Попросили нарисовать — вот эти рисунки, по порядку."
           },
           "errand": {
             "type": ["string", "null"],
@@ -20639,7 +20678,7 @@
           },
           "to_sheet": {
             "type": ["string", "null"],
-            "description": "Попросили написать на листе — вот это."
+            "description": "Попросили написать на листе — вот это. Кто умеет дела, получает их в `acts`."
           }
         }
       },

@@ -3358,7 +3358,8 @@ export interface paths {
     /**
      * Спросить агента про обведённое, про лист или про всю тетрадь. Ответ — поток событий: `text`
      *     (`{"t": "кусок"}`), `think` (задача трудная, начал думать), в конце `done` ([`InkTalked`])
-     *     или `error` (как обычная ошибка).
+     *     или `error` (как обычная ошибка). После `done` рисует: `draw` (`{"n": 0, "title": "…"}`),
+     *     `code` (`{"n": 0, "t": "кусок программы"}`), `drawn` (`{"n": 0, "error": null}`).
      */
     post: operations['ink_talk'];
     delete?: never;
@@ -6335,6 +6336,33 @@ export interface components {
      * @enum {string}
      */
     InkAccess: 'view' | 'comment' | 'edit' | 'owner';
+    /** @description Дело: разбирает и выполняет его устройство. */
+    InkAct: {
+      /**
+       * @description Текст — строками, заголовок с «# »; схема — Mermaid (`flowchart`), таблица — строки
+       *     Markdown, график — формулы через «;», рисунок — что на нём должно быть, маркер — слова с
+       *     листа по одному месту на строку, код — программа.
+       */
+      body: string;
+      kind: components['schemas']['InkActKind'];
+      /** @description Название рисунка; у маркера — цвет словом. */
+      title: string;
+    };
+    /**
+     * @description Дело на листе.
+     * @enum {string}
+     */
+    InkActKind:
+      | 'write'
+      | 'scheme'
+      | 'table'
+      | 'graph'
+      | 'picture'
+      | 'mark'
+      | 'sheet'
+      | 'erase'
+      | 'code'
+      | 'look';
     InkAnswer: {
       answer: string;
       /**
@@ -6482,18 +6510,6 @@ export interface components {
       kind: string;
       title: string;
     };
-    /** @description Рисунок на лист: разбирает и раскладывает его устройство. */
-    InkDraw: {
-      /** @description Схема — Mermaid (`flowchart`), таблица — строки Markdown, график — формулы через «;». */
-      body: string;
-      kind: components['schemas']['InkDrawKind'];
-      title: string;
-    };
-    /**
-     * @description Что нарисовать.
-     * @enum {string}
-     */
-    InkDrawKind: 'scheme' | 'table' | 'graph';
     InkHeard: {
       /** Format: int64 */
       cost_usd_micros: number;
@@ -6740,7 +6756,16 @@ export interface components {
       pass: string;
       title: string;
     };
+    /** @description Один круг его работы. */
+    InkStep: {
+      /** @description Что вышло: напечатанное программой, какие дела сделаны, а какие нет. */
+      got: string;
+      /** @description Его слова вместе со служебными строками. */
+      said: string;
+    };
     InkTalk: {
+      /** @description Приложение умеет делать за ним дела на листе: [`InkAct`] (с 0.9). */
+      acts?: boolean;
       /** @description Картинка — обведённый кусок, а не лист целиком. */
       cut?: boolean;
       /** @description Прошлые реплики, старые первыми. */
@@ -6757,19 +6782,21 @@ export interface components {
        * @description ID действия: повтор с тем же ID не выполняется второй раз.
        */
       request_id: string;
+      /** @description Что он уже сделал в этом ответе, по порядку: тогда он продолжает его. */
+      steps?: components['schemas']['InkStep'][];
       want?: components['schemas']['InkWant'];
     };
     /** @description Последнее событие потока, `done`: ответ целиком. */
     InkTalked: {
+      /** @description Что сделать на листе, по порядку. */
+      acts: components['schemas']['InkAct'][];
       /** Format: int64 */
       cost_usd_micros: number;
-      /** @description Попросили нарисовать — вот эти рисунки, по порядку. */
-      draw: components['schemas']['InkDraw'][];
       /** @description Поручение главному агенту Qubite — отправить в `POST /api/v1/agent/chat`. */
       errand?: string | null;
       /** @description Что показать: без служебных строк. */
       text: string;
-      /** @description Попросили написать на листе — вот это. */
+      /** @description Попросили написать на листе — вот это. Кто умеет дела, получает их в `acts`. */
       to_sheet?: string | null;
     };
     /**
