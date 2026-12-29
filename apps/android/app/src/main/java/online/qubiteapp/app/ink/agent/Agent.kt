@@ -11,11 +11,14 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.MyHand
@@ -67,8 +70,11 @@ enum class Pace(val key: String, val title: String) { Auto("auto", "авто"), 
 class Agent(private val context: Context, private val store: InkStore, private val doc: InkDocument, private val view: InkView, val settings: InkSettings, private val scope: CoroutineScope) {
     /** Сообщение в разговоре с главным агентом: ответ на [id] ждём после [seq]. */
     data class Ticket(val id: String, val seq: Long)
-    /** [errand] — что он передал главному агенту Qubite, [ticket] — принятое поручение, [done] — что тот ответил; пусто — ещё не ответил. */
-    data class Turn(val question: String, val answer: String, val errand: String = "", val done: String = "", val want: Want? = null, val ticket: Ticket? = null, val key: UUID = UUID.randomUUID())
+    /**
+     * [errand] — что он передал главному агенту Qubite, [ticket] — принятое поручение, [done] — что тот ответил; пусто — ещё не ответил.
+     * [drawn] — что нарисовал на листе.
+     */
+    data class Turn(val question: String, val answer: String, val errand: String = "", val done: String = "", val want: Want? = null, val ticket: Ticket? = null, val drawn: List<Drawn> = emptyList(), val key: UUID = UUID.randomUUID())
 
     val turns = mutableStateListOf<Turn>()
     /** О чём спросили сейчас; null — он свободен. */
@@ -77,6 +83,8 @@ class Agent(private val context: Context, private val store: InkStore, private v
     var words by mutableStateOf(""); private set
     /** Чем занят, пока слов нет. */
     var doing by mutableStateOf(""); private set
+    /** Что сейчас появляется на листе; null — ничего. Говорить с ним при этом можно. */
+    var drawing by mutableStateOf<String?>(null); private set
     var problem by mutableStateOf<String?>(null); private set
     /** Обведённое, о котором говорят. */
     var cut by mutableStateOf<Cut?>(null)
@@ -87,14 +95,18 @@ class Agent(private val context: Context, private val store: InkStore, private v
     var fresh by mutableStateOf(false)
     /** Он спрашивает, человек отвечает. */
     val quizzed get() = turns.indexOfLast { it.want == Want.Quiz }.let { it >= 0 && turns.drop(it + 1).all { turn -> turn.want == Want.Talk && turn.question != ENOUGH_ASKING } }
-    val mood get() = when { asked != null -> if (words.isEmpty()) Mood.Think else Mood.Talk; heard -> Mood.Listen; else -> felt }
+    val mood get() = when { asked != null -> if (words.isEmpty()) Mood.Think else Mood.Talk; heard -> Mood.Listen; drawing != null -> Mood.Think; else -> felt }
     /** График построен — под ним открывают ползунки. */
     var onGraph: () -> Unit = {}
+    /** Начал рисовать: лист должен быть виден. */
+    var onDraw: () -> Unit = {}
     /** Прописи пусты: писать нечем. */
     var onNoHand: (String) -> Unit = {}
 
     private val api = Api(context)
+    private val artist = Artist(context, view, settings)
     private var job: Job? = null
+    private var drawer: Job? = null
     private var feeling: Job? = null
     private val file = File(checkNotNull(store.files(doc.id).parentFile), "talk.json")
 
@@ -127,11 +139,15 @@ class Agent(private val context: Context, private val store: InkStore, private v
     private fun add(turn: Turn) { turns += turn; fresh = true; save() }
     /** Настроение держится недолго. */
     private fun feel(mood: Mood) { felt = mood; feeling?.cancel(); feeling = scope.launch { delay(FEEL_MS); felt = Mood.Idle } }
-    fun stop() { job?.cancel() }
-    fun forget() { stop(); turns.clear(); problem = null; save() }
+    /** Остановить ответ, а если он уже сказан — рисунок. */
+    fun stop() { if (asked != null) job?.cancel() else drawer?.cancel() }
+    fun forget() { job?.cancel(); drawer?.cancel(); turns.clear(); problem = null; save() }
 
-    /** Прошлые реплики; служебную строку он видит, чтобы и дальше передавал поручения сам. */
-    private fun history() = JSONArray(turns.takeLast(8).map { JSONObject().put("question", it.question.take(2_000)).put("answer", (it.answer + (if (it.errand.isEmpty()) "" else "\n@агент ${it.errand}")).take(8_000)) })
+    /** Прошлые реплики; служебные строки он видит, чтобы и дальше передавал поручения сам и помнил, что нарисовал. */
+    private fun history() = JSONArray(turns.takeLast(8).map { turn ->
+        val did = listOfNotNull(turn.errand.takeIf { it.isNotEmpty() }?.let { "@агент $it" }) + turn.drawn.filter { it.problem.isEmpty() }.map { it.order.told().take(1_500) }
+        JSONObject().put("question", turn.question.take(2_000)).put("answer", (listOf(turn.answer) + did).joinToString("\n").take(8_000))
+    })
 
     /** Спросить словами или кнопкой. [deep] — подумать подольше. */
     fun ask(question: String, want: Want = Want.Talk, deep: Boolean = false) {
@@ -148,21 +164,59 @@ class Agent(private val context: Context, private val store: InkStore, private v
             // Черновое чтение обведённого: у него «+» и «·» различаются, даже когда на картинке они одинаковы.
             val said = cut?.let { withContext(Dispatchers.IO) { Think.said(context, it.strokes) } }.orEmpty()
             val body = withContext(Dispatchers.Default) {
-                JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", question.take(2_000)).put("want", want.key).put("cut", cut != null).put("pace", pace.key)
+                JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", question.take(2_000)).put("want", want.key).put("cut", cut != null).put("pace", pace.key).put("draws", !doc.closed)
                     .put("notes", if (said.isEmpty()) notes.text else "${notes.text}\n\n— Обведённое —\n$said").put("history", history()).put("image", picture?.let { InkSync.base64(InkSync.webp(it)) }.orEmpty())
             }
-            var last: JSONObject? = null
-            api.stream("/api/v1/ink/talk", body) { name, data ->
-                when (name) { "text" -> words += data.optString("t"); "think" -> doing = "Задача трудная, думаю дольше"; "done" -> last = data; "error" -> throw ApiException(200, data.optString("error"), data.optString("message")) }
-            }
-            val reply = last ?: throw IOException("поток оборвался")
-            val errand = reply.text("errand"); val sheet = reply.text("to_sheet"); words = reply.getString("text")
-            if (sheet.isNotEmpty()) write(sheet)
-            // Ответ остаётся в разговоре сразу, а поручение ждёт своего ответа отдельно: можно спрашивать дальше.
-            Turn(question, words.ifBlank { if (sheet.isEmpty() && errand.isEmpty()) "Не знаю, что сказать. Спроси иначе." else "" }, errand, want = want)
-                .also { if (errand.isNotEmpty()) scope.launch { pass(it) } }
+            val talk = Talk(body); val reply = talk.words(); words = reply.getString("text")
+            val errand = reply.text("errand"); val sheet = reply.text("to_sheet"); val orders = reply.optJSONArray("draw")?.objects().orEmpty().map(Order::of)
+            // Ответ остаётся в разговоре сразу; поручение ждёт своего ответа, а рисунок появляется на листе — и всё это время можно спрашивать дальше.
+            val turn = Turn(question, words.ifBlank { if (sheet.isEmpty() && errand.isEmpty() && orders.isEmpty()) "Не знаю, что сказать. Спроси иначе." else "" }, errand, want = want)
+            add(turn)
+            if (errand.isNotEmpty()) scope.launch { pass(turn) }
+            if (sheet.isNotEmpty() || orders.isNotEmpty()) draw(turn.key, sheet, orders, cut, talk) else talk.close()
+            null
         }
     }
+
+    /** Ответ потоком: сначала слова, а после них — программы рисунков. */
+    private inner class Talk(body: JSONObject) {
+        private val said = CompletableDeferred<JSONObject>()
+        val code = Channel<Artist.Code>(Channel.UNLIMITED)
+        // Не часть вопроса: слова сказаны, а рисунок ещё идёт.
+        private val stream = scope.launch {
+            try {
+                api.stream("/api/v1/ink/talk", body) { name, data ->
+                    if (isActive) when (name) {
+                        "text" -> words += data.optString("t"); "think" -> doing = "Задача трудная, думаю дольше"; "done" -> said.complete(data)
+                        "code" -> code.trySend(Artist.Code(data.optString("t"))); "drawn" -> code.trySend(Artist.Code("", end = true, error = data.text("error")))
+                        "error" -> throw ApiException(200, data.optString("error"), data.optString("message"))
+                    }
+                }
+                throw IOException("поток оборвался")
+            } catch (error: IOException) { said.completeExceptionally(error) } catch (error: JSONException) { said.completeExceptionally(error) } finally { code.close() }
+        }
+        suspend fun words(): JSONObject = try { said.await() } catch (error: CancellationException) { close(); throw error }
+        fun close() = stream.cancel()
+    }
+
+    /** Рисовать по ответу [key]: дела идут по очереди, каждое — одним шагом отмены. */
+    private fun draw(key: UUID, sheet: String, orders: List<Order>, near: Cut?, talk: Talk) {
+        val before = drawer
+        drawer = scope.launch {
+            try {
+                before?.join()
+                drawing = if (sheet.isEmpty()) "" else "Пишу на листе"; onDraw()
+                artist.work(sheet, orders, near, talk.code, { drawing = "Рисую: ${it.name}" }, { one -> keep(key) { it.copy(drawn = it.drawn + one) } }, onNoHand)
+                // Перо ещё доводит последние линии.
+                while (view.stage.busy) delay(120)
+                if (turns.firstOrNull { it.key == key }?.drawn.orEmpty().any { it.problem.isEmpty() }) { fresh = true; feel(Mood.Happy) }
+            } finally { talk.close(); drawing = null }
+        }
+    }
+    private fun keep(key: UUID, change: (Turn) -> Turn) { val at = turns.indexOfFirst { it.key == key }; if (at >= 0) { turns[at] = change(turns[at]); save() } }
+
+    /** Показать нарисованное: лист подъезжает, место подсвечено. */
+    fun show(one: Drawn) { one.box?.let { view.reveal(one.page, it) } }
     private fun JSONObject.text(name: String) = if (isNull(name)) "" else optString(name).trim()
 
     /** Больше не спрашивать: коротко, что он знает, а что повторить. */
@@ -176,7 +230,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
      * связь, пока ждали, — спрашиваем дальше: дело он уже делает, второй раз просить не нужно.
      */
     private suspend fun pass(turn: Turn) {
-        fun keep(change: (Turn) -> Turn) { val at = turns.indexOfFirst { it.key == turn.key }; if (at >= 0) { turns[at] = change(turns[at]); save() } }
+        fun keep(change: (Turn) -> Turn) = keep(turn.key, change)
         val ticket = turn.ticket ?: try {
             withContext(Dispatchers.IO) { api.send("POST", "/api/v1/agent/chat", JSONObject().put("text", turn.errand.take(3_900))) }.let { Ticket(it.getString("id"), it.getLong("seq")) }
         } catch (error: ApiException) { keep { it.copy(done = "Агент Qubite не взял поручение: ${error.message}") }; return }
@@ -292,11 +346,11 @@ class Agent(private val context: Context, private val store: InkStore, private v
     // ------------------------------------------------------------ память
 
     private fun save() {
-        val now = JSONArray(turns.takeLast(KEEP).map { JSONObject().put("q", it.question).put("a", it.answer).put("errand", it.errand).put("done", it.done).put("want", it.want?.key.orEmpty()).apply { it.ticket?.let { t -> put("ticket", t.id); put("seq", t.seq) } } }).toString()
+        val now = JSONArray(turns.takeLast(KEEP).map { JSONObject().put("q", it.question).put("a", it.answer).put("errand", it.errand).put("done", it.done).put("want", it.want?.key.orEmpty()).put("drawn", JSONArray(it.drawn.map(Drawn::toJson))).apply { it.ticket?.let { t -> put("ticket", t.id); put("seq", t.seq) } } }).toString()
         scope.launch(Dispatchers.IO) { synchronized(file) { try { file.parentFile?.mkdirs(); val temp = File(file.path + ".tmp"); temp.writeText(now); temp.renameTo(file) } catch (error: IOException) { Log.w("QubiteAgent", "разговор не сохранён", error) } } }
     }
     private fun load(): List<Turn> = try {
-        if (!file.exists()) emptyList() else JSONArray(file.readText()).objects().map { one -> Turn(one.getString("q"), one.getString("a"), one.optString("errand"), one.optString("done"), Want.entries.firstOrNull { it.key == one.optString("want") }, one.optString("ticket").takeIf { it.isNotEmpty() }?.let { Ticket(it, one.optLong("seq")) }) }
+        if (!file.exists()) emptyList() else JSONArray(file.readText()).objects().map { one -> Turn(one.getString("q"), one.getString("a"), one.optString("errand"), one.optString("done"), Want.entries.firstOrNull { it.key == one.optString("want") }, one.optString("ticket").takeIf { it.isNotEmpty() }?.let { Ticket(it, one.optLong("seq")) }, one.optJSONArray("drawn")?.objects().orEmpty().map(Drawn::of)) }
     } catch (error: IOException) { emptyList() } catch (error: JSONException) { emptyList() }
 
     private companion object {

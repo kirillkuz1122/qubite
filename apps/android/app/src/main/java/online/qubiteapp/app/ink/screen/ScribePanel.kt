@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,7 +41,6 @@ import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.engine.Brushes
@@ -52,7 +50,6 @@ import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.hand.Note
 import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.lesson.Lesson
-import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.Nib
 import online.qubiteapp.app.ink.model.PenKind
@@ -60,7 +57,6 @@ import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.sync.Think
 import online.qubiteapp.app.ink.view.Face
 import online.qubiteapp.app.ink.view.Faces
-import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.writeByHand
@@ -205,22 +201,4 @@ private fun trial(line: String, hand: Hand, look: Scribe.Look, dark: Boolean, ro
     val painter = PagePainter()
     for (stroke in scribe.write(words.take(fit).joinToString(" ")).strokes) painter.draw(canvas, stroke, k, dark)
     return bitmap.asImageBitmap()
-}
-
-/** Планшет пишет: буквы появляются по одной, как из-под пера. Коснулись листа — всё сразу на месте. */
-@Composable
-fun Writing(view: InkView, doc: InkDocument, timeline: Timeline, done: () -> Unit) {
-    LaunchedEffect(timeline) {
-        view.onTouched = { _, _, _ -> done() }
-        // Длинный конспект не должен писаться час: всё — не дольше пятнадцати секунд.
-        val speed = maxOf(2.5, timeline.length / 15_000.0); val start = System.nanoTime()
-        try {
-            while (true) {
-                val t = ((System.nanoTime() - start) / 1e6 * speed).toLong()
-                if (t >= timeline.length) break
-                view.rewind(timeline, t, follow = !doc.canvas); delay(16)
-            }
-        } finally { view.onTouched = null; view.rewind(null) }
-        done()
-    }
 }

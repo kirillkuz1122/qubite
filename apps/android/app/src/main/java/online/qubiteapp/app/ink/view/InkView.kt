@@ -89,6 +89,7 @@ import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.model.Turn
 import online.qubiteapp.app.ink.model.box
+import online.qubiteapp.app.ink.stage.Stage
 import online.qubiteapp.app.ink.model.tight
 
 /** Метка комментария на листе: [n] — сколько в нём сообщений, [on] — он открыт. */
@@ -137,8 +138,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onDeed: (Deed) -> Unit = {}
     /** Перо коснулось (null) или закончило штрих (его рамка). */
     var onPen: (Box?) -> Unit = {}
-    /** Планшет написал текст почерком человека: показать, как появляются буквы. */
-    var onScribed: (Timeline) -> Unit = {}
     /** Написан штрих; с листа что-то ушло: стёрли, зачеркнули, удалили. */
     var onWrote: (DocPage, InkStroke) -> Unit = { _, _ -> }
     var onChanged: (DocPage, List<InkItem>) -> Unit = { _, _ -> }
@@ -373,6 +372,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         var going = ""
     }
     private var film: Film? = null
+    /** Здесь рисует программа: [Stage]. */
+    val stage = Stage(this)
 
     /** Показать лист таким, каким он был в момент [t]; null — повтор окончен. [byClock] — [t] настоящее время (идёт звук урока). */
     fun rewind(timeline: Timeline?, t: Long = 0, byClock: Boolean = false, follow: Boolean = false) {
@@ -574,6 +575,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     override fun onDraw(canvas: Canvas) {
         firstLook()
         val scene = tiles ?: return
+        val played = !loupe && stage.advance()
         val look = Look(scale, tx, ty, width, height, calm = !zooming)
         if (fitted) scene.draw(canvas, look) else canvas.drawColor(desk)
         prepare()
@@ -600,6 +602,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         }
         pane?.let { (page, box) -> canvas.drawRoundRect(ox(page) + box.left * scale, oy(page) + box.top * scale, ox(page) + box.right * scale, oy(page) + box.bottom * scale, dp(6f), dp(6f), frameLine) }
         film?.live?.forEach { (page, stroke) -> onSheet(canvas, page) { painter.draw(canvas, stroke, scale, paperDark(page)) } }
+        if (played) stage.draw(canvas)
         landing?.let { drawLift(canvas, it) }
         draft?.let { drawDraft(canvas, it) }
         tape?.let { t -> page?.let { onSheet(canvas, it) { painter.draw(canvas, t, scale, paperDark(it)) } } }
@@ -622,7 +625,25 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             canvas.drawLine(pen.tipX * density, pen.tipY * density, lastX, lastY, string)
             canvas.drawCircle(lastX, lastY, dp(4f), string)
         }
+        if (played) { stage.drawPen(canvas); postInvalidateOnAnimation() }
         report()
+    }
+
+    /** Холст в единицах листа [page] — для сцены. */
+    internal fun onPaper(canvas: Canvas, page: DocPage, draw: () -> Unit) = onSheet(canvas, page) { draw() }
+    internal fun isDark(page: DocPage) = paperDark(page)
+    /** Это программа положила на лист: пока плитка не готова, показываем сами. */
+    internal fun laid(page: DocPage, items: List<InkItem>) { for (item in items) fresh += Fresh(page, item, version) }
+    /** Плавно подвести лист к месту, где сейчас нарисуют. Человек сам двигает лист или пишет — не мешаем; место и так видно — стоим. */
+    internal fun follow(page: DocPage, box: Box) {
+        if (touched || !fitted) return
+        val top = topInset + dp(16f); val bottom = height - lowInset - dp(72f); val pad = dp(16f)
+        // Высокое — по верхнему краю: его начинают сверху.
+        val y0 = oy(page) + box.top * scale; val y1 = minOf(oy(page) + box.bottom * scale, y0 + bottom - top)
+        val x0 = ox(page) + box.left * scale; val x1 = minOf(ox(page) + box.right * scale, x0 + room - pad * 2)
+        val y = if (y0 < top - 1 || y1 > bottom + 1) ty + (top + bottom - y0 - y1) / 2 else ty
+        val x = if (x0 < pad - 1) tx + pad - x0 else if (x1 > room - pad + 1) tx + room - pad - x1 else tx
+        if (x != tx || y != ty) glideTo(x, y)
     }
 
     /** Новое, чего ещё нет в плитках: рисуем сами, но только там, где плитка старая. */
@@ -823,6 +844,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             // Второй палец — двигают лист.
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (act == Act.None) giveBack()
         }
+        // Взялись за сам рисунок — смотреть, как он появляется, больше не хотят.
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) pageAt(e.x, e.y).let { stage.touched(it, it?.let { at -> ux(at, e.x) } ?: 0f, it?.let { at -> uy(at, e.y) } ?: 0f) }
         // Перо и палец — разные устройства, и на новых планшетах их касания приходят вперемежку: пока ведёт одно, другое не путаем с ним.
         if (act != Act.None && !byFinger && e.deviceId != device && !isPen(e, i)) { if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) helped(e, i); return }
         gazeAt(e)

@@ -64,8 +64,8 @@ class DocPage(var info: PageInfo) {
 class InkDocument(private val store: InkStore, val id: String, private val scope: CoroutineScope, private val onSaved: () -> Unit) {
     /** Правка одного листа. Один шаг отмены — одна или несколько: предмет перенесли с листа на лист. */
     private class Edit(val page: String, val before: Content, val after: Content)
-    /** [key] — ползунок: пока его тянут, это один шаг, а не двадцать. */
-    private class Step(val edits: List<Edit>, val key: String? = null, val time: Long = System.currentTimeMillis())
+    /** [key] — ползунок: пока его тянут, это один шаг, а не двадцать. [made] — листы, которые завела программа ради этого шага. */
+    private class Step(val edits: List<Edit>, val key: String? = null, val time: Long = System.currentTimeMillis(), val made: List<DocPage> = emptyList())
 
     private val book = checkNotNull(store[id]) { "нет тетради $id" }
     val canvas = book.canvas
@@ -157,6 +157,55 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
     fun edit(page: DocPage, after: List<InkItem>) { page.content?.let { edit(listOf(page to it.with(after))) } }
     fun edit(page: DocPage, after: Content, key: String? = null) = edit(listOf(page to after), key)
 
+    /**
+     * Дело программы, которое растёт по частям: рисунок Нейта, конспект почерком. Для человека это один шаг отмены, даже если он тем
+     * временем писал сам, а листы, заведённые ради этого дела, чистыми после него не остаются.
+     */
+    inner class Act internal constructor() {
+        private var step: Step? = null
+        private val made = ArrayList<DocPage>()
+        /** Шаг отменили, пока он рос: остальное не нужно. */
+        var dead = false; private set
+
+        /** Добавить на лист; false — уже незачем или некуда. */
+        fun put(page: DocPage, items: List<InkItem>): Boolean {
+            val now = page.content; val old = step; val at = if (old == null) -1 else done.indexOfLast { it === old }
+            if (old != null && at < 0) dead = true
+            if (dead || now == null || closed || page !in pages || items.isEmpty()) return false
+            val was = old?.edits?.firstOrNull { it.page == page.info.id }; val before = was?.before ?: now; val whole = (was?.after ?: now).let { it.with(it.items + items) }
+            val next = Step(old?.edits.orEmpty().filter { it.page != page.info.id } + Edit(page.info.id, before, whole), made = made.toList())
+            if (old == null) { done.addLast(next); if (done.size > UNDO) done.removeFirst(); undone.clear() } else done[at] = next
+            step = next
+            put(page, now, now.with(now.items + items))
+            return true
+        }
+        /** Новый лист для этого дела. */
+        fun page(after: Int, paper: Paper): DocPage = addPage(after, paper).also { made += it }
+        /** Дело кончено: лист, на который ничего не легло, не нужен. */
+        fun end() { for (page in made) unmake(page) }
+    }
+    fun act() = Act()
+
+    /** Убрать лист, который завела программа, если на нём пусто: возвращать в нём нечего, поэтому и в корзине ему не место. */
+    private fun unmake(page: DocPage) {
+        if (page !in pages || page.items.isNotEmpty()) return
+        scope.launch(Dispatchers.Main.immediate) {
+            save()
+            if (page !in pages || page.items.isNotEmpty() || pages.size < 2) return@launch
+            pages = pages - page
+            store.update(id) { book -> page.info = book.pages.firstOrNull { it.id == page.info.id } ?: page.info; book.copy(pages = book.pages.filterNot { it.id == page.info.id }, gone = book.gone + page.info.id) }
+            pagesChanged(); onSaved()
+        }
+    }
+    /** Шаг вернули — и лист его тоже. */
+    private fun remake(page: DocPage) {
+        if (page in pages) return
+        page.info = page.info.copy(edits = page.info.edits + 1)
+        store.update(id) { it.copy(pages = (it.pages + page.info).sortedBy { p -> p.position }, gone = it.gone - page.info.id) }
+        pages = (pages + page).sortedBy { it.info.position }
+        pagesChanged(); onSaved()
+    }
+
     /** Дополнить последний шаг: отменится вместе с ним. */
     fun extend(page: DocPage, after: Content) {
         val before = page.content ?: return; val last = done.lastOrNull()
@@ -219,13 +268,13 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         put(page, before, Content(items))
     }
 
-    fun undo() = step(done, undone) { it.after to it.before }
-    fun redo() = step(undone, done) { it.before to it.after }
+    fun undo() { val last = done.lastOrNull(); step(done, undone) { it.after to it.before }; for (page in last?.made.orEmpty()) unmake(page) }
+    fun redo() { for (page in undone.lastOrNull()?.made.orEmpty()) remake(page); step(undone, done) { it.before to it.after } }
     private fun step(from: ArrayDeque<Step>, to: ArrayDeque<Step>, pick: (Edit) -> Pair<Content, Content>) {
         val step = from.removeLastOrNull() ?: return
         // Лист успели удалить: его часть шага пропадает.
         val alive = step.edits.filter { page(it.page) != null }
-        if (alive.isNotEmpty()) to.addLast(Step(alive))
+        if (alive.isNotEmpty()) to.addLast(Step(alive, made = step.made))
         canUndo = done.isNotEmpty(); canRedo = undone.isNotEmpty()
         for (edit in alive) { val (before, after) = pick(edit); page(edit.page)?.let { page -> page.content?.let { now -> put(page, now, InkMerge.replay(now, before, after)); onTurned(page) } } }
     }

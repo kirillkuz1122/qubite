@@ -7,7 +7,7 @@ Copyright Allient. Apache License 2.0.
 Взято и изменено: кисти, распознавание фигур и жестов пера, выбор быстрого слоя, близость стилуса
 (файлы ink/engine/*). В каждом файле сказано, что изменено.
 
-AndroidX (Jetpack Ink, Compose, WorkManager, WebKit), Kotlin, OkHttp — Apache License 2.0.
+AndroidX (Jetpack Ink, Compose, WorkManager, WebKit, JavaScriptEngine), Guava, Kotlin, OkHttp — Apache License 2.0.
 ML Kit Digital Ink Recognition — условия Google APIs (https://developers.google.com/ml-kit/terms).
 
 Fira Code — Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode).

@@ -3,6 +3,7 @@ package online.qubiteapp.app.ink.screen
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +86,7 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
     val c = LocalColors.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     var question by remember { mutableStateOf("") }
     var hand by remember { mutableStateOf<HandWriting?>(null) }; var cleared by remember { mutableIntStateOf(0) }
-    val busy = agent.asked != null; val blank = agent.turns.isEmpty() && !busy && agent.problem == null
+    val busy = agent.asked != null; val works = busy || agent.drawing != null; val blank = agent.turns.isEmpty() && !busy && agent.problem == null
     // Панель на виду — ответ уже не новость.
     LaunchedEffect(agent.fresh) { agent.fresh = false }
     LaunchedEffect(question.isNotEmpty() || hand != null) { agent.heard = question.isNotEmpty() || hand != null }
@@ -129,14 +130,18 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
             singleLine = false, action = ImeAction.Send, onAction = ::send,
         )
         IconButton(DotIcons.Ink, "Написать пером", open)
-        if (busy && question.isBlank()) IconButton(DotIcons.Pause, "Остановить", agent::stop, tint = c.orangeInk)
+        if (works && question.isBlank()) IconButton(DotIcons.Pause, "Остановить", agent::stop, tint = c.orangeInk)
         else IconButton(DotIcons.Send, "Спросить", ::send, tint = if (question.isBlank()) null else c.orangeInk, enabled = question.isNotBlank())
     }
 }
 
+/** Просьба кнопки «Нарисуй»: чем показать лучше — рисунком, схемой, таблицей, — решает он. */
+private const val SHOW = "Нарисуй это на листе, чтобы было наглядно"
+
 private fun status(agent: Agent, sheet: Int) = when {
     agent.asked != null -> if (agent.words.isEmpty()) "${agent.doing}…" else "Отвечает"
     agent.mood == Mood.Listen -> "Слушает"
+    agent.drawing != null -> "Рисует на листе. Коснись рисунка — появится сразу"
     agent.cut != null -> "Смотрит на обведённое"
     sheet > 0 -> "Знает всю тетрадь, смотрит на лист $sheet"
     else -> "Знает весь черновик"
@@ -151,12 +156,12 @@ private fun Asks(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, fresh: Bool
     when {
         agent.quizzed -> { one("Не знаю") { agent.ask("Не знаю") }; one("Подсказку") { agent.ask("Дай подсказку, но не ответ") }; one("Хватит") { agent.enough() } }
         agent.cut == null -> {
-            one(Want.Tell, fresh); one(Want.Quiz); one("Проверь лист") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Learn); one(Want.Mistakes)
+            one(Want.Tell, fresh); one("Нарисуй") { agent.ask(SHOW) }; one(Want.Quiz); one("Проверь лист") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Learn); one(Want.Mistakes)
         }
         else -> {
             // Ждут второе решение для сравнения — главная кнопка там.
             if (first != null) one("Сравнить с первым", true) { onFirst(null); agent.compare(first) }
-            one(Want.Solve, first == null); one("Проверь") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Explain)
+            one(Want.Solve, first == null); one("Проверь") { agent.check() }; one("Подскажи") { agent.hint() }; one(Want.Explain); one("Нарисуй") { agent.ask(SHOW) }
             one("Посчитай") { agent.calc() }; one("График") { agent.graph() }; one("Схему начисто") { agent.scheme() }
             if (first == null) one("Сравнить с…") { onFirst(agent.cut) }
         }
@@ -180,7 +185,10 @@ private fun Talk(agent: Agent, modifier: Modifier) {
                 DotIcon(DotIcons.Agent, c.orangeInk); QText(turn.done.ifEmpty { "Передал агенту Qubite, жду его ответа" }, QText.small, if (turn.done.isEmpty()) c.mute else c.ink, Modifier.weight(1f))
                 if (turn.done.isEmpty()) Loader()
             }
-            if (n == agent.turns.lastIndex && agent.asked == null && turn.answer.isNotEmpty()) Row {
+            for (one in turn.drawn) if (one.problem.isEmpty()) Work(DotIcons.Eye, one.order.name, "Показать на листе") { agent.show(one) }
+                else Work(DotIcons.Turn, "Не вышло: ${one.order.name}. ${one.problem.replaceFirstChar(Char::uppercase)}. Коснись — попробую ещё раз", "Нарисовать ещё раз", bad = true) { agent.ask("Нарисуй ещё раз: ${one.order.name}") }
+            if (n == agent.turns.lastIndex) agent.drawing?.takeIf { it.isNotEmpty() }?.let { Work(DotIcons.Ink, it) }
+            if (n == agent.turns.lastIndex && agent.asked == null && agent.drawing == null && turn.answer.isNotEmpty() && turn.drawn.isEmpty()) Row {
                 QButton("На лист", { agent.print(turn.answer) }, kind = ButtonKind.Quiet)
                 QButton("Почерком", { agent.write(turn.answer) }, kind = ButtonKind.Quiet)
                 if (turn.want != null) QButton("Глубже", agent::deeper, kind = ButtonKind.Quiet)
@@ -188,6 +196,16 @@ private fun Talk(agent: Agent, modifier: Modifier) {
         }
         agent.asked?.let { Asked(it); if (agent.words.isEmpty()) Loader(modifier = Modifier.padding(vertical = 8.dp)) else Answer(agent.words) }
         agent.problem?.let { QText(it, QText.small, c.redInk, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    }
+}
+
+/** Что он нарисовал на листе: касание — [does]; без него — рисует сейчас. */
+@Composable
+private fun Work(icon: FloatArray, text: String, label: String = "", bad: Boolean = false, does: (() -> Unit)? = null) {
+    val c = LocalColors.current
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.panel2).then(if (does == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = does)).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        DotIcon(icon, if (bad) c.redInk else c.orangeInk); QText(text, QText.small, if (does == null) c.mute else c.ink, Modifier.weight(1f))
+        if (does == null) Loader()
     }
 }
 

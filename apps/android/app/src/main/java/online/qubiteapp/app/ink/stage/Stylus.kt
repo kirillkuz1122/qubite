@@ -12,7 +12,6 @@ import android.graphics.Shader
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -100,6 +99,5 @@ class Stylus(private val density: Float) {
         private const val ANGLE = -52f
         /** Точка на петле, по которой перо бродит, пока он думает: [t] мс, размах 1. */
         fun wander(t: Float): Pair<Float, Float> { val a = t / 1_500f * PI.toFloat(); return sin(a) * .9f to sin(a * 2 + .6f) * .45f }
-        fun apart(ax: Float, ay: Float, bx: Float, by: Float) = hypot(ax - bx, ay - by)
     }
 }
