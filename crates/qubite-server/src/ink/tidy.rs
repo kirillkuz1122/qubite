@@ -316,7 +316,7 @@ pub async fn apply(
 
     let mut conn = connection(&state).await?;
     let rows: Vec<StoredItem> = sqlx::query_as(
-        "SELECT id, notebook_id, kind, from_value, to_value, why \
+        "SELECT id, notebook_id, kind, from_value, to_value, why, revision \
          FROM ink_tidy_items WHERE account_id = $1 AND id = ANY($2)",
     )
     .bind(account)
@@ -351,6 +351,7 @@ pub async fn apply(
         actions.push(PendingApply {
             item_id: Some(row.id),
             notebook_id: row.notebook_id,
+            revision: row.revision,
             kind,
             to: target,
             why: row.why,
@@ -412,16 +413,51 @@ pub async fn undo(
     .map_err(db_error)?;
     drop(conn);
 
-    // Если пакет писался в ленту Агента — откатываем через неё, чтобы в «Агенте» тоже всё сошлось.
+    // Если пакет писался в ленту Агента — откатываем строго через неё, чтобы уже отменённый
+    // в ленте Агента пакет не откатился повторно поверх новых правок человека.
     let mut reverted = 0usize;
     let mut reverted_via_agent = false;
     if let Some(agent_batch) = agent_batch {
         let who = qubite_agent::Who::owner(account, Some(session.0.id));
-        if let Ok(qubite_agent::RevertOutcome::Reverted { actions }) =
-            qubite_agent::revert_batch(state.db.pool(), &who, agent_batch, true).await
-        {
-            reverted = actions.len();
-            reverted_via_agent = true;
+        match qubite_agent::revert_batch(state.db.pool(), &who, agent_batch, true).await {
+            Ok(qubite_agent::RevertOutcome::Reverted { actions }) => {
+                reverted = actions.len();
+                reverted_via_agent = true;
+            }
+            Err(qubite_agent::Error::NotRevertible(_)) => {
+                let mut conn = connection(&state).await?;
+                let _ = sqlx::query(
+                    "UPDATE ink_tidy_batches SET reverted_at = coalesce(reverted_at, now()) \
+                     WHERE batch_id = $1 AND account_id = $2",
+                )
+                .bind(input.batch)
+                .bind(account)
+                .execute(&mut *conn)
+                .await;
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "already_reverted",
+                    "Этот пакет уже откатили",
+                ));
+            }
+            Ok(qubite_agent::RevertOutcome::Conflict { .. }) => {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "conflict",
+                    "Тетради изменились после разбора",
+                ));
+            }
+            Err(qubite_agent::Error::Denied(_)) => {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    "Нет права откатить действия агента",
+                ));
+            }
+            Err(error) => {
+                tracing::error!(%error, batch = %input.batch, "порядок: ошибка отката через агента");
+                return Err(ApiError::internal());
+            }
         }
     }
 
@@ -620,6 +656,7 @@ struct StoredItem {
     from_value: String,
     to_value: String,
     why: String,
+    revision: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -650,6 +687,7 @@ struct PageBlob {
 struct PendingApply {
     item_id: Option<Uuid>,
     notebook_id: Uuid,
+    revision: i64,
     kind: TidyKind,
     to: String,
     why: String,
@@ -684,14 +722,15 @@ async fn load_settings(conn: &mut PgConnection, account: Uuid) -> Result<TidySet
 }
 
 async fn load_items(conn: &mut PgConnection, account: Uuid) -> Result<Vec<TidyItem>, ApiError> {
-    // Показываем только предложения для живых, не удалённых в корзину тетрадей.
+    // Показываем только актуальные предложения для живых, не удалённых в корзину тетрадей.
     let rows: Vec<StoredItem> = sqlx::query_as(
-        "SELECT i.id, i.notebook_id, i.kind, i.from_value, i.to_value, i.why \
+        "SELECT i.id, i.notebook_id, i.kind, i.from_value, i.to_value, i.why, i.revision \
          FROM ink_tidy_items i \
          JOIN objects o ON o.id = i.notebook_id \
          JOIN ink_notebooks n ON n.object_id = i.notebook_id \
          WHERE i.account_id = $1 AND o.owner_id = $1 \
            AND o.deleted_at IS NULL AND n.trashed_at IS NULL \
+           AND i.revision = o.revision \
          ORDER BY i.created_at DESC",
     )
     .bind(account)
@@ -816,7 +855,6 @@ pub async fn run_for_account(
     let mut checked_revs: Vec<(Uuid, i64)> = Vec::new();
 
     for book in &books {
-        checked_revs.push((book.id, book.revision));
         let book_pages = pages_by_book
             .get(&book.id)
             .map(Vec::as_slice)
@@ -832,8 +870,12 @@ pub async fn run_for_account(
             && book_pages.iter().all(|p| qink_is_empty(&p.data));
 
         if is_empty {
+            if settings.empties != TidyMode::Off && book.updated_at > empty_cutoff {
+                // Молодую пустышку (< 24 ч) в `ink_tidy_seen` не пишем, чтобы проверить снова позже.
+                continue;
+            }
+            checked_revs.push((book.id, book.revision));
             if settings.empties != TidyMode::Off
-                && book.updated_at <= empty_cutoff
                 && skips.get(&(book.id, TidyKind::Trash)).copied().unwrap_or(0) < book.revision
             {
                 proposals.push(Proposal {
@@ -861,9 +903,17 @@ pub async fn run_for_account(
                 .unwrap_or(0)
                 < book.revision;
 
-        if (needs_title || needs_folder) && ai_candidates.len() < MAX_BATCH {
-            let snippet: String = combined_text.chars().take(MAX_SNIPPET_CHARS).collect();
-            ai_candidates.push((book, needs_title, needs_folder, snippet));
+        if needs_title || needs_folder {
+            // Кандидатов сверх лимита `MAX_BATCH` оставляем непроверенными для следующего прохода.
+            if ai_candidates.len() < MAX_BATCH {
+                let snippet: String = combined_text.chars().take(MAX_SNIPPET_CHARS).collect();
+                ai_candidates.push((book, needs_title, needs_folder, snippet));
+                if ai_auth.is_some() {
+                    checked_revs.push((book.id, book.revision));
+                }
+            }
+        } else {
+            checked_revs.push((book.id, book.revision));
         }
     }
 
@@ -911,6 +961,7 @@ pub async fn run_for_account(
             TidyMode::Auto => auto_actions.push(PendingApply {
                 item_id: None,
                 notebook_id: proposal.notebook_id,
+                revision: proposal.revision,
                 kind: proposal.kind,
                 to: proposal.to,
                 why: proposal.why,
@@ -925,12 +976,33 @@ pub async fn run_for_account(
     } else {
         let (batch, count) =
             apply_batch(state.db.pool(), account, &auto_actions, true, ai_call_id).await?;
-        (Some(batch), count)
+        (if count > 0 { Some(batch) } else { None }, count)
+    };
+    let auto_bumped: HashSet<Uuid> = if applied > 0 {
+        auto_actions.iter().map(|a| a.notebook_id).collect()
+    } else {
+        HashSet::new()
+    };
+    let auto_skipped: HashSet<Uuid> = if !auto_actions.is_empty() && applied == 0 {
+        auto_actions.iter().map(|a| a.notebook_id).collect()
+    } else {
+        HashSet::new()
     };
 
     let mut conn = connection(state).await?;
     let mut tx = conn.begin().await.map_err(db_error)?;
     for item in &ask_items {
+        // Если для этой же тетради только что авто-применилось название, берём обновлённую версию.
+        let item_rev = if auto_bumped.contains(&item.notebook_id) {
+            sqlx::query_scalar::<_, i64>("SELECT revision FROM objects WHERE id = $1")
+                .bind(item.notebook_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?
+                .unwrap_or(item.revision)
+        } else {
+            item.revision
+        };
         sqlx::query(
             "INSERT INTO ink_tidy_items (id, account_id, notebook_id, kind, from_value, to_value, why, revision) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
@@ -948,13 +1020,16 @@ pub async fn run_for_account(
         .bind(&item.from)
         .bind(&item.to)
         .bind(&item.why)
-        .bind(item.revision)
+        .bind(item_rev)
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
     }
     // Запоминаем разобранную версию (для авто-применённых версия выросла — перечитываем актуальную).
     for (book_id, _) in &checked_revs {
+        if auto_skipped.contains(book_id) {
+            continue;
+        }
         sqlx::query(
             "INSERT INTO ink_tidy_seen (account_id, notebook_id, revision, checked_at) \
              SELECT $1, o.id, o.revision, now() FROM objects o WHERE o.id = $2 \
@@ -978,6 +1053,30 @@ pub async fn run_for_account(
     })
 }
 
+/// Под блокировкой убеждаемся, что тетрадь действительно пуста, прежде чем убрать её в корзину.
+async fn notebook_still_empty(tx: &mut PgConnection, notebook_id: Uuid) -> Result<bool, ApiError> {
+    let has_pdf: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM attachments WHERE object_id = $1 AND name = $2)",
+    )
+    .bind(notebook_id)
+    .bind(super::PDF_NAME)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if has_pdf {
+        return Ok(false);
+    }
+    let pages: Vec<(String, Vec<u8>)> =
+        sqlx::query_as("SELECT text, data FROM ink_pages WHERE notebook_id = $1")
+            .bind(notebook_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    Ok(pages
+        .iter()
+        .all(|(text, data)| text.trim().is_empty() && qink_is_empty(data)))
+}
+
 /// Применить пакет правок, записать его для отката и (если это «Сам») отразить в ленте Агента.
 async fn apply_batch(
     pool: &PgPool,
@@ -988,9 +1087,14 @@ async fn apply_batch(
 ) -> Result<(Uuid, usize), ApiError> {
     let batch = Uuid::now_v7();
     let agent_run = if auto_agent {
-        qubite_agent::start_run(pool, account, qubite_agent::Trigger::Review)
-            .await
-            .ok()
+        match qubite_agent::start_run(pool, account, qubite_agent::Trigger::Review).await {
+            Ok(run) => Some(run),
+            Err(error) => {
+                // Если запуск агента запрещён политикой, фоновый «Сам» не делает прямых правок.
+                tracing::warn!(%error, %account, "порядок: запуск агента отклонён, автоприменение пропущено");
+                return Ok((batch, 0));
+            }
+        }
     } else {
         None
     };
@@ -1001,6 +1105,10 @@ async fn apply_batch(
     let mut steps_to_save: Vec<(Uuid, TidyKind, String, String, Option<OffsetDateTime>)> =
         Vec::new();
     let mut applied_item_ids: Vec<Uuid> = Vec::new();
+    let mut stale_item_ids: Vec<Uuid> = Vec::new();
+    // Если в одном пакете идут сразу название и папка для одной тетради, первый шаг
+    // повышает `objects.revision` — запоминаем свежую версию, чтобы второй шаг не отбросило.
+    let mut expected_revs: HashMap<Uuid, i64> = HashMap::new();
     let mut used_agent = false;
 
     if let Some(run) = &agent_run {
@@ -1020,6 +1128,16 @@ async fn apply_batch(
             else {
                 continue;
             };
+            let want_rev = expected_revs
+                .get(&object.id)
+                .copied()
+                .unwrap_or(action.revision);
+            if object.revision != want_rev {
+                if let Some(id) = action.item_id {
+                    stale_item_ids.push(id);
+                }
+                continue;
+            }
             let (folder, trashed_at): (String, Option<OffsetDateTime>) =
                 sqlx::query_as("SELECT folder, trashed_at FROM ink_notebooks WHERE object_id = $1")
                     .bind(object.id)
@@ -1027,6 +1145,12 @@ async fn apply_batch(
                     .await
                     .map_err(db_error)?;
             if trashed_at.is_some() {
+                continue;
+            }
+            if action.kind == TidyKind::Trash && !notebook_still_empty(&mut tx, object.id).await? {
+                if let Some(id) = action.item_id {
+                    stale_item_ids.push(id);
+                }
                 continue;
             }
             let (op, from_val, summary) = match action.kind {
@@ -1060,6 +1184,15 @@ async fn apply_batch(
                 Ok(_) => {
                     used_agent = true;
                     applied += 1;
+                    if let Some(new_rev) =
+                        sqlx::query_scalar::<_, i64>("SELECT revision FROM objects WHERE id = $1")
+                            .bind(object.id)
+                            .fetch_optional(&mut *tx)
+                            .await
+                            .map_err(db_error)?
+                    {
+                        expected_revs.insert(object.id, new_rev);
+                    }
                     steps_to_save.push((
                         object.id,
                         action.kind,
@@ -1082,6 +1215,16 @@ async fn apply_batch(
             else {
                 continue;
             };
+            let want_rev = expected_revs
+                .get(&object.id)
+                .copied()
+                .unwrap_or(action.revision);
+            if object.revision != want_rev {
+                if let Some(id) = action.item_id {
+                    stale_item_ids.push(id);
+                }
+                continue;
+            }
             let (folder, trashed_at): (String, Option<OffsetDateTime>) =
                 sqlx::query_as("SELECT folder, trashed_at FROM ink_notebooks WHERE object_id = $1")
                     .bind(object.id)
@@ -1089,6 +1232,12 @@ async fn apply_batch(
                     .await
                     .map_err(db_error)?;
             if trashed_at.is_some() {
+                continue;
+            }
+            if action.kind == TidyKind::Trash && !notebook_still_empty(&mut tx, object.id).await? {
+                if let Some(id) = action.item_id {
+                    stale_item_ids.push(id);
+                }
                 continue;
             }
             let from_val = match action.kind {
@@ -1129,6 +1278,15 @@ async fn apply_batch(
                 }
             };
             applied += 1;
+            if let Some(new_rev) =
+                sqlx::query_scalar::<_, i64>("SELECT revision FROM objects WHERE id = $1")
+                    .bind(object.id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db_error)?
+            {
+                expected_revs.insert(object.id, new_rev);
+            }
             steps_to_save.push((
                 object.id,
                 action.kind,
@@ -1185,6 +1343,14 @@ async fn apply_batch(
                 .await
                 .map_err(db_error)?;
         }
+    }
+    if !stale_item_ids.is_empty() {
+        sqlx::query("DELETE FROM ink_tidy_items WHERE account_id = $1 AND id = ANY($2)")
+            .bind(account)
+            .bind(&stale_item_ids)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
     }
 
     tx.commit().await.map_err(db_error)?;
@@ -1397,42 +1563,93 @@ pub fn is_default_title(title: &str) -> bool {
     if tail.is_empty() {
         return true;
     }
-    // Числа, даты вроде «29 декабря», «29.12», «29.12.2026».
+    // Числа, даты вроде «29 декабря», «29.12», «29.12.2026». Точное совпадение
+    // форм месяцев — иначе «математика», «майндмэп» и «marketing» путаются с датами.
     const MONTHS: &[&str] = &[
-        "январ",
-        "феврал",
+        "январь",
+        "января",
+        "янв",
+        "февраль",
+        "февраля",
+        "фев",
         "март",
-        "апрел",
-        "ма",
+        "марта",
+        "мар",
+        "апрель",
+        "апреля",
+        "апр",
+        "май",
+        "мая",
+        "июнь",
+        "июня",
         "июн",
+        "июль",
+        "июля",
         "июл",
         "август",
-        "сентябр",
-        "октябр",
-        "ноябр",
-        "декабр",
+        "августа",
+        "авг",
+        "сентябрь",
+        "сентября",
+        "сен",
+        "сент",
+        "октябрь",
+        "октября",
+        "окт",
+        "ноябрь",
+        "ноября",
+        "ноя",
+        "декабрь",
+        "декабря",
+        "дек",
         "jan",
+        "january",
         "feb",
+        "february",
         "mar",
+        "march",
         "apr",
+        "april",
         "may",
         "jun",
+        "june",
         "jul",
+        "july",
         "aug",
+        "august",
         "sep",
+        "sept",
+        "september",
         "oct",
+        "october",
         "nov",
+        "november",
         "dec",
+        "december",
     ];
-    tail.split_whitespace().all(|token| {
+    let mut saw_month = false;
+    let mut saw_number = false;
+    let all_date_tokens = tail.split_whitespace().all(|token| {
         let clean =
             token.trim_matches(|c: char| matches!(c, ',' | '.' | '(' | ')' | ':' | '-' | '/'));
-        !clean.is_empty()
-            && (clean
-                .chars()
-                .all(|c| c.is_ascii_digit() || matches!(c, '.' | '/' | '-'))
-                || MONTHS.iter().any(|m| clean.starts_with(m)))
-    })
+        if clean.is_empty() {
+            return false;
+        }
+        if clean
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | '/' | '-'))
+            && clean.chars().any(|c| c.is_ascii_digit())
+        {
+            saw_number = true;
+            return true;
+        }
+        if MONTHS.contains(&clean) {
+            saw_month = true;
+            return true;
+        }
+        false
+    });
+    all_date_tokens && (!saw_month || saw_number)
 }
 
 // ------------------------------------------------------------ проверка пустоты листа QINK
@@ -1831,5 +2048,10 @@ mod tests {
         assert!(!is_default_title("Физика: закон Ома"));
         assert!(!is_default_title("Черновик сочинения"));
         assert!(!is_default_title("Тетрадь, 10 класс"));
+        assert!(!is_default_title("Тетрадь математика"));
+        assert!(!is_default_title("Черновик майндмэп"));
+        assert!(!is_default_title("Notebook marketing"));
+        assert!(!is_default_title("Тетрадь май"));
+        assert!(is_default_title("Тетрадь 5 мая"));
     }
 }

@@ -24,6 +24,8 @@ import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -170,9 +172,12 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         val path = path(intent)
         if (path != null && savedInstanceState == null) web.loadUrl(SITE + path) else if (web.url == null) web.loadUrl(SITE + "/home")
-        // Настройки показывают ход обновления.
+        // Настройки показывают ход обновления, живую связь и замер пробного уведомления.
         lifecycleScope.launch { Updates.state.collect { tellDevice() } }
         lifecycleScope.launch { Copier.state.map { Triple(it.step, it.stop, (it.part * 100).toInt()) }.distinctUntilChanged().collect { tellDevice() } }
+        lifecycleScope.launch { LiveService.state.collect { tellDevice() } }
+        lifecycleScope.launch { Notices.changed.collect { tellDevice() } }
+        lifecycleScope.launch { SiteCache.refresh(applicationContext) }
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
     }
@@ -230,6 +235,8 @@ class MainActivity : ComponentActivity() {
         InkSync.poke(this, (application as QubiteApp).scope, wait = 1_500)
         // Могли что-то разрешить в настройках Android; колокольчик на экране — системные уведомления не нужны.
         lifecycleScope.launch { Updates.check(applicationContext) }
+        lifecycleScope.launch { SiteCache.refresh(applicationContext) }
+        LiveService.sync(this)
         tellDevice(); Notices.watching = true; Notices.soon(this); Outbox.later(this)
     }
     override fun onPause() {
@@ -261,6 +268,12 @@ class MainActivity : ComponentActivity() {
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
         web.setDownloadListener { url, _, disposition, type, _ -> download(url, disposition, type) }
+        try {
+            ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? =
+                    if (ours(request.url)) SiteCache.serve(applicationContext, request.url) else null
+            })
+        } catch (_: RuntimeException) {}
     }
 
     /** Фон и значки системных полос — в тон теме сайта. */
@@ -283,13 +296,16 @@ class MainActivity : ComponentActivity() {
             return outside(request.url)
         }
         override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) { failed = false; home = ours(url?.toUri()) }
-        /** Обложки рисунков лежат на планшете: сайт берёт их отсюда, без сервера и без сети. */
+        /** Обложки рисунков и скачанные в фоне файлы сборки отдаём с диска, без сети. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (!ours(request.url)) return null
             val path = request.url.path.orEmpty()
-            if (!ours(request.url) || !path.startsWith(COVERS)) return null
-            val file = try { InkStore.of(this@MainActivity).cover(path.removePrefix(COVERS)) } catch (_: IllegalArgumentException) { null }
-            return if (file?.exists() == true) WebResourceResponse("image/webp", null, 200, "OK", mapOf("Cache-Control" to "private, max-age=86400"), file.inputStream())
-                else WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArray(0).inputStream())
+            if (path.startsWith(COVERS)) {
+                val file = try { InkStore.of(this@MainActivity).cover(path.removePrefix(COVERS)) } catch (_: IllegalArgumentException) { null }
+                return if (file?.exists() == true) WebResourceResponse("image/webp", null, 200, "OK", mapOf("Cache-Control" to "private, max-age=86400"), file.inputStream())
+                    else WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArray(0).inputStream())
+            }
+            return SiteCache.serve(this@MainActivity, request.url)
         }
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) { failed = true; offline = true }
@@ -395,11 +411,25 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun signedIn(account: String) = ui {
             try { if (InkStore.signedIn(this@MainActivity, account)) InkSync.poke(this@MainActivity, (application as QubiteApp).scope, wait = 0) } catch (_: IllegalArgumentException) {}
             if (Notices.ask(this@MainActivity)) offering = true
+            LiveService.sync(this@MainActivity)
+            lifecycleScope.launch { SiteCache.refresh(applicationContext) }
             Outbox.later(this@MainActivity)
         }
         /** Настройки → Планшет: что включено здесь. Зовут не с главного потока. */
         @JavascriptInterface fun device(): String = if (!home) "" else deviceState(this@MainActivity)
         @JavascriptInterface fun setNotices(on: Boolean) = ui { turnNotices(on) }
+        /** Починить уведомления: `"allow"`, `"autostart"` (Xiaomi) или `"battery"`. */
+        @JavascriptInterface fun fixNotice(what: String) = ui {
+            if (what == "allow" && Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                notices.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                NoticeHealth.openFix(this@MainActivity, what)
+            }
+        }
+        /** Переключатель «Всегда на связи» (служба в фоне с WebSocket). */
+        @JavascriptInterface fun setLive(on: Boolean) = ui { Notices.setLive(this@MainActivity, on) }
+        /** Отправить пробное уведомление и замерить задержку; итог — событие `qubite:device`. */
+        @JavascriptInterface fun testNotice() = ui { lifecycleScope.launch { Notices.sendTest(applicationContext) } }
         /** «Для разработки»: записать свои жесты, посмотреть версию. */
         @JavascriptInterface fun openLab() = ui { LabActivity.open(this@MainActivity) }
         /** Копия телефона на Диске: сколько скопировано, что и когда копировать. */

@@ -8,10 +8,11 @@ const FRESH = 'qubite:fresh';
 const SETTLED = ['checkbox', 'radio', 'range', 'hidden', 'search'];
 
 /** Есть недописанное: обновить страницу — потерять его. */
-const writing = () =>
-  [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
-    (field) => !SETTLED.includes(field.type) && field.value !== field.defaultValue,
-  );
+const isEditable = (node: EventTarget | null): node is HTMLInputElement | HTMLTextAreaElement =>
+  (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) &&
+  !node.disabled &&
+  !node.readOnly &&
+  !SETTLED.includes(node.type);
 
 /** Следить за новой версией. Возвращает функцию остановки. */
 export function watchFresh({
@@ -27,6 +28,27 @@ export function watchFresh({
 }): () => void {
   // В окне без https и в тестах его нет.
   const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined;
+  // У управляемых React-полей `defaultValue` синхронизируется с `value`, поэтому запоминаем
+  // исходное значение при фокусе и помечаем поля, в которых человек действительно печатал.
+  const baseline = new WeakMap<Element, string>();
+  const edited = new WeakSet<Element>();
+  const onFocus = (event: FocusEvent) => {
+    if (isEditable(event.target) && !baseline.has(event.target)) {
+      baseline.set(event.target, event.target.value);
+    }
+  };
+  const onInput = (event: Event) => {
+    if (!isEditable(event.target)) return;
+    if (!baseline.has(event.target)) baseline.set(event.target, '');
+    edited.add(event.target);
+  };
+  const writing = () =>
+    [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
+      (field) =>
+        isEditable(field) &&
+        (field.value !== field.defaultValue ||
+          (edited.has(field) && field.value !== (baseline.get(field) ?? ''))),
+    );
   let ready = false;
   const leave = () => {
     if (ready && document.hidden && !talking() && !writing()) reload();
@@ -39,8 +61,12 @@ export function watchFresh({
   };
   worker?.addEventListener('message', heard);
   document.addEventListener('visibilitychange', leave);
+  document.addEventListener('focusin', onFocus, true);
+  document.addEventListener('input', onInput, true);
   return () => {
     worker?.removeEventListener('message', heard);
     document.removeEventListener('visibilitychange', leave);
+    document.removeEventListener('focusin', onFocus, true);
+    document.removeEventListener('input', onInput, true);
   };
 }

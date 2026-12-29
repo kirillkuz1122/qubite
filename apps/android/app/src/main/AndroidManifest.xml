@@ -10,6 +10,7 @@
     <!-- Запись урока: идёт и с погашенным экраном, поэтому с уведомлением. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Напоминания о делах минута в минуту и после перезагрузки. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -168,6 +169,12 @@
         <receiver
             android:name=".copy.CopyReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".shell.LiveService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging"
+            android:stopWithTask="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

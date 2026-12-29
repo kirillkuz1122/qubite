@@ -40,6 +40,12 @@ export interface QubiteAndroid {
   device?(): string;
   /** Присылать уведомления Qubite; Android спросит разрешение. Итог — событие `qubite:device`. */
   setNotices?(on: boolean): void;
+  /** Починить уведомления: разрешение, автозапуск Xiaomi или батарея без ограничений. */
+  fixNotice?(what: 'allow' | 'autostart' | 'battery'): void;
+  /** Переключатель «Всегда на связи» (служба в фоне с WebSocket). */
+  setLive?(on: boolean): void;
+  /** Отправить пробное уведомление и замерить задержку; итог — событие `qubite:device`. */
+  testNotice?(): void;
   /** Выбрать приложения, чьи уведомления попадают во «Входящие». */
   openPhoneInbox?(): void;
   /** «Для разработки» (с 0.7): показать программе свои щипки. */
@@ -58,10 +64,23 @@ export interface QubiteAndroid {
   openFile?(path: string, name: string, type: string): void;
 }
 
+/** Диагностика уведомлений на телефоне (FRONT.md §E). */
+export interface NoticeHealth {
+  allowed: boolean;
+  /** Приложение без ограничений батареи. */
+  battery: boolean;
+  autostart: 'on' | 'off' | 'unknown';
+  live: 'on' | 'off' | 'waiting';
+  last: string | null;
+  test: number | null;
+}
+
 /** Состояние планшета для «Настройки → Планшет». */
 export interface DeviceState {
   /** on — приходят, off — выключены, denied — Android запретил. */
   notices: 'on' | 'off' | 'denied';
+  /** Подробности доставки уведомлений и живой связи (с 0.8.4). */
+  notice?: NoticeHealth;
   /** Сколько приложений пишут во «Входящие»; доступ к уведомлениям может быть не дан. */
   phone: { apps: number; allowed: boolean };
   /** Рабочий стол умеет принимать значки и виджеты. */
