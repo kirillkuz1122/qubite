@@ -50,6 +50,35 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
         );
       });
 
+      test('Нижняя панель стоит на месте, пока разделы сменяют друг друга', async ({ page }) => {
+        const server = await mockSync(page);
+        const date = new Date().toLocaleDateString('sv-SE');
+        for (let i = 0; i < 20; i++) server.addTask(`Дело на сегодня ${i}`, { due_date: date });
+        await page.goto('/home');
+        await page.locator('.q-dock').waitFor();
+        // Место панели и размер страницы на каждом кадре.
+        await page.evaluate(() => {
+          const seen = new Set<string>();
+          Object.assign(window, { seen });
+          const look = () => {
+            const dock = document.querySelector('.q-dock')!.getBoundingClientRect();
+            seen.add(`${innerWidth}×${innerHeight}, низ панели ${Math.round(dock.bottom)}`);
+            requestAnimationFrame(look);
+          };
+          look();
+        });
+        for (const name of ['Сегодня', 'Planner', 'Главная', 'Planner', 'Сегодня', 'Главная']) {
+          await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+          await goSection(page, name);
+          const id = { Сегодня: 'today', Planner: 'planner', Главная: 'home' }[name];
+          await expect(page.locator(`[data-screen="${id}"]`)).toHaveCSS('transform', 'none');
+        }
+        const seen = await page.evaluate(() => [
+          ...(window as unknown as { seen: Set<string> }).seen,
+        ]);
+        expect(seen).toEqual(['360×780, низ панели 768']);
+      });
+
       test('Назад: прямой вход, возврат пальца и переход', async ({ page }, info) => {
         const server = await mockSync(page);
         const date = new Date().toLocaleDateString('sv-SE');
