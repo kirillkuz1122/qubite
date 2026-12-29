@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Полная сборка (-Pnotices): к обычной добавляется чтение уведомлений планшета. Отдельно, потому что APK с такой службой Play Защита
+    не даёт поставить из браузера, кто бы его ни собрал: https://developers.google.com/android/play-protect/warning-dev-guidance
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Список приложений — только чтобы человек выбрал, чьи уведомления нести во «Входящие». -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application>
+        <!-- Уведомления выбранных приложений — мыслями во «Входящие». Работает, только если человек сам дал доступ. -->
+        <service
+            android:name=".shell.PhoneInboxService"
+            android:exported="true"
+            android:label="@string/phone_inbox"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

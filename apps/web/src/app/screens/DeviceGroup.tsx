@@ -138,6 +138,17 @@ export function DeviceGroup() {
             </span>
           </div>
         )}
+        {app.openLab && (
+          <div className="set" data-obj="set-lab">
+            <span className="lbl">
+              Для разработки
+              <small>показать программе свои щипки, чтобы она понимала их лучше</small>
+            </span>
+            <Button size="sm" onClick={() => app.openLab?.()}>
+              Открыть
+            </Button>
+          </div>
+        )}
       </div>
     </>
   );

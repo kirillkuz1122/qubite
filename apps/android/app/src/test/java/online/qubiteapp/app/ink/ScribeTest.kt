@@ -156,6 +156,14 @@ class ScribeTest {
         boxes("м₀", m).let { (_, down) -> assertTrue("индекс ниже строки", down.bottom > 2f) }
         val digits = "12".sumOf { letter(it, 1f, Random(0)).size }
         assertEquals("x^(12) — две цифры в степени", m + digits, scribe().write("м^(12)").strokes.size)
+        // `$м^{-2}$` модели после [readable] — «м⁻²»: минус дорисован, и он тоже в степени.
+        val minus = scribe().write("м⁻²").strokes.drop(m)
+        assertEquals("минус и двойка", 1 + letter('2', 1f, Random(0)).size, minus.size); assertTrue("в степени: ${minus.map { it.tight }}", minus.all { it.tight.bottom < -4f })
+        assertEquals("показатель пишется, а не пропадает", listOf("n"), scribe().missing("м⁺²⁼⁽¹⁾ м₋₁ мⁿ"))
+        // Внутри степени бывают свои скобки, а после числа без скобок степень кончается.
+        val own = letter('1', 1f, Random(0)).size; val nested = scribe().write("м^((1+1)/1)1").strokes
+        assertTrue("последняя единица — на строке", nested.takeLast(own).box()!!.bottom > -4f && nested.dropLast(own).drop(m).all { it.tight.bottom < 0f })
+        assertTrue("м^2м — вторая «м» на строке", scribe().write("м^2м").strokes.takeLast(m).box()!!.bottom > -4f)
     }
 
     @Test fun unknownLettersAreNamedAndSignsAreDrawn() {
@@ -217,6 +225,21 @@ class ScribeTest {
         assertTrue("плавнее: ${turns(rough)}, ${turns(some)}, ${turns(smooth)}", turns(some) < turns(rough) * .6 && turns(smooth) < turns(some))
         assertTrue("буквы на месте", rough.zip(smooth).all { (a, b) -> abs(a.tight.cx - b.tight.cx) < 2f && abs(a.tight.cy - b.tight.cy) < 2f })
         assertTrue("движение руки осталось при штрихе", smooth.filter { it.count > 4 }.all { it.raw != null })
+    }
+
+    /** Заголовок не остаётся внизу листа без своего текста — и два заголовка подряд тоже. */
+    @Test fun headingGoesWithItsText() {
+        val place = { n: Int -> Pages.Place(50f, 900f, if (n == 0) 100f else 60f, 300f, 40f) }
+        fun rows(text: String) = Pages(scribe(), scribe(), 15f).lay(Note.parse(text), place).map { page -> page.map { ((it.tight.bottom + 15f) / 40f).toInt() }.distinct().size }
+        // На первом листе шесть строк: четыре заняты, заголовку с текстом места уже нет.
+        val body = List(4) { "тело движется" }.joinToString("\n")
+        assertEquals("заголовок ушёл к своему тексту", 2, rows("$body\n# Закон\nсила тока").size)
+        val pages = Pages(scribe(), scribe(), 15f).lay(Note.parse("$body\n# Закон\n## Ома\nсила тока"), place)
+        assertTrue("на первом листе только текст", pages[0].box()!!.bottom < 100f + 3 * 40f + 25f); assertEquals(2, pages.size)
+        assertEquals("последнему заголовку хватает одной строки", 1, rows("тело\n# Закон").size)
+        // Лист дописан до самого низа: первым идёт пустой список, писать начинаем на следующем.
+        val full = Pages(scribe(), scribe(), 15f).lay(Note.parse("сила тока")) { n -> Pages.Place(50f, 900f, if (n == 0) 320f else 60f, 300f, 40f) }
+        assertTrue(full.size == 2 && full[0].isEmpty() && full[1].isNotEmpty())
     }
 
     @Test fun textFlowsOverLinesAndSheets() {

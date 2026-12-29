@@ -30,6 +30,7 @@ import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Deed
+import online.qubiteapp.app.ink.model.Frame
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
@@ -309,7 +310,13 @@ class InkViewTest : TabletTest() {
         settings.tool = Tool.Erase; pen(line(from + 10, y - high * .8f, from + 30, y))
         until("ответ ушёл") { items.none { it.place.by == By.Machine } }; assertTrue(items.size <= body + 1)
         on { it.doc.undo() }; assertEquals("отмена вернула и знак, и ответ", body + 3, items.size)
-        settings.tool = Tool.Write
+        // Справа от «=» уже напечатано: ответ поверх чужих букв не ложится.
+        on { s ->
+            val page = s.doc.pages[0]; val k = high / s.view.scale
+            s.doc.edit(page, page.items.take(body) + TextBox("12", k * .9f, InkStroke.INK_COLOR, Frame(s.view.ux(page, x + high * .5f), s.view.uy(page, y - high * .45f), k * 1.4f, k * 1.1f)))
+        }
+        settings.tool = Tool.Write; x = from; sign(.55f, listOf(0f to -.6f, .55f to -.6f), listOf(0f to -.33f, .55f to -.33f))
+        pause(3_000); assertTrue("место занято", items.none { it.place.by == By.Machine }); shot("t21-zanyato")
     }
 
     /** Два пальца задержали — отменяется шаг за шагом, пока их не отпустят. */

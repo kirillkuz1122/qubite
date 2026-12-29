@@ -151,6 +151,8 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
     /** Обучение: что уже попробовали и предлагали ли его. */
     var learnt by names("tour-learnt")
     var toured by flag("tour-offered", false)
+    /** Записывать касания тремя пальцами: по ним правится распознавание щипков ([online.qubiteapp.app.dev.GestureTape]). */
+    var tapes by flag("gesture-tapes", false)
     /** Во сколько раз крупнее пишут в лупе. */
     var loupeZoom by number("loupeZoom", 3f)
     /** Симметрия — на время: забытая с прошлого раза только мешала бы. */
@@ -255,7 +257,7 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
             // Выключенный или переназначенный жест не попробовать: уроки рассказывают про обычные.
             return InkSettings(context, name).apply {
                 holdShapes = true; loopSelects = true; scribbleErases = true; counts = true
-                twoFingers = Deed.Undo; threeFingers = Deed.Redo; longPress = Deed.Pick; penButton = Deed.Eraser; penHold = Deed.Near; fourFingers = Deed.Bare; bothHands = true
+                twoFingers = Deed.Undo; threeFingers = Deed.Redo; longPress = Deed.Pick; penButton = Deed.Eraser; penHold = Deed.Near; fourFingers = Deed.Bare; bothHands = true; tapes = false
             }
         }
         fun of(context: Context): InkSettings = one ?: synchronized(this) { one ?: InkSettings(context).also { one = it } }

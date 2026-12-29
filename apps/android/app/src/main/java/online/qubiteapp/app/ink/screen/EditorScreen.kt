@@ -1,6 +1,7 @@
 package online.qubiteapp.app.ink.screen
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.graphics.RectF
 import android.view.HapticFeedbackConstants
@@ -74,6 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.dev.LabActivity
 import online.qubiteapp.app.ink.agent.Agent
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.lesson.Lesson
@@ -88,6 +90,7 @@ import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.Mate
+import online.qubiteapp.app.ink.model.Notebook
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Scheme
 import online.qubiteapp.app.ink.model.Stamps
@@ -120,6 +123,7 @@ import online.qubiteapp.app.ink.view.steady
 import online.qubiteapp.app.ink.view.steadyable
 import online.qubiteapp.app.ink.view.unlockAll
 import online.qubiteapp.app.shell.MainActivity
+import online.qubiteapp.app.shell.VersionRow
 import online.qubiteapp.app.ui.Atom
 import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.BigSheet
@@ -466,7 +470,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 Window.Paper -> doc.pages.getOrNull(page)?.let { PaperPanel(activity, doc, it, settings, wide, close) }
                 Window.Pen -> PenPanel(settings, wide, { window = Window.Check }, close)
                 Window.Check -> PenCheck(settings) { window = Window.Pen }
-                Window.Rename -> Rename(book?.title.orEmpty(), wide, { Shelf.rename(activity, doc.id, it) }, close)
+                Window.Rename -> Rename(book?.title.orEmpty(), wide, { Shelf.rename(activity, doc.id, it) }, close) { book?.let { ShareRow(activity, it) } }
                 Window.Crib -> CribPanel(activity, store, doc, page, close)
                 Window.Workbook -> WorkbookPanel(activity, store, doc, page, wide, close)
                 is Window.Crop -> CropPanel(view, open.item, close)
@@ -495,14 +499,23 @@ private fun Shown(on: Boolean, from: From, modifier: Modifier = Modifier, conten
 }
 
 @Composable
-private fun Rename(title: String, wide: Boolean, save: (String) -> Unit, close: () -> Unit) {
+private fun Rename(title: String, wide: Boolean, save: (String) -> Unit, close: () -> Unit, more: @Composable () -> Unit) {
     var name by remember { mutableStateOf(title) }
     fun done() { save(name); close() }
     Sheet("Название", close, wide) {
         QField(name, { name = it }, "Название", Modifier.fillMaxWidth(), onAction = ::done)
         Spacer(Modifier.height(16.dp))
         QButton("Сохранить", ::done, kind = ButtonKind.Fill)
+        Spacer(Modifier.height(8.dp))
+        more()
     }
+}
+
+/** Ссылка на тетрадь для другого человека. Пока тетрадь не дошла до сервера, открывать нечего — об этом и сказано. */
+@Composable
+fun ShareRow(context: Context, book: Notebook) {
+    if (book.created) SheetRow(DotIcons.Team, "Открыть другому", "Ссылка: смотреть, комментировать или рисовать вместе", { MainActivity.open(context, "/ink/${book.id}?pane=access") })
+    else SheetRow(DotIcons.Team, "Открыть другому", "Сначала рисунок должен дойти до сервера: войдите в Qubite и дождитесь сети", {}, LocalColors.current.dim)
 }
 
 /** «Ещё»: про этот рисунок — сразу, привычки и настройки — свёрнуты. */
@@ -514,19 +527,23 @@ private fun More(
     val c = LocalColors.current; val online = store[doc.id]?.created == true
     var giving by remember { mutableStateOf(false) }; var tuning by remember { mutableStateOf(false) }
     SheetRow(DotIcons.Learn, "Как это работает", "Каждая кнопка и жест в движении, и попробовать самому", { open(Window.Tour) })
+    // Рисовать вдвоём — не настройка: искать это в глубине меню не должны.
+    if (access == Access.Owner) store[doc.id]?.let { ShareRow(activity, it) }
     val give = @Composable {
-        Unfold("Поделиться", if (online && access == Access.Owner) "PDF, картинка, ссылка" else "PDF, картинка", giving, { giving = it }) {
+        Unfold("Поделиться файлом", "PDF, картинка", giving, { giving = it }) {
             SheetRow(DotIcons.Share, "Поделиться PDF", "Все листы одним файлом", { share("application/pdf") { Export.pdf(activity, store, doc.id) } })
             SheetRow(DotIcons.Download, "Поделиться картинкой", if (doc.canvas) null else "Текущий лист", { doc.pages.getOrNull(page)?.let { at -> share("image/png") { Export.picture(activity, store, doc.id, at.info.id) } } })
-            // Ссылка живёт на сервере: появляется, когда тетрадь туда дошла.
-            if (online && access == Access.Owner) SheetRow(DotIcons.Team, "Открыть другому", "Ссылка: смотреть, комментировать или рисовать вместе", { MainActivity.open(activity, "/ink/${doc.id}?pane=access") })
         }
     }
     val past = @Composable {
         if (online && access >= Access.Comment) SheetRow(DotIcons.Talk, "Комментарии", "К месту на листе: ваши и тех, кому открыто", comment)
         if (online) SheetRow(DotIcons.History, "История листа", "Посмотреть прошлый вид" + (if (doc.closed) "" else " и вернуть его"), { open(Window.History) })
     }
-    if (doc.closed) { past(); give(); SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист", hide); return@Sheet }
+    val about = @Composable {
+        VersionRow(activity.application as QubiteApp)
+        SheetRow(DotIcons.Loupe, "Для разработки", "Показать программе свои щипки, чтобы она понимала их лучше", { LabActivity.open(activity) })
+    }
+    if (doc.closed) { past(); give(); SheetRow(DotIcons.EyeOff, "Спрятать панели", "Останется только лист", hide); about(); return@Sheet }
     SheetRow(DotIcons.Paper, "Бумага", if (doc.canvas) "Клетка, цвет, своя основа" else "Клетка, поля, цвет, размер, своя основа", { open(Window.Paper) })
     if (!doc.canvas) SheetRow(DotIcons.Sheets, "Все листы", "Переставить, скопировать, корзина", { open(Window.Pages) })
     past()
@@ -544,12 +561,13 @@ private fun More(
         QText("Главные: кисти за одной кнопкой, остальное — в «Инструментах». Зажмите кнопку, ведите и отпустите на нужном.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
         SheetRow(DotIcons.Pen, "Кнопка пера и жесты", "И проверка нажима, наклона, задержки", { open(Window.Pen) })
         QSwitch("Тёмная бумага", "Только на этом устройстве, чернила посветлеют", settings.darkPaper) { settings.darkPaper = it; view.repaper() }
-        QSwitch("Рисовать пальцем", "Выключено — пальцы двигают лист", settings.fingerDraws) { settings.fingerDraws = it; settings.penSeen = true }
+        QSwitch("Рисовать пальцем", if (settings.fingerDraws) "Один палец рисует, двумя двигают лист" else "Сейчас пальцы двигают лист", settings.fingerDraws) { settings.fingerDraws = it; settings.penSeen = true }
         QSwitch("Ровные фигуры", "Замрите в конце линии, и она выровняется", settings.holdShapes) { settings.holdShapes = it }
         QSwitch("Обвёл и задержал — выделилось", "Без лассо: обведите написанное и замрите", settings.loopSelects) { settings.loopSelects = it }
         QSwitch("Зачеркнул — стёрлось", null, settings.scribbleErases) { settings.scribbleErases = it }
         QSwitch("Считать на листе", "Пример и «=» — ответ допишется сам, вашим почерком", settings.counts) { settings.counts = it }
     }
+    about()
     QText("Перо — из открытого проекта Folio (Allient, Apache 2.0).", QText.small, c.dim, Modifier.padding(top = 12.dp))
 }
 

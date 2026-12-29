@@ -41,7 +41,9 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         val boxes = line.map { it.tight }; val tallest = boxes.maxOf { it.height }
         // Одно тире или подчёркивание: ни у одного штриха нет высоты, мерить строку нечем.
         if (tallest <= 0f) return null
-        val tall = boxes.filter { it.height > tallest * .35f }; val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
+        // Показатель степени меньше и стоит выше соседа: ни роста цифр, ни низа строки по нему не меряют.
+        val grown = boxes.filter { it.height > tallest * .35f }
+        val tall = grown.filterNot { b -> grown.any { abs(it.cx - b.cx) < tallest * 2 && b.height < it.height * .85f && it.bottom - b.bottom > it.height * .42f } }.ifEmpty { grown }; val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
         // Строка бывает наклонной: верх и низ у каждого места свои — по ближним высоким знакам.
         fun level(at: Float, of: (Box) -> Float): Float { var sum = 0f; var weight = 0f; for (b in tall) { val d = (at - b.cx) / (high * 2); val w = exp(-d * d) + 1e-6f; sum += w * of(b); weight += w }; return sum / weight }
         val ways = Array(m + 1) { ArrayList<Way>() }; ways[0] += Way("", 0f, null)
@@ -113,7 +115,8 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             if (cost > LIMIT) continue
             // Дробная черта наклонена сильнее единицы.
             if (sign == '/' && (part.size > 1 || box.width < box.height * .4f)) continue
-            out += Sign(if (raised && (sign.isDigit() || sign in names)) "^$sign" else sign.toString(), cost + short)
+            // Цифры показателя — надстрочные: стоят подряд — это одно число, 2¹², а не степень степени.
+            out += Sign(if (raised && sign.isDigit()) UP[sign - '0'].toString() else if (raised && sign in names) "^$sign" else sign.toString(), cost + short)
         }
         return out.sortedBy { it.cost }.take(7)
     }
@@ -151,13 +154,15 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
     /** Что за чем не пишут. */
     private fun rule(text: String, next: String, whole: Boolean): Float {
         if (next.isEmpty()) return 0f
-        val last = text.lastOrNull() ?: return if (next[0] in "·:/=,^)") .8f else 0f
-        val c = next[0]
+        val c = next[0]; val power = c == '^' || c in UP
+        val last = text.lastOrNull() ?: return if (power || c in "·:/=,)") .8f else 0f
         return when {
-            last == '=' -> if (!whole) 1.2f else if (c in "+·:/=,^)") .8f else 0f
+            last == '=' -> if (!whole) 1.2f else if (power || c in "+·:/=,)") .8f else 0f
             c == ',' -> if (last.isDigit() && ',' !in text.takeLastWhile { it.isDigit() || it == ',' }) 0f else .8f
             last == ',' -> if (c.isDigit()) 0f else .8f
-            c == '^' -> if (last.isLetterOrDigit() || last == ')') .1f else .8f
+            power -> if (last in UP && c in UP) 0f else if (last.isLetterOrDigit() || last == ')') .1f else .8f
+            // После показателя цифра на строку уже не встаёт.
+            last in UP && c.isDigit() -> .8f
             c in "+−·:/=)" -> if (last in "+−·:/(") .8f else 0f
             else -> 0f
         }
@@ -189,6 +194,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         }
 
         private const val DIGITS = "0123456789"
+        private const val UP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
         /** В тетради умножают точкой: крестик — почти всегда плюс, и умножением он читается, только если наклонён точно как «×». */
         private const val RARE = .24f
         private const val MOST = 60

@@ -418,11 +418,18 @@
   justify-items: start;
 }
 .ink-history-pages {
-  max-width: 100%;
-  overflow-x: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ink-history-pages span {
+  min-width: 13ch;
+  text-align: center;
 }
 .ink-versions {
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, var(--ink-thumb));
 }
 .ink-versions li {
   display: grid;
@@ -430,10 +437,12 @@
   font-size: 13px;
   justify-items: start;
 }
+/* Рамка — тенью: обычная отняла бы у картинки две точки, и строчки снова рябили бы. */
 .ink-versions img {
   display: block;
-  width: 100%;
-  border: 1px solid var(--q-line);
+  width: var(--ink-thumb);
+  height: auto;
+  box-shadow: 0 0 0 1px var(--q-line);
   border-radius: 8px;
   background: var(--q-paper);
 }

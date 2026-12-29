@@ -274,6 +274,8 @@ function CardMenu({
   onChange: () => void;
 }) {
   const edit = useInkEdit(item, folders, onChange);
+  const navigate = useNavigate();
+  const { id } = item;
   return (
     <>
       <Menu
@@ -281,7 +283,18 @@ function CardMenu({
         variant="quiet"
         label={`Ещё: ${item.title}`}
         align="end"
-        items={edit.items}
+        items={[
+          ...(item.access === 'owner' && !item.trashed_at
+            ? [
+                {
+                  label: 'Открыть другому',
+                  icon: 'team' as const,
+                  onPick: () => void navigate({ href: `/ink/${id}?pane=access` }),
+                },
+              ]
+            : []),
+          ...edit.items,
+        ]}
       />
       {edit.sheets}
     </>

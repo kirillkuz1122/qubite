@@ -20,7 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.hand.Note
-import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.math.Solve
 import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.model.Box
@@ -209,7 +208,11 @@ class Agent(private val context: Context, private val store: InkStore, private v
         }
     }
     /** Напечатать на листе: под тем, о чём спрашивали. */
-    fun print(text: String) { cut?.let { view.insertText(it.page, it.area, readable(text)) } ?: view.free()?.let { (page, under) -> view.insertText(page, under, readable(text)) } }
+    fun print(text: String) {
+        // Ограда кода на листе ни к чему: там остаётся только сама схема.
+        val clean = readable(text.lines().filterNot { it.trimStart().startsWith("```") }.joinToString("\n"))
+        cut?.let { view.insertText(it.page, it.area, clean) } ?: view.free()?.let { (page, under) -> view.insertText(page, under, clean) }
+    }
 
     // ------------------------------------------------------------ задачи с местом на листе
 

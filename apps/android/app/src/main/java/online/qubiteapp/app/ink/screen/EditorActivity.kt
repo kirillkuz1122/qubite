@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
+import online.qubiteapp.app.dev.GestureTape
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkSettings
@@ -211,6 +212,7 @@ class EditorActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (!::view.isInitialized || topic != null) return
+        view.tape = if (InkSettings.of(this).tapes) GestureTape(application as QubiteApp, resources.displayMetrics.density) else null
         live.start()
         // Сколько комментариев ждут ответа — видно на кнопке; нет сети — кнопка просто без числа.
         if (store[doc.id]?.created == true) lifecycleScope.launch { comments.load() }
@@ -219,7 +221,7 @@ class EditorActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!::view.isInitialized) return
-        view.finish()
+        view.finish(); view.tape?.flush()
         live.stop()
         if (topic != null) return
         val saved = doc.flush(); val id = doc.id
