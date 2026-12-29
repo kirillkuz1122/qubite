@@ -492,7 +492,14 @@ async fn ink_tidy_guards_stale_young_empty_and_agent_reverted() {
     // 3. Автопереименование откачено через ленту Агента, потом человек дал своё имя:
     //    /ink/tidy/undo должен вернуть 409 и НЕ затереть новое имя.
     create_notebook(&mut me, address, nb_auto, "Тетрадь, 29 декабря").await;
-    put_page(&mut me, address, nb_auto, b"strokes", "Матрицы и определитель").await;
+    put_page(
+        &mut me,
+        address,
+        nb_auto,
+        b"strokes",
+        "Матрицы и определитель",
+    )
+    .await;
     let run_auto = me
         .post_json(address, "/api/v1/ink/tidy/run", json!({}))
         .await;
