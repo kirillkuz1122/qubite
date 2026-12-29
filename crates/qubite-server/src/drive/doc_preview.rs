@@ -743,6 +743,9 @@ fn extract_xml_text(xml: &[u8], break_tags: &[&str]) -> String {
                 tag_buf.push(ch);
             }
         } else if !skip_style {
+            if out.len() + raw_buf.len() >= 8192 {
+                break;
+            }
             raw_buf.push(ch);
         }
     }
@@ -761,9 +764,8 @@ fn unescape_xml(input: &str) -> String {
     while let Some(pos) = rest.find('&') {
         out.push_str(&rest[..pos]);
         rest = &rest[pos + 1..];
-        if let Some(semi) = rest.find(';')
-            && semi <= 12
-        {
+        let prefix = &rest.as_bytes()[..rest.len().min(13)];
+        if let Some(semi) = prefix.iter().position(|&b| b == b';') {
             let entity = &rest[..semi];
             let decoded = match entity {
                 "amp" => Some('&'),
