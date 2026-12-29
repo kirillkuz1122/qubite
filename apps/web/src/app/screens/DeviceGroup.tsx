@@ -33,7 +33,7 @@ const subscribe = (changed: () => void) => {
 };
 const snapshot = () => androidApp()?.device?.() ?? '';
 
-const whatNow = ({ version, latest, step, part, problem }: AppUpdate): string => {
+const whatNow = ({ version, latest, step, part, ready, problem }: AppUpdate): string => {
   if (problem) return problem;
   switch (step) {
     case 'asking':
@@ -41,7 +41,7 @@ const whatNow = ({ version, latest, step, part, problem }: AppUpdate): string =>
     case 'fresh':
       return `версия ${version}, новее нет`;
     case 'found':
-      return `стоит ${version}, вышла ${latest}`;
+      return ready ? `${latest} скачана: осталось поставить` : `стоит ${version}, вышла ${latest}`;
     case 'loading':
       return `скачиваю ${latest}: ${Math.round(part * 100)}%`;
     case 'installing':
@@ -51,6 +51,9 @@ const whatNow = ({ version, latest, step, part, problem }: AppUpdate): string =>
   }
 };
 
+const apkOf = (version: string) =>
+  `https://github.com/kirillkuz1122/qubite/releases/download/android-v${version}/qubite-${version}-arm64-v8a.apk`;
+
 /** Новая версия одной кнопкой: приложение само скачает и поставит её, на GitHub ходить не нужно. */
 function AppVersion({ app, now }: { app: QubiteAndroid; now: AppUpdate }) {
   const busy = now.step === 'asking' || now.step === 'loading' || now.step === 'installing';
@@ -58,10 +61,16 @@ function AppVersion({ app, now }: { app: QubiteAndroid; now: AppUpdate }) {
     <div className="set" data-obj="set-app">
       <span className="lbl" aria-live="polite">
         Приложение Qubite<small>{whatNow(now)}</small>
+        {/* До 0.2.50 кнопка на Xiaomi не срабатывает: там выручает обычное скачивание в браузере. */}
+        {now.latest && now.ready === undefined && (
+          <a className="set-file" href={apkOf(now.latest)} target="_blank" rel="noreferrer">
+            Не ставится? Скачать файлом
+          </a>
+        )}
       </span>
       {now.latest && !busy ? (
         <Button size="sm" variant="fill" onClick={() => app.installUpdate?.()}>
-          Обновить
+          {now.ready ? 'Поставить' : 'Обновить'}
         </Button>
       ) : (
         <Button size="sm" disabled={busy} onClick={() => app.checkUpdate?.()}>
@@ -72,16 +81,17 @@ function AppVersion({ app, now }: { app: QubiteAndroid; now: AppUpdate }) {
   );
 }
 
-/** «Планшет»: что умеет само приложение. В браузере и в старом приложении блока нет. */
+/** «Планшет» или «Телефон»: что умеет само приложение. В браузере и в старом приложении блока нет. */
 export function DeviceGroup() {
   const json = useSyncExternalStore(subscribe, snapshot);
   const app = androidApp();
   if (!app || !json) return null;
   const device = JSON.parse(json) as DeviceState;
   const { apps, allowed } = device.phone;
+  const phone = Math.min(screen.width, screen.height) < 600;
   return (
     <>
-      <SecHead text="ПЛАНШЕТ" label="Планшет" />
+      <SecHead text={phone ? 'ТЕЛЕФОН' : 'ПЛАНШЕТ'} label={phone ? 'Телефон' : 'Планшет'} />
       <div className="group panel">
         {device.app && <AppVersion app={app} now={device.app} />}
         <div className="set" data-obj="set-notices">
@@ -96,7 +106,7 @@ export function DeviceGroup() {
         </div>
         <div className="set" data-obj="set-phone-inbox">
           <span className="lbl">
-            Уведомления планшета во «Входящие»
+            Чужие уведомления во «Входящие»
             <small>
               {apps === 0
                 ? 'выберите приложения: их уведомления станут мыслями во «Входящих»'

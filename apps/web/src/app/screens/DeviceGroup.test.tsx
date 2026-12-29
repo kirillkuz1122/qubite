@@ -74,6 +74,11 @@ it('обновляет приложение одной кнопкой и пок�
 
   change({ ...quiet, latest: '0.2.30', step: 'found' });
   expect(screen.getByText('стоит 0.2.21, вышла 0.2.30')).toBeInTheDocument();
+  // старое приложение не умеет ставить на Xiaomi — рядом обычная ссылка на файл
+  expect(screen.getByRole('link', { name: /Скачать файлом/ })).toHaveAttribute(
+    'href',
+    expect.stringMatching(/android-v0\.2\.30\/qubite-0\.2\.30-arm64-v8a\.apk$/),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Обновить' }));
   expect(bridge.installUpdate).toHaveBeenCalled();
 
@@ -82,6 +87,12 @@ it('обновляет приложение одной кнопкой и пок�
   expect(screen.queryByRole('button', { name: 'Обновить' })).toBeNull();
 
   // Связь пропала: видно почему, и можно нажать ещё раз.
+  // Android показал своё окно, а человек передумал: качать второй раз не нужно
+  change({ ...quiet, latest: '0.2.30', step: 'found', part: 1, ready: true });
+  expect(screen.getByText('0.2.30 скачана: осталось поставить')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Поставить' })).toBeEnabled();
+  expect(screen.queryByRole('link', { name: /Скачать файлом/ })).toBeNull();
+
   change({ ...quiet, latest: '0.2.30', step: 'found', problem: 'Не скачалось: проверьте связь' });
   expect(screen.getByText('Не скачалось: проверьте связь')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Обновить' })).toBeEnabled();
