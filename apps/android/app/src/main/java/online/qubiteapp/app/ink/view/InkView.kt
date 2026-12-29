@@ -775,12 +775,12 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun isMouse(e: MotionEvent, i: Int) = e.getToolType(i) == MotionEvent.TOOL_TYPE_MOUSE
 
     /** Запись касаний для разработки; null — выключена. */
-    var tape: GestureTape? = null
+    var record: GestureTape? = null
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         handle(e)
-        tape?.touch(e)
+        record?.touch(e)
         return true
     }
 
@@ -827,7 +827,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (isPen(event, 0)) {
-            proximity.hovered(event.eventTime); gazeAt(event); tape?.hover(event)
+            proximity.hovered(event.eventTime); gazeAt(event); record?.hover(event)
             hover = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else event.x to event.y
             if (settings.tool.traces) postInvalidateOnAnimation()
             val down = event.buttonState and PEN_BUTTONS != 0
@@ -989,7 +989,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         pinched = true; tapMoved = true
         // Рядом перо, а копировать или вставлять нечего — скорее всего, это легла ладонь: молчим.
         if (doc.closed || careful && held(pull > 0).isEmpty()) return
-        tape?.said(if (pull > 0) "paste" else "copy")
+        record?.said(if (pull > 0) "paste" else "copy")
         if (pull > 0) paste(trio.x, trio.y) else copyOut()
     }
 
