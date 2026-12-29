@@ -8,6 +8,7 @@ import online.qubiteapp.app.dev.Frame
 import online.qubiteapp.app.dev.Gesture
 import online.qubiteapp.app.ink.screen.fenced
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,6 +30,14 @@ class GestureTest {
         val pen = listOf(Frame(-40, 'h', -1, emptyList()))
         assertTrue(kotlin.math.abs(fingers(3, 100f, 125f, before = pen).judge()) < 1); assertTrue(fingers(3, 60f, 160f, before = pen).judge() >= 1)
         assertEquals("ладонь", 0f, fingers(3, 60f, 160f, before = pen, spot = 150f).judge(), 0f)
+    }
+
+    /** Как в записях с планшета Lenovo: два пальца, пара кадров и отмена без единого пальца. */
+    @Test fun gestureTakenByTheTabletIsKnown() {
+        val whole = fingers(3, 200f, 90f); val two = whole.frames.filter { it.what == 'd' }.take(2)
+        fun taken(ms: Int) = Gesture(two + Frame(20, 'm', 0, two[1].fingers) + Frame(ms, 'c', 0, listOf(Finger(0, 0f, 0f, 0f, 1f, 0))))
+        assertTrue(taken(28).stolen!!.apart > 100f); assertEquals("сам жест до листа не дошёл", 0f, taken(28).judge(), 0f)
+        assertNull("отменило перо", taken(300).stolen); assertNull("дошёл целиком", whole.stolen)
     }
 
     @Test fun gestureIsKeptAsItWas() {

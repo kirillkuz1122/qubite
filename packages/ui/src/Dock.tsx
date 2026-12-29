@@ -323,6 +323,7 @@ export function Dock<T extends string>({
           item={it}
           on={it.id === current && !edit}
           carried={it.id === padState.lifted?.item.id}
+          away={open}
           label={edit && it.id !== MORE ? `${it.label}: убрать из дока` : it.label}
           setRef={(el) => {
             if (el) btns.current.set(it.id, el);
@@ -330,8 +331,7 @@ export function Dock<T extends string>({
           }}
           onClick={() => {
             if (dragged.current) return; // раздел уже выбран жестом
-            if (open) onOpenChange(false);
-            else if (it.id === MORE) onPad?.(!pad);
+            if (it.id === MORE) onPad?.(!pad);
             else if (edit) {
               const ids = chosen.map((one) => one.id);
               onArrange?.(arranged(ids, it.id, null, DOCK_MAX));
@@ -430,12 +430,15 @@ function DockButton({
   item,
   on,
   carried,
+  away,
   label,
   setRef,
   onClick,
 }: {
   item: NavItem;
   on: boolean;
+  /** Строка Command вытолкнула разделы за край экрана. */
+  away: boolean;
   /** Раздел в руке: здесь его место. */
   carried: boolean;
   label: string;
@@ -452,6 +455,7 @@ function DockButton({
       }}
       type="button"
       className={on ? 'q-navb q-on' : 'q-navb'}
+      inert={away}
       aria-label={label}
       aria-current={on ? 'page' : undefined}
       data-nav-target={item.id}

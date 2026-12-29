@@ -13,18 +13,44 @@ export interface TourNow {
   command: boolean;
 }
 
-/** Что было в начале шага и что с тех пор случилось. */
+/** Что было в начале шага и что с тех пор случилось; `done` — жест получился. */
 export interface TourLog {
   start: TourNow;
   pad: boolean;
   shade: boolean;
   command: boolean;
   back: boolean;
+  done: boolean;
+}
+
+export const freshLog = (now: TourNow): TourLog => ({
+  start: now,
+  pad: false,
+  shade: false,
+  command: false,
+  back: false,
+  done: false,
+});
+
+/** Дописать в журнал то, что на экране сейчас. Нового нет — тот же журнал. */
+export function noticed(log: TourLog, now: TourNow, step: PhoneStep): TourLog {
+  const next = {
+    ...log,
+    pad: log.pad || now.pad,
+    shade: log.shade || now.shade,
+    command: log.command || now.command,
+  };
+  next.done ||= step.done(now, next);
+  return (['pad', 'shade', 'command', 'done'] as const).every((key) => next[key] === log[key])
+    ? log
+    : next;
 }
 
 export interface PhoneStep {
   title: string;
   text: string;
+  /** Карточка внизу экрана: жест идёт сверху, и она не должна стоять под пальцем. */
+  low?: boolean;
   /** Путь пальца-подсказки по экрану; одна точка — палец держит на месте. */
   path: () => Point[];
   done: (now: TourNow, log: TourLog) => boolean;
@@ -58,9 +84,10 @@ export const PHONE: PhoneStep[] = [
   {
     title: 'Шторка',
     text: 'Смахни страницу вниз — выйдут уведомления. Обратно вверх или мимо — спрячутся.',
+    low: true,
     path: () => [
-      { x: innerWidth / 2, y: innerHeight * 0.16 },
-      { x: innerWidth / 2, y: innerHeight * 0.62 },
+      { x: innerWidth / 2, y: innerHeight * 0.14 },
+      { x: innerWidth / 2, y: innerHeight * 0.5 },
     ],
     done: (now, log) => log.shade && !now.shade,
   },
@@ -108,7 +135,7 @@ export interface WideStep {
 export const WIDE_STEPS: WideStep[] = [
   {
     title: 'Command',
-    text: 'Ctrl K из любого места. Пиши сюда всё подряд: дело, мысль, вопрос. Qubite сам разложит, а микрофон справа запишет голосом.',
+    text: 'Ctrl K из любого места. Пиши сюда всё подряд: дело, мысль, вопрос. Qubite сам разложит. Оранжевая кнопка запишет голосом.',
     at: '.pc-cmd',
   },
   {

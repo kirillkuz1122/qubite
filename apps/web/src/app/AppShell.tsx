@@ -6,7 +6,6 @@
 import { loop, MASS } from '@qubite/motion';
 import { docList } from '@qubite/sync-client';
 import {
-  Button,
   COMMAND_COLOR,
   COMMAND_OWNER,
   CommandSuggest,
@@ -51,13 +50,14 @@ import { installHandwriting } from './hand';
 import { canGoBackInApp } from './app-history';
 import { CommandChat } from './CommandChat';
 import { useCommandChat } from './use-command-chat';
-import { CommandField, useCommandAction } from './CommandField';
+import { CommandField } from './CommandField';
+import { useCommandAction } from './command-action';
 import { dockOf, loadDock, saveDock } from './dock';
 import { useFinds } from './finds';
 import { CommandVoiceNote } from './VoiceCapture';
 import { useVoice } from './voice-context';
 import { ShellCtx, type ShellApi } from './context';
-import { plural, dayLabel, isoWeek, weekLabel, type SectionId } from './data';
+import { plural, dayLabel, isoWeek, weekLabel } from './data';
 import { SECTIONS, type ShellSectionId } from './sections';
 import { AgentScreen } from './screens/Agent';
 import { CalendarScreen } from './screens/Calendar';
@@ -345,6 +345,7 @@ export function AppShell() {
   const [value, setValue] = useState('');
   const [open, setOpen] = useState(false);
   const [pad, setPad] = useState(false);
+  const [held, setHeld] = useState(false);
   const [myDock, setMyDock] = useState(loadDock);
   const [focused, setFocused] = useState(false);
   /** пункт, выбранный стрелками; null — тот, что выбран сам */
@@ -405,7 +406,7 @@ export function AppShell() {
   const openCmd = useCallback(() => {
     if (!wide && !chat.open) setOpen(true);
     requestAnimationFrame(() => (chat.open ? chatInput : input).current?.focus());
-  }, [wide, chat.open]);
+  }, [wide, chat.open, setOpen]);
   useEffect(() => {
     write.current = openCmd;
   }, [openCmd]);
@@ -413,7 +414,7 @@ export function AppShell() {
     setOpen(false);
     change('');
     input.current?.blur();
-  }, [change]);
+  }, [change, setOpen]);
   const finish = () => {
     change('');
     setTimeout(() => (wide ? input.current?.blur() : closeCmd()), 120);
@@ -582,10 +583,12 @@ export function AppShell() {
   /* Зажал оранжевую кнопку — говоришь, отпустил — ушло; увёл палец — ничего не записано. */
   const talk = {
     start: () => {
+      setHeld(true);
       setOpen(true);
       voice.start('command', onVoiceSaved, onVoiceText);
     },
     end: (cancelled: boolean) => {
+      setHeld(false);
       if (!cancelled && voiceNow.current.phase === 'recording') {
         voice.stop();
         return;
@@ -620,6 +623,7 @@ export function AppShell() {
       busy={chat.busy}
       onChange={change}
       onKeyDown={onKey}
+      held={held}
       {...(wide ? { action } : {})}
       onFocus={() => {
         setFocused(true);
@@ -630,8 +634,9 @@ export function AppShell() {
         setFocused(false);
         setTimeout(() => {
           if (voiceNow.current.phase !== 'idle') return;
+          // Ушли из пустой строки — она сворачивается, а выбранный чип не ждёт следующего раза.
           if (!input.current?.value && document.activeElement !== input.current && !wide)
-            setOpen(false);
+            closeCmd();
         }, 150);
       }}
     />
@@ -815,7 +820,8 @@ export function AppShell() {
             setMyDock(ids);
             saveDock(ids);
           }}
-          onTalk={chat.open || chat.busy ? undefined : talk}
+          // Уже напечатано — кнопка отправляет: голос стёр бы текст.
+          onTalk={chat.open || chat.busy || splitKind(value).text ? undefined : talk}
           open={open && !wide && !chat.open}
           onOpenChange={(o) => (o ? openCmd() : closeCmd())}
           action={action}
@@ -859,7 +865,7 @@ const MODULES: ShellSectionId[] = ['pult'];
 const HELPER_NAME = { elik: 'Элик', proto: 'Прото', neit: 'Нейт', foti: 'Фоти' } as const;
 
 /** Пункт раздела, который сейчас виден (на ПК — в боковой панели, на телефоне — в капле). */
-function visibleTarget(id: SectionId): Element | null {
+function visibleTarget(id: ShellSectionId): Element | null {
   const all = document.querySelectorAll<HTMLElement>(`[data-nav-target="${id}"]`);
   for (const el of all) if (el.offsetParent !== null || el.getClientRects().length) return el;
   // на телефоне раздел может лежать на панели «Ещё» — точка летит в её кнопку

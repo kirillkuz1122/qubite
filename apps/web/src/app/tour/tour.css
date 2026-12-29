@@ -37,8 +37,11 @@
 .tour-top {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-height: 44px;
+}
+/* место под клюв Элика уже есть в его холсте */
+.tour-top canvas:first-child {
+  margin-right: -8px;
 }
 .tour-act {
   display: flex;
@@ -79,6 +82,11 @@
   margin-inline: auto;
   translate: 0 -50%;
   animation: tour-in 0.3s ease both;
+}
+.tour-low {
+  top: auto;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 80px);
+  translate: none;
 }
 .tour-wide {
   position: fixed;

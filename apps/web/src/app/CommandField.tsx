@@ -1,8 +1,7 @@
 import { IconButton, Swap, type DockAction } from '@qubite/ui';
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { splitKind } from './command';
-import type { VoiceSaved } from './inbox-context';
-import { CommandVoiceLive, micLabel } from './VoiceCapture';
+import { CommandVoiceLive } from './VoiceCapture';
 import { useVoice } from './voice-context';
 
 /** Поле или запись голоса: запись въезжает справа, поле возвращается слева. */
@@ -21,46 +20,11 @@ export interface CommandFieldProps {
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
   onFocus: () => void;
   onBlur: () => void;
+  /** Говорят, пока держат оранжевую кнопку. */
+  held?: boolean;
   /** Кнопка в конце строки; на телефоне её роль у оранжевой кнопки дока. */
   action?: DockAction;
   busy?: boolean;
-}
-
-/**
- * Что делает кнопка строки Command (D-1236): пусто — записать голосом, есть текст — отправить,
- * идёт запись — остановить.
- */
-export function useCommandAction({
-  value,
-  busy,
-  onSend,
-  onSaved,
-  onText,
-}: {
-  value: string;
-  busy: boolean;
-  onSend: () => void;
-  onSaved: (saved: VoiceSaved) => void;
-  onText: ((text: string) => void) | undefined;
-}): DockAction {
-  const voice = useVoice();
-  if (voice.phase !== 'idle') {
-    const recording = voice.phase === 'recording';
-    return {
-      icon: recording ? 'stop' : 'mic',
-      label: micLabel(voice),
-      onClick: voice.stop,
-      disabled: !recording,
-    };
-  }
-  return splitKind(value).text.trim()
-    ? { icon: 'send', label: 'Отправить', onClick: onSend, disabled: busy }
-    : {
-        icon: 'mic',
-        label: micLabel(voice),
-        onClick: () => voice.start('command', onSaved, onText),
-        disabled: busy,
-      };
 }
 
 /** Содержимое строки Command: поле, а пока идёт запись голоса — таймер и «Отменить». */
@@ -75,6 +39,7 @@ export function CommandField({
   onKeyDown,
   onFocus,
   onBlur,
+  held = false,
   action,
   busy = false,
 }: CommandFieldProps) {
@@ -97,7 +62,7 @@ export function CommandField({
     <>
       <Swap view={live ? 'voice' : 'text'} order={VIEWS} className="cmd-swap">
         {live ? (
-          <CommandVoiceLive wide={wide} />
+          <CommandVoiceLive wide={wide} held={held} />
         ) : (
           <>
             {wide && <span className="q-caret" aria-hidden="true" />}

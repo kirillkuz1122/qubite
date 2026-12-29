@@ -153,7 +153,14 @@ function mount(board: ProjectBoard | null = TWO_COLUMNS, settings = false) {
     };
     return (
       <ShellCtx.Provider
-        value={{ cheer: vi.fn(), fly: vi.fn(), go: vi.fn(), write: vi.fn(), wide: false }}
+        value={{
+          cheer: vi.fn(),
+          fly: vi.fn(),
+          go: vi.fn(),
+          write: vi.fn(),
+          tour: vi.fn(),
+          wide: false,
+        }}
       >
         <PlannerCtx.Provider value={planner}>
           {settings ? (

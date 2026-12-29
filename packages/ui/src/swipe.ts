@@ -15,6 +15,8 @@ export interface SwipeOptions {
   /** Последний предок, прокрутку которого учитываем. Шапка может исключить сам лист. */
   scrollBoundary?: (target: Element) => Element | null;
   filter?: (event: PointerEvent, target: Element) => boolean;
+  /** Жест можно начать и с поля ввода: поперёк строки в нём ничего не выделяют. */
+  overText?: boolean;
   onStart: () => void;
   /** Смещение в сторону жеста в px. Для 'both' — смещение по оси со знаком. */
   onMove: (distance: number) => void;
@@ -196,7 +198,7 @@ export function swipe(el: HTMLElement, options: SwipeOptions): () => void {
       event.button !== 0 ||
       (event.pointerType !== 'touch' && event.pointerType !== 'pen') ||
       !(target instanceof Element) ||
-      target.closest(TEXT_ENTRY) ||
+      (!options.overText && target.closest(TEXT_ENTRY)) ||
       window.getSelection()?.isCollapsed === false ||
       (options.filter && !options.filter(event, target))
     ) {

@@ -34,6 +34,16 @@ export interface SheetProps {
 
 /** Вытянул шторку на столько, px, — дальше она откроется сама. */
 const PULLED = 88;
+/** Держит палец на месте дольше — он берёт карточку или выделяет текст, а не тянет шторку. */
+const PULL_HOLD_MS = 280;
+
+/** Палец по вертикали ведёт сам элемент (холст, карточка в руке): прокрутку браузеру он не отдал. */
+function ownsVertical(target: Element, page: Element): boolean {
+  for (let el: Element | null = target; el && el !== page; el = el.parentElement) {
+    if (!/auto|manipulation|pan-y/.test(getComputedStyle(el).touchAction || 'auto')) return true;
+  }
+  return false;
+}
 
 const FOCUSABLE =
   'a[href], button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [tabindex]';
@@ -165,7 +175,13 @@ export function Sheet({
     return swipe(page, {
       axis: 'y',
       direction: top ? 1 : -1,
-      filter: () => !document.querySelector('.q-sheet-wrap'),
+      overText: true,
+      startWithinMs: PULL_HOLD_MS,
+      filter: (_event, target) =>
+        !document.querySelector('.q-sheet-wrap') &&
+        !ownsVertical(target, page) &&
+        // В поле, где сейчас пишут, палец двигает каретку.
+        !target.closest(':focus, [contenteditable]:not([contenteditable="false"])'),
       onStart: () => {
         drawn.current = 0;
         setPulling(true);

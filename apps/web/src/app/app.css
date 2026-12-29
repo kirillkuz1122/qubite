@@ -2935,6 +2935,12 @@ html[data-motion='less'] .rec-dot {
 .voice-live-cancel {
   flex: none;
 }
+.voice-live-hint {
+  flex: none;
+  padding-right: 8px;
+  color: var(--q-mute);
+  font-size: 13px;
+}
 /* ошибка записи из Command — над строкой, строку не закрывает */
 .voice-toast {
   position: fixed;

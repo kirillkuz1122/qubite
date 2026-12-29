@@ -47,3 +47,11 @@ export function useElapsed(started: number, on: boolean): number {
   }, [on]);
   return on ? Math.max(0, now - started) : 0;
 }
+
+/** Что сделает кнопка микрофона сейчас. */
+export function micLabel(v: Pick<VoiceApi, 'phase'>): string {
+  if (v.phase === 'recording') return 'Остановить и отправить';
+  if (v.phase === 'sending') return 'Запись сохраняется';
+  if (v.phase === 'asking') return 'Ждём разрешения на микрофон';
+  return 'Записать голосом';
+}

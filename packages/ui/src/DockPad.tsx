@@ -90,6 +90,8 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
       timer: number;
       /** Что делает палец: ещё не ясно, ведёт по плиткам, несёт раздел. */
       mode: 'wait' | 'slide' | 'carry';
+      /** Кнопка под пальцем. */
+      button: HTMLElement;
       /** Раздел, с которого начали: его можно взять в руку. */
       from: T | null;
       /** Хоть раз был на плитке: отпустил потом мимо — передумал. */
@@ -112,7 +114,7 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
     function grab(id: number) {
       swallow = true;
       try {
-        host!.setPointerCapture(id);
+        host!.setPointerCapture?.(id);
       } catch {
         // Слушатели окна ведут палец и без захвата.
       }
@@ -160,7 +162,7 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
       if (!was) return null;
       press = null;
       window.clearTimeout(was.timer);
-      if (host!.hasPointerCapture(was.id)) host!.releasePointerCapture(was.id);
+      if (host!.hasPointerCapture?.(was.id)) host!.releasePointerCapture(was.id);
       setHot(null);
       setLifted(null);
       return was;
@@ -179,9 +181,12 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
         const dx = x - press.x;
         const dy = y - press.y;
         if (Math.hypot(dx, dy) < SLOP) return;
-        if (editing.current) carry();
+        if (editing.current) {
+          if (press.from === null) stop();
+          else carry();
+        }
         // Панель уже открыта — палец просто ведут по плиткам. Вбок от дока — тащат его подсветку.
-        else if (live.current.open || dy <= -PULL) slide();
+        else if (live.current.open || (live.current.enabled && dy <= -PULL)) slide();
         else if (Math.abs(dx) > -dy) stop();
       }
       if (press?.mode === 'carry') {
@@ -201,6 +206,12 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
       if (event.pointerId !== press?.id) return;
       const choice = press.mode === 'slide' ? under(event.clientX, event.clientY) : null;
       const was = stop();
+      if (was?.mode === 'wait' && event.pointerType !== 'mouse') {
+        // После долгого жеста браузер телефона может не прислать следующий click: нажимаем сами,
+        // а его, если придёт, пропускаем.
+        swallow = true;
+        was.button.click();
+      }
       if (was?.mode !== 'slide') return;
       if (choice !== null || was.touched) live.current.onOpen(false);
       if (choice !== null) live.current.onPick(choice);
@@ -218,13 +229,18 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
         const from = (tile?.dataset.pad ?? (editing.current ? nav?.dataset.navTarget : null)) as T;
         const takes = shown && !!onArrange && !!from && from !== 'more';
         const opens = !shown && ready && !!nav && event.pointerType !== 'mouse';
-        if (!takes && !opens) return;
+        const button = tile ?? nav;
+        if (!button || (event.pointerType === 'mouse' && !takes)) return;
         press = {
           id: event.pointerId,
           x: event.clientX,
           y: event.clientY,
-          timer: window.setTimeout(takes ? carry : slide, takes ? LIFT_MS : HOLD_MS),
+          timer:
+            takes || opens
+              ? window.setTimeout(takes ? carry : slide, takes ? LIFT_MS : HOLD_MS)
+              : 0,
           mode: 'wait',
+          button,
           from: takes ? from : null,
           touched: false,
           before: [],

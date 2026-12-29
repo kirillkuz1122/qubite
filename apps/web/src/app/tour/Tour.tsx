@@ -7,7 +7,7 @@ import { Button, Companion, DotText, Gang, type CompanionHandle, type NavItem } 
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TourKind } from './seen';
-import { ABOUT, PHONE, WIDE_STEPS, type Point, type TourLog, type TourNow } from './steps';
+import { ABOUT, PHONE, WIDE_STEPS, freshLog, noticed, type Point, type TourNow } from './steps';
 import './tour.css';
 
 /** Сколько радуемся, прежде чем показать следующий жест. */
@@ -80,7 +80,7 @@ function Card({
   next,
   happy = false,
   className,
-  style,
+  at,
   onNext,
   onEnd,
 }: {
@@ -92,7 +92,8 @@ function Card({
   /** Получилось: Элик прыгает, точка шага зеленеет. */
   happy?: boolean;
   className: string;
-  style?: React.CSSProperties;
+  /** Рядом с чем встать; без этого место задаёт класс. */
+  at?: DOMRect | null;
   onNext: () => void;
   onEnd: () => void;
 }) {
@@ -100,10 +101,15 @@ function Card({
   useEffect(() => {
     if (happy) elik.current?.jump();
   }, [happy]);
+  const box = useRef<HTMLElement>(null);
+  // Высота карточки зависит от текста: место считаем по настоящей, до отрисовки.
+  useLayoutEffect(() => {
+    if (box.current && at !== undefined) box.current.style.translate = beside(at, box.current);
+  }, [at, title, text]);
   return (
     <section
+      ref={box}
       className={`tour-card ${className}`}
-      style={style}
       role="dialog"
       aria-label={`Знакомство: ${title}`}
     >
@@ -142,22 +148,17 @@ function PhoneTour({
   onDone: () => void;
   onEnd: () => void;
 }) {
-  const [step, setStep] = useState(0);
-  const [happy, setHappy] = useState(false);
   const router = useRouter();
-  const fresh = (): TourLog => ({
-    start: now,
-    pad: false,
-    shade: false,
-    command: false,
-    back: false,
-  });
-  const log = useRef<TourLog | null>(null);
+  const [step, setStep] = useState(0);
+  const [log, setLog] = useState(() => freshLog(now));
   const current = PHONE[step]!;
+  /* Человек сам делает жест на настоящем экране — мы только замечаем, что вышло. */
+  const seen = noticed(log, now, current);
+  if (seen !== log) setLog(seen);
+  const happy = seen.done;
 
   const go = () => {
-    setHappy(false);
-    log.current = null;
+    setLog(freshLog(now));
     if (step + 1 < PHONE.length) setStep(step + 1);
     else onDone();
   };
@@ -165,24 +166,12 @@ function PhoneTour({
   useEffect(() => {
     latest.current = { go, now };
   });
-
-  /* Человек сам делает жест на настоящем экране — мы только замечаем, что вышло. */
-  useEffect(() => {
-    const seen = (log.current ??= fresh());
-    seen.pad ||= now.pad;
-    seen.shade ||= now.shade;
-    seen.command ||= now.command;
-    if (!happy && current.done(now, seen)) setHappy(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [now.section, now.pad, now.shade, now.command, step]);
   useEffect(
     () =>
       router.history.subscribe(({ action }) => {
-        if (action.type !== 'BACK' || !log.current) return;
-        log.current.back = true;
-        if (current.done(latest.current.now, log.current)) setHappy(true);
+        if (action.type === 'BACK') setLog((was) => ({ ...was, back: true }));
       }),
-    [router, current],
+    [router],
   );
   useEffect(() => {
     if (!happy) return;
@@ -193,7 +182,7 @@ function PhoneTour({
   return (
     <>
       <Card
-        className="tour-phone"
+        className={current.low ? 'tour-phone tour-low' : 'tour-phone'}
         title={happy ? 'Есть!' : current.title}
         text={current.text}
         step={step}
@@ -344,7 +333,7 @@ function WideTour({
       )}
       <Card
         className="tour-wide"
-        style={beside(box)}
+        at={box}
         title={section?.label ?? other?.title ?? ''}
         text={section ? (ABOUT[section.id] ?? '') : other?.text}
         step={step}
@@ -357,17 +346,21 @@ function WideTour({
   );
 }
 
-const CARD = { width: 340, height: 200, gap: 20 };
+const GAP = 20;
+const EDGE = 16;
 
-/** Место карточки у того, о чём рассказ: справа, а не помещается — слева или над ним. */
-function beside(box: DOMRect | null): React.CSSProperties {
-  if (!box) return { translate: `${(innerWidth - CARD.width) / 2}px ${innerHeight * 0.3}px` };
-  const right = box.right + CARD.gap;
-  const fits = right + CARD.width < innerWidth;
-  const left = box.left - CARD.gap - CARD.width;
-  const x = fits ? right : left > 0 ? left : box.left + (box.width - CARD.width) / 2;
-  const y = fits || left > 0 ? box.top + box.height / 2 - 60 : box.top - CARD.gap - CARD.height;
-  return {
-    translate: `${Math.max(16, x).toFixed(0)}px ${Math.max(16, Math.min(innerHeight - CARD.height - 16, y)).toFixed(0)}px`,
-  };
+/** Место карточки у того, о чём рассказ: справа, а не помещается — слева; у широкого — над ним. */
+function beside(target: DOMRect | null, card: HTMLElement): string {
+  const { offsetWidth: w, offsetHeight: h } = card;
+  let x = (innerWidth - w) / 2;
+  let y = (innerHeight - h) / 2;
+  if (target) {
+    const side = target.right + GAP + w < innerWidth ? target.right + GAP : target.left - GAP - w;
+    const wide = target.width > w || side < EDGE;
+    x = wide ? target.left + (target.width - w) / 2 : side;
+    y = wide ? target.top - GAP - h : target.top + target.height / 2 - h / 3;
+  }
+  const inside = (at: number, size: number, room: number) =>
+    Math.round(Math.max(EDGE, Math.min(room - size - EDGE, at)));
+  return `${inside(x, w, innerWidth)}px ${inside(y, h, innerHeight)}px`;
 }

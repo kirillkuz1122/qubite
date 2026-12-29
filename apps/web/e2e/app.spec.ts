@@ -62,16 +62,30 @@ test('мысль из Command долетает во «Входящие»', async
   await expect(screen.getByText('Элик: Мысль: бот для расписания')).toBeVisible();
 });
 
-test('«+» раскрывается в меню и подставляет команду', async ({ page }) => {
+test('чип над строкой говорит, что в ней пишут; команду «/д» человек не видит', async ({
+  page,
+}) => {
   await page.goto('/today');
   const input = await openCommand(page);
-  await page.getByRole('button', { name: 'Создать' }).click();
-  await page.getByRole('menuitem', { name: /Дело/ }).click();
-  await expect(input).toHaveValue('/д ');
-  await expect(page.getByRole('button', { name: 'Создать' })).toHaveAttribute(
-    'aria-expanded',
-    'false',
+  const chip = page.getByRole('radio', { name: 'Дело', exact: true });
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-checked', 'true');
+  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('placeholder', 'Что сделать и когда');
+  await expect(input).toBeFocused();
+  await input.fill('полить цветы');
+  await expect(page.getByRole('status').filter({ hasText: 'Дело' })).toContainText('Planner');
+  // стёр текст и нажал ещё раз — чип снят
+  await input.fill('');
+  await input.press('Backspace');
+  await expect(chip).toHaveAttribute('aria-checked', 'false');
+  // а набранная руками команда сама становится чипом
+  await input.pressSequentially('/м идея');
+  await expect(page.getByRole('radio', { name: 'Мысль', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
   );
+  await expect(input).toHaveValue('идея');
 });
 
 test('дело отмечается кольцом — счётчик и Planner видят это', async ({ page }) => {
@@ -113,6 +127,7 @@ test('настройки: тема и форма точки меняются и 
   await page.goto('/settings');
   await page.getByRole('radio', { name: 'Светлая' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('switch', { name: 'Закрепить ползунки' }).click();
   await page.getByRole('slider', { name: 'Форма точки' }).fill('0');
   await expect(page.locator('html')).toHaveCSS('--q-round', '0');
   await page.reload();
