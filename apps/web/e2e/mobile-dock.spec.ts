@@ -69,7 +69,7 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, `command-keyboard-${theme}`);
   });
 
-  test(`клавиатура (окно не меняется, iPhone): лист «Ещё» над клавиатурой, ${theme}`, async ({
+  test(`клавиатура (окно не меняется, iPhone): лист над клавиатурой, ${theme}`, async ({
     page,
   }) => {
     await mockSync(page);
@@ -88,13 +88,10 @@ for (const theme of ['light', 'dark'] as const) {
         vv.dispatchEvent(new Event('resize'));
       };
     });
-    await page.goto('/today');
+    await page.goto('/planner');
     await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
-    await page
-      .getByRole('navigation', { name: 'Разделы' })
-      .getByRole('button', { name: 'Ещё', exact: true })
-      .click();
-    const sheet = page.getByRole('dialog', { name: 'Ещё' });
+    await page.getByRole('button', { name: 'Новый проект' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Новый проект' });
     await expect(sheet).toBeVisible();
     await page.evaluate(() => (window as unknown as { __kb: (h: number) => void }).__kb(320));
     await expect

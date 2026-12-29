@@ -12,7 +12,6 @@ import { useFlip } from './flip';
 import { flyDot } from './fly';
 import { LookProvider } from './look';
 import { typewriter } from './media';
-import { PlusMenu } from './PlusMenu';
 import { Range } from './Range';
 import { Segmented } from './Segmented';
 import { SideNav } from './SideNav';
@@ -60,9 +59,8 @@ describe('оболочка: навигация', () => {
     expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute('aria-current', 'page');
     fireEvent.click(screen.getByRole('button', { name: 'Открыть Command' }));
     expect(screen.getByRole('navigation')).toHaveClass('q-open');
-    /* в раскрытой строке нажатие на раздел — закрыть строку, а не переходить */
-    fireEvent.click(screen.getByRole('button', { name: 'Docs' }));
-    expect(screen.getByRole('navigation')).not.toHaveClass('q-open');
+    /* строка вытолкнула разделы за край экрана: ни пальцем, ни с клавиатуры на них не попасть */
+    expect(screen.getByRole('button', { name: 'Docs', hidden: true })).toHaveAttribute('inert');
   });
 
   it('разделов прибавилось — у каждого своё место', () => {
@@ -94,9 +92,7 @@ describe('оболочка: Command', () => {
     const demo = (open: boolean) => (
       <LookProvider>
         <Dock items={ITEMS} current="today" onGo={() => {}} open={open} onOpenChange={() => {}}>
-          <PlusMenu onPick={() => {}} items={[{ value: '/д ', label: 'Дело', color: 'ink' }]} />
           <input className="q-cmd-input" aria-label="Строка Command" />
-          <button className="q-mic" type="button" aria-label="Голосом — скоро" />
         </Dock>
       </LookProvider>
     );
@@ -113,43 +109,18 @@ describe('оболочка: Command', () => {
       frame();
       expect(field.style.transform).toBe('translateX(56.0px)');
       expect(field).toHaveAttribute('aria-hidden', 'true');
+      expect(field).toHaveAttribute('inert');
       for (const open of [true, false]) {
         rerender(demo(open));
         expect(field).toHaveAttribute('aria-hidden', String(!open));
+        if (open) expect(field).not.toHaveAttribute('inert');
+        else expect(field).toHaveAttribute('inert');
         for (let i = 0; i < 120; i++) frame();
         expect(field.style.transform).toBe(open ? 'translateX(0.0px)' : 'translateX(56.0px)');
       }
     } finally {
       width.mockRestore();
     }
-  });
-
-  it('«+» открывает меню и отдаёт выбранный пункт', () => {
-    const pick = vi.fn();
-    wrap(
-      <PlusMenu
-        onPick={(it) => pick(it.value)}
-        items={[
-          { value: '/д ', label: 'Дело', color: 'ink', kbd: '/д' },
-          { value: '/м ', label: 'Мысль', color: 'yellow' },
-        ]}
-      />,
-    );
-    const plus = screen.getByRole('button', { name: 'Создать' });
-    expect(plus).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(plus);
-    expect(plus).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('menuitem', { name: /Мысль/, hidden: true }));
-    expect(pick).toHaveBeenCalledWith('/м ');
-    expect(plus).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('Escape закрывает меню', () => {
-    wrap(<PlusMenu onPick={() => {}} items={[{ value: '/д ', label: 'Дело', color: 'ink' }]} />);
-    const plus = screen.getByRole('button', { name: 'Создать' });
-    fireEvent.click(plus);
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(plus).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('карточка подсказки говорит, что это и куда ляжет', () => {
@@ -159,6 +130,33 @@ describe('оболочка: Command', () => {
     rerender(<CommandSuggest parsed={parseCommand('бот для домашки')} />);
     expect(screen.getByRole('status')).toHaveTextContent('Мысль');
     expect(screen.getByRole('status')).toHaveTextContent('Входящие');
+  });
+
+  it('чипы над строкой: выбрал — и снял тем же нажатием', () => {
+    const pick = vi.fn();
+    const card = (value: string | null) => (
+      <CommandSuggest
+        parsed={null}
+        chips={{
+          items: [
+            { id: '/д ', label: 'Дело', color: 'ink' },
+            { id: '/м ', label: 'Мысль', color: 'yellow' },
+          ],
+          value,
+          onPick: pick,
+        }}
+      />
+    );
+    const { rerender } = render(card(null));
+    fireEvent.click(screen.getByRole('radio', { name: 'Мысль' }));
+    expect(pick).toHaveBeenLastCalledWith('/м ');
+    rerender(card('/м '));
+    expect(screen.getByRole('radio', { name: 'Мысль' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Мысль' }));
+    expect(pick).toHaveBeenLastCalledWith(null);
+    // строку закрыли — карточка доигрывает уход, но чипов уже не нажать
+    rerender(<CommandSuggest parsed={null} />);
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 });
 

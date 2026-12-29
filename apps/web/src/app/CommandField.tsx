@@ -1,22 +1,15 @@
-import { PlusMenu, Swap, type PlusItem } from '@qubite/ui';
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
-import type { VoiceSaved } from './inbox-context';
-import { CommandMic, CommandVoiceLive } from './VoiceCapture';
+import { IconButton, Swap, type DockAction } from '@qubite/ui';
+import { useEffect, useRef, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import { splitKind } from './command';
+import { CommandVoiceLive } from './VoiceCapture';
 import { useVoice } from './voice-context';
 
-/** Что можно создать из «+»: вставляет команду в начало строки. */
-const MENU: PlusItem[] = [
-  { value: '/д ', label: 'Дело', color: 'ink', kbd: '/д' },
-  { value: '/м ', label: 'Мысль', color: 'yellow', kbd: '/м' },
-  { value: '/к ', label: 'Конспект', color: 'sky', kbd: '/к' },
-  { value: '/з ', label: 'Запись в дневник', color: 'orange', kbd: '/з' },
-];
-
-/** «+» и поле или запись голоса: запись въезжает справа, поле возвращается слева. */
+/** Поле или запись голоса: запись въезжает справа, поле возвращается слева. */
 const VIEWS = ['text', 'voice'] as const;
 
 export interface CommandFieldProps {
   inputRef: RefObject<HTMLInputElement | null>;
+  /** Строка целиком, вместе с командой чипа: «/д купить хлеб». */
   value: string;
   wide: boolean;
   /** список подсказок под строкой и выбранный пункт — для экранного диктора */
@@ -25,19 +18,16 @@ export interface CommandFieldProps {
   activeId?: string | undefined;
   onChange: (v: string) => void;
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
-  onMenu: (open: boolean) => void;
   onFocus: () => void;
-  onBlur: () => void;
-  /** голосовая запись из строки сохранена (CMD-005b) */
-  onVoiceSaved?: (saved: VoiceSaved) => void;
-  onVoiceText?: ((text: string) => void) | undefined;
+  onBlur: (e: FocusEvent<HTMLInputElement>) => void;
+  /** Говорят, пока держат оранжевую кнопку. */
+  held?: boolean;
+  /** Кнопка в конце строки; на телефоне её роль у оранжевой кнопки дока. */
+  action?: DockAction;
   busy?: boolean;
 }
 
-/**
- * Содержимое строки Command: «+», поле, справа — микрофон (и Ctrl K на ПК). Пока идёт запись
- * голоса, вместо «+» и поля — таймер и «Отменить», а микрофон перетекает в «стоп».
- */
+/** Содержимое строки Command: поле, а пока идёт запись голоса — таймер и «Отменить». */
 export function CommandField({
   inputRef,
   value,
@@ -47,39 +37,34 @@ export function CommandField({
   activeId,
   onChange,
   onKeyDown,
-  onMenu,
   onFocus,
   onBlur,
-  onVoiceSaved,
-  onVoiceText,
+  held = false,
+  action,
   busy = false,
 }: CommandFieldProps) {
   const voice = useVoice();
   const live = voice.phase !== 'idle';
-  /* запись отменили или она не удалась — вернуть человека в поле; сохранили — строка закроется сама */
-  const saved = useRef(false);
-  const was = useRef(live);
+  const { kind, text } = splitKind(value);
+  /* запись отменили или она не удалась — вернуть человека в поле; сохранили или сказал с зажатой
+     кнопки — строка закрывается сама, и клавиатура не нужна */
+  const was = useRef(voice.phase);
   useEffect(() => {
-    if (was.current && !live && voice.origin === 'command' && !saved.current)
-      requestAnimationFrame(() => inputRef.current?.focus());
-    was.current = live;
-    if (!live) saved.current = false;
-  }, [live, voice.origin, inputRef]);
+    const before = was.current;
+    was.current = voice.phase;
+    if (before === 'idle' || voice.phase !== 'idle' || voice.origin !== 'command') return;
+    if (before === 'sending' && !voice.error) return;
+    requestAnimationFrame(() => {
+      if (!inputRef.current?.closest('[aria-hidden="true"]')) inputRef.current?.focus();
+    });
+  }, [voice.phase, voice.origin, voice.error, inputRef]);
   return (
     <>
       <Swap view={live ? 'voice' : 'text'} order={VIEWS} className="cmd-swap">
         {live ? (
-          <CommandVoiceLive wide={wide} />
+          <CommandVoiceLive wide={wide} held={held} />
         ) : (
           <>
-            <PlusMenu
-              items={MENU}
-              onOpenChange={onMenu}
-              onPick={(it) => {
-                onChange(it.value);
-                requestAnimationFrame(() => inputRef.current?.focus());
-              }}
-            />
             {wide && <span className="q-caret" aria-hidden="true" />}
             <input
               ref={inputRef}
@@ -90,29 +75,36 @@ export function CommandField({
               aria-controls={expanded ? listId : undefined}
               aria-expanded={expanded}
               aria-activedescendant={activeId}
-              value={value}
+              value={text}
               readOnly={busy}
               aria-busy={busy}
-              placeholder="Спроси или запиши…"
+              placeholder={kind?.ask ?? 'Спроси или запиши…'}
               aria-label="Строка Command"
               enterKeyHint="send"
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={onKeyDown}
+              onChange={(e) => onChange((kind?.id ?? '') + e.target.value)}
+              onKeyDown={(e) => {
+                // Стёр всё и нажал ещё раз — снял и чип.
+                if (e.key === 'Backspace' && kind && !text) onChange('');
+                onKeyDown(e);
+              }}
               onFocus={onFocus}
               onBlur={onBlur}
             />
           </>
         )}
       </Swap>
-      {wide && <kbd>Ctrl K</kbd>}
-      <CommandMic
-        onText={onVoiceText}
-        disabled={busy}
-        onSaved={(s) => {
-          saved.current = true;
-          onVoiceSaved?.(s);
-        }}
-      />
+      {wide && !value && !live && <kbd>Ctrl K</kbd>}
+      {action && (
+        <IconButton
+          variant="fill"
+          icon={action.icon}
+          label={action.label}
+          disabled={action.disabled}
+          // Фокус остаётся в строке: на планшете клавиатура не прячется.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={action.onClick}
+        />
+      )}
     </>
   );
 }

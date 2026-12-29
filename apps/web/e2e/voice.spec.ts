@@ -105,3 +105,35 @@ test('микрофон в строке Command: запись уходит во �
   await goSection(page, 'Входящие');
   await expect(page.locator('.item').filter({ hasText: 'Позвонить бабушке' })).toBeVisible();
 });
+
+test('телефон: зажал оранжевую кнопку — говоришь, отпустил — ушло; увёл палец — ничего', async ({
+  page,
+}) => {
+  test.skip(!isPhone(page), 'док — только на телефоне');
+  await fakeMicrophone(page);
+  const sync = await mockSync(page);
+  const voice = await mockVoice(page, sync);
+  await page.goto('/today');
+  const button = page.locator('.q-dock-cmd');
+  const box = (await button.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(page.locator('.rec-clock')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  await expect.poll(() => voice.calls.length).toBe(1);
+  // строка закрылась сама, клавиатура не выскочила
+  await expect(page.getByRole('navigation', { name: 'Разделы' })).not.toHaveClass(/q-open/);
+
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(page.locator('.rec-clock')).toBeVisible();
+  await page.mouse.move(at.x - 160, at.y - 60, { steps: 4 });
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await expect(page.locator('.rec-clock')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Разделы' })).not.toHaveClass(/q-open/);
+  await page.waitForTimeout(500);
+  expect(voice.calls.length).toBe(1);
+});

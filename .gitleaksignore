@@ -2,3 +2,5 @@
 a8fd4b758098ab890640ca30b7c51552e6aa42ed:crates/qubite-server/tests/ai_console.rs:generic-api-key:327
 a8fd4b758098ab890640ca30b7c51552e6aa42ed:crates/qubite-server/tests/ai_console.rs:generic-api-key:349
 a8fd4b758098ab890640ca30b7c51552e6aa42ed:crates/qubite-server/tests/ai_console.rs:generic-api-key:408
+# Имя записи в localStorage («qubite.dock.v1»), а не ключ; в следующем коммите переменная переименована.
+c1c95d538dddc03019cfc46b6b3023ea7c8e670a:apps/web/src/app/dock.ts:generic-api-key:2

@@ -1027,15 +1027,14 @@ kbd {
 }
 .q-flow i.q-dock-body {
   background: var(--q-panel);
+}
+/* Тень — у одной середины и под краями: у каждого куска своя ложилась полосами на соседний. */
+.q-flow:has(> .q-dock-body) {
+  isolation: isolate;
+}
+.q-flow i.q-dock-body:nth-child(2) {
+  z-index: -1;
   box-shadow: 0 10px 30px -14px var(--q-shadow);
-}
-/* Command в покое — оранжевая кнопка; раскрылась в строку — подложка цвета панели
-   (сразу, без перехода цвета: анимируются только transform и opacity) */
-.q-flow i.q-dock-cmd-body {
-  background: var(--q-orange);
-}
-.q-dock.q-open .q-flow i.q-dock-cmd-body {
-  background: var(--q-panel);
 }
 .q-flow i.q-dock-ind {
   background: var(--q-panel-2);
@@ -1060,8 +1059,10 @@ kbd {
   align-content: center;
   gap: 4px;
 }
-.q-dock:has(.q-dock-picker) .q-navb {
+.q-navb,
+.q-pad-tile {
   user-select: none;
+  -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 /* подпись раздела — 10 px, единственное место шкалы с этим размером (D-907) */
@@ -1090,12 +1091,8 @@ kbd {
   display: none;
 }
 .q-dock {
-  /* по горизонтали — наш жест (подсветку тащат и смахивают) */
-  touch-action: pan-y;
-}
-/* открытая строка: невидимая кнопка Command не должна ловить нажатия поверх микрофона */
-.q-dock.q-open .q-dock-cmd {
-  pointer-events: none;
+  /* все жесты дока наши: вбок — тащат подсветку, вверх — панель «Ещё» */
+  touch-action: none;
 }
 .q-navb.q-on {
   color: var(--q-ink);
@@ -1103,7 +1100,10 @@ kbd {
 .q-dock-cmd {
   left: auto;
   right: 0;
+  z-index: 1;
   width: 64px;
+  border-radius: calc(var(--q-round) * 64px / 2);
+  background: var(--q-orange);
   color: var(--q-on-accent);
 }
 .q-badge {
@@ -1118,55 +1118,194 @@ kbd {
 .q-dock-field {
   position: absolute;
   top: 0;
+  left: 0;
   height: 64px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 8px;
+  gap: 8px;
+  padding: 0 4px 0 20px;
   pointer-events: none;
   will-change: transform, opacity;
 }
 .q-dock.q-open .q-dock-field {
   pointer-events: auto;
 }
-.q-dock-picker {
+/* Панель «Ещё» над доком: все остальные разделы плитками; палец ведут по ним не отрывая. */
+.q-pad-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+}
+.q-pad-veil > div {
+  position: absolute;
+  inset: 0;
+  background: var(--q-veil);
+}
+.q-pad {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
-  max-width: 100%;
+  left: 0;
+  transform-origin: 50% 100%;
 }
-.q-dock-picker-panel {
-  border: 1px solid var(--q-line);
-  border-radius: calc(var(--q-round) * 12px);
-  background: var(--q-panel-2);
-  padding: 4px;
-  user-select: none;
+.q-pad-box {
+  display: flex;
+  flex-direction: column;
+  /* На низком экране (телефон в альбоме) шапка с «Изменить» остаётся на виду, прокручиваются плитки. */
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-bottom)) - 96px);
+  padding: 8px;
+  border: 1px solid var(--q-line-2);
+  border-radius: calc(var(--q-round) * 28px);
+  outline: none;
+  background: var(--q-panel);
+  box-shadow: 0 16px 40px -18px var(--q-shadow);
 }
-.q-dock-picker-list {
+.q-pad-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding-left: 8px;
+}
+.q-pad-grid {
   position: relative;
   display: grid;
-  min-width: 144px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.q-dock-picker-list:not(:has([data-highlight])) > .q-flow {
+.q-pad-grid:not([data-hot]) > .q-flow {
   opacity: 0;
 }
-.q-flow i.q-dock-pick-flow {
+.q-flow i.q-pad-flow {
   background: var(--q-orange);
 }
-.q-dock-picker-list .q-dock-pick {
+.q-pad-tile {
   position: relative;
-  justify-content: flex-start;
-  border-radius: calc(var(--q-round) * 8px);
-  color: var(--q-ink);
-  transition: none;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  height: 76px;
+  min-width: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: calc(var(--q-round) * 24px);
+  background: none;
+  color: var(--q-mute);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: none;
 }
-.q-dock-picker-list .q-dock-pick[data-highlight] {
+.q-pad-tile > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.q-pad-tile .q-ico {
+  width: 24px;
+  height: 24px;
+  transition: scale 0.15s ease;
+}
+.q-pad-tile[aria-current='page'],
+.q-pad-tile:active {
+  color: var(--q-ink);
+}
+.q-pad-tile:active .q-ico {
+  scale: 0.88;
+}
+.q-pad-tile[data-hot] {
   color: var(--q-on-accent);
 }
-@media (max-height: 560px) {
-  .q-dock-picker-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.q-pad-tile[data-hot] .q-ico {
+  scale: 1.2;
+}
+.q-pad-tile:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .q-pad-tile:hover {
+    color: var(--q-ink);
   }
+}
+.q-pad-count {
+  position: absolute;
+  top: 10px;
+  left: calc(50% + 12px);
+  color: var(--q-orange-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.q-pad-tile[data-hot] .q-pad-count {
+  color: inherit;
+}
+.q-pad-hint {
+  margin: 4px 8px 6px;
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+}
+/* Док собирают: значки покачиваются, взятый раздел едет за пальцем, соседи расступаются. */
+.q-edit .q-pad-tile .q-ico,
+.q-dock.q-edit .q-navb:not([data-nav-target='more']) .q-ico {
+  animation: q-loose 0.32s ease-in-out infinite alternate;
+}
+.q-edit .q-pad-tile:nth-child(even) .q-ico,
+.q-dock.q-edit .q-navb:nth-of-type(even) .q-ico {
+  animation-delay: -0.16s;
+}
+@keyframes q-loose {
+  from {
+    rotate: -4deg;
+  }
+  to {
+    rotate: 4deg;
+  }
+}
+.q-dock.q-edit .q-navb {
+  color: var(--q-ink);
+  transition: translate 0.26s cubic-bezier(0.2, 1.1, 0.4, 1);
+}
+.q-dock.q-edit .q-flow i.q-dock-ind {
+  opacity: 0;
+}
+.q-pad-tile[data-carried],
+.q-navb[data-carried] {
+  opacity: 0.25 !important;
+}
+.q-pad-clone {
+  position: fixed;
+  top: -36px;
+  left: -36px;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border: 1px solid var(--q-line-2);
+  border-radius: calc(var(--q-round) * 28px);
+  background: var(--q-panel-2);
+  box-shadow: 0 16px 32px -12px var(--q-shadow);
+  color: var(--q-ink);
+  pointer-events: none;
+}
+.q-pad-clone .q-ico {
+  width: 28px;
+  height: 28px;
+}
+[data-motion='less'] .q-edit .q-pad-tile .q-ico,
+[data-motion='less'] .q-dock.q-edit .q-navb .q-ico {
+  animation: none;
+}
+[data-motion='less'] .q-dock.q-edit .q-navb {
+  transition: none;
 }
 
 /* поле внутри строки Command (телефон и ПК) */
@@ -1354,73 +1493,6 @@ kbd {
   padding: 8px 16px 16px;
 }
 
-/* «+» и меню из него */
-.q-plus {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: calc(var(--q-round) * 50%);
-  background: var(--q-orange);
-  color: var(--q-on-accent);
-  cursor: pointer;
-}
-.q-plus-ico {
-  display: block;
-  will-change: transform;
-}
-.q-veil {
-  position: fixed;
-  inset: 0;
-  z-index: 35;
-  background: var(--q-veil);
-  opacity: 0;
-}
-.q-menu {
-  position: fixed;
-  z-index: 46;
-  width: 250px;
-  padding: 8px;
-  visibility: hidden;
-}
-.q-menu-bg {
-  position: absolute;
-  inset: 0;
-  border-radius: calc(var(--q-round) * 24px);
-  background: var(--q-panel);
-  border: 1px solid var(--q-line-2);
-  box-shadow: 0 20px 50px -20px var(--q-shadow);
-  transform: scale(0);
-  will-change: transform;
-}
-.q-menu button {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 12px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 14px;
-  color: var(--q-ink);
-  text-align: left;
-  cursor: pointer;
-  opacity: 0;
-  will-change: transform, opacity;
-}
-.q-menu button .q-dot {
-  width: 10px;
-  height: 10px;
-}
-.q-menu kbd {
-  margin-left: auto;
-}
-
 /* подсказка Command: карточка над строкой */
 .q-suggest {
   position: fixed;
@@ -1439,6 +1511,9 @@ kbd {
 }
 .q-suggest-in {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--app-vh, 100dvh) - 104px);
   padding: 6px;
   opacity: 0;
   will-change: opacity;
@@ -1447,6 +1522,9 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 /* пункт: «куда ляжет» или найденное; выбранный подсвечен (подложка проявляется) */
 .q-suggest-opt {
@@ -1454,8 +1532,9 @@ kbd {
   display: flex;
   gap: 12px;
   align-items: center;
-  min-height: 54px;
-  padding: 8px 10px;
+  flex: none;
+  min-height: 44px;
+  padding: 6px 10px;
   border-radius: calc(var(--q-round) * 16px);
   cursor: pointer;
   animation: q-suggest-in 0.22s ease-out both;
@@ -1484,10 +1563,57 @@ kbd {
   flex: none;
   margin: 0 1px;
 }
+/* значок того же размера, что точка с полями: названия стоят в один столбик */
+.q-suggest-i {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+.q-suggest-i .q-ico {
+  width: 18px;
+  height: 18px;
+}
 .q-suggest-t {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+/* чипы «что это» — у самой строки, под большим пальцем */
+.q-suggest-chips {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 0 -6px;
+  padding: 6px 6px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.q-suggest[data-open] .q-suggest-chips {
+  pointer-events: auto;
+}
+.q-suggest-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--q-line-2);
+  border-radius: calc(var(--q-round) * 24px);
+  background: none;
+  color: var(--q-mute);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.q-suggest-chip[aria-checked='true'] {
+  border-color: var(--q-orange);
+  background: var(--q-panel-2);
+  color: var(--q-ink);
+}
+.q-suggest-chip:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: -2px;
 }
 .q-suggest-n {
   font-size: 14px;
@@ -1540,6 +1666,12 @@ kbd {
 }
 .q-suggest kbd {
   margin-left: auto;
+}
+/* на экранной клавиатуре Enter никто не ищет */
+@media (hover: none) and (pointer: coarse) {
+  .q-suggest kbd {
+    display: none;
+  }
 }
 
 /* летящая точка */
@@ -1786,7 +1918,8 @@ html.q-own-scroll::-webkit-scrollbar {
 :where(.q-sheet-wrap:not(.q-wide, .q-sheet-top)) .q-sheet-head {
   padding-top: 16px;
 }
-.q-sheet-wrap:not(.q-wide, .q-sheet-top) .q-sheet-head::before {
+.q-sheet-wrap:not(.q-wide, .q-sheet-top) .q-sheet-head::before,
+.q-sheet-top .q-sheet::after {
   content: '';
   position: absolute;
   inset: 4px 0 auto;
@@ -1796,6 +1929,10 @@ html.q-own-scroll::-webkit-scrollbar {
   border-radius: calc(var(--q-round) * 4px);
   background: var(--q-dim);
   pointer-events: none;
+}
+/* у шторки ручка снизу: за этот край её и вытянули */
+.q-sheet-top .q-sheet::after {
+  inset: auto 0 6px;
 }
 /* своё наложение внутри тела окна (подложка Segmented и т. п.) не выходит поверх липкой шапки */
 .q-sheet-body {
@@ -1853,6 +1990,31 @@ html.q-own-scroll::-webkit-scrollbar {
   fill: currentColor;
   cursor: pointer;
   transition: color 0.15s ease;
+}
+/* Пальцем окно смахивают или касаются мимо него: крестик остаётся читалке экрана и клавиатуре. */
+@media (hover: none) and (pointer: coarse) {
+  .q-sheet-x:not(:focus-visible) {
+    position: absolute;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .q-wide :where(.q-sheet-head) {
+    padding-top: 16px;
+  }
+  .q-wide .q-sheet-head::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0 auto;
+    width: 60px;
+    height: 4px;
+    margin-inline: auto;
+    border-radius: calc(var(--q-round) * 4px);
+    background: var(--q-dim);
+    pointer-events: none;
+  }
 }
 .q-sheet-x:hover:not(:disabled, [aria-disabled='true']),
 .q-sheet-x:focus-visible:not(:disabled, [aria-disabled='true']) {

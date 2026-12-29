@@ -131,9 +131,9 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
 
       test('Нижняя шторка: возврат, прокрутка и закрытие', async ({ page }, info) => {
         await mockSync(page);
-        await page.goto('/today');
-        await goSection(page, 'Ещё');
-        const sheet = page.getByRole('dialog', { name: 'Ещё' });
+        await page.goto('/planner');
+        await page.getByRole('button', { name: 'Новый проект' }).click();
+        const sheet = page.getByRole('dialog', { name: 'Новый проект' });
         await expect(sheet).toHaveCSS('transform', 'none');
         const head = (await sheet.locator('.q-sheet-head').boundingBox())!;
         const start = { x: head.x + head.width / 2, y: head.y + head.height / 2 };
@@ -146,7 +146,7 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
         await touch.end();
         await expect(sheet).toHaveCSS('transform', 'none');
 
-        // Добавляем высоту в тело листа «Ещё», чтобы проверить оба направления нативной прокрутки.
+        // Добавляем высоту в тело листа, чтобы проверить оба направления нативной прокрутки.
         const body = sheet.locator('.q-sheet-body');
         await body.evaluate((el) => {
           (el as HTMLElement).style.minHeight = '1000px';
@@ -172,7 +172,9 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
           })
           .toBe(true);
         const compact = (await sheet.boundingBox())!;
-        const from = { x: 125, y: compact.y + compact.height * 0.45 };
+        // с подсказки, а не с поля: по тексту в поле палец водит каретку
+        const hint = (await sheet.getByText(/Дела в него — из Command/).boundingBox())!;
+        const from = { x: 125, y: hint.y + hint.height / 2 };
         await touch.start(from);
         await touch.move({ ...from, y: from.y + compact.height * 0.4 });
         await touch.end();
@@ -209,6 +211,48 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
         await expect(panel).toHaveCount(0);
       });
 
+      test('Шторка уведомлений: страницу тянут вниз, и она едет за пальцем', async ({ page }) => {
+        const server = await mockSync(page);
+        server.notices.push(notice(1));
+        const date = new Date().toLocaleDateString('sv-SE');
+        for (let i = 0; i < 20; i++) server.addTask(`Дело на сегодня ${i}`, { due_date: date });
+        await page.goto('/today');
+        await expect(page.getByText('Дело на сегодня 19', { exact: true })).toBeAttached();
+        const panel = page.getByRole('dialog', { name: 'Уведомления' });
+        const touch = await touchInput(page);
+        const bottom = async () => {
+          const box = await panel.boundingBox();
+          return box ? box.y + box.height : 0;
+        };
+        // чуть потянул и отпустил — вернулась назад
+        await touch.start({ x: 180, y: 300 });
+        await touch.move({ x: 182, y: 350 });
+        await expect.poll(bottom).toBeGreaterThan(30);
+        expect(await bottom()).toBeLessThan(70);
+        await touch.end();
+        await expect(panel).toHaveCount(0);
+
+        await touch.start({ x: 180, y: 300 });
+        await touch.move({ x: 182, y: 460 });
+        await touch.end();
+        await expect(panel).toHaveCSS('transform', 'none');
+        await expect(panel.getByText('Напоминание 1')).toBeVisible();
+        // за нижний край — обратно
+        const edge = await bottom();
+        await touch.start({ x: 180, y: edge - 8 });
+        await touch.move({ x: 180, y: edge - 200 });
+        await touch.end();
+        await expect(panel).toHaveCount(0);
+
+        // страница прокручена — тот же жест просто листает её
+        await page.evaluate(() => scrollTo(0, 400));
+        await touch.start({ x: 180, y: 300 });
+        await touch.move({ x: 182, y: 460 });
+        await touch.end();
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(400);
+        await expect(panel).toHaveCount(0);
+      });
+
       test('длинный список уведомлений прокручивается внутри панели', async ({ page }) => {
         const server = await mockSync(page);
         for (let i = 0; i < 20; i++) server.notices.push(notice(i));
@@ -220,7 +264,9 @@ test.describe('MOB-002, часть 1', { tag: '@gestures-touch' }, () => {
         await touch.start({ x: 170, y: 285 });
         await touch.move({ x: 170, y: 120 });
         await touch.end();
-        await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        // листается сам список: заголовок и кнопки внизу шторки стоят на месте
+        const list = panel.locator('.q-sheet-body');
+        await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
         await expect(panel).toHaveCSS('transform', 'none');
       });
     });
