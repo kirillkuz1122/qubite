@@ -11,7 +11,11 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.PW_BLOB
+    ? [['list'], ['blob']]
+    : process.env.CI
+      ? [['list'], ['html', { open: 'never' }]]
+      : 'list',
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     trace: 'retain-on-failure',
@@ -61,11 +65,16 @@ export default defineConfig({
       name: 'frames',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /frames\.spec/,
-      dependencies: ['firefox', 'chromium', 'firefox-mobile', 'chromium-touch'],
+      ...(process.env.PW_NO_DEPS
+        ? {}
+        : { dependencies: ['firefox', 'chromium', 'firefox-mobile', 'chromium-touch'] }),
     },
   ],
   webServer: {
-    command: `pnpm exec vite --port ${port} --strictPort --host 127.0.0.1`,
+    // в CI сайт уже собран в джобе static — отдаём готовый бандл без dev-транспиляции
+    command: process.env.CI
+      ? `pnpm exec vite preview --port ${port} --strictPort --host 127.0.0.1`
+      : `pnpm exec vite --port ${port} --strictPort --host 127.0.0.1`,
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

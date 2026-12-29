@@ -96,6 +96,9 @@ jobs:
 
   tablet:
     name: планшет в эмуляторе
+    # На обычных PR оставляем unit-тесты и сборку APK (~9 мин); эмулятор (~31 мин) идёт
+    # на push в main, вручную и на PR с меткой `android-emulator`. В release по-прежнему обязателен.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'android-emulator')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45

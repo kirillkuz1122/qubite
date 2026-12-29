@@ -54,12 +54,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Rust из rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Форматирование
         run: cargo fmt --all --check
       - name: Линтер
         run: cargo clippy --workspace --all-targets --locked
-      - name: Тесты
-        run: cargo test --workspace --locked
-      - name: Сборка релиза
-        run: cargo build --release --locked --bin qubite
+      - name: Тесты (nextest + doctests)
+        run: |
+          cargo nextest run --workspace --locked --no-fail-fast
+          cargo test --workspace --doc --locked
