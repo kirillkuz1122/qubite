@@ -14,7 +14,7 @@ object Tempo {
     private const val MOST = 120f
 
     /** Во сколько раз быстрее живой руки, когда осталось [left] мс её работы. */
-    fun speed(left: Float, open: Boolean): Float = (left / if (open) LAG else CALM + minOf(left * .08f, LONG)).coerceIn(1f, MOST)
+    fun speed(left: Float, open: Boolean): Float = (left / ((if (open) LAG else CALM) + minOf(left * .08f, LONG))).coerceIn(1f, MOST)
 
     /** Рука не меняет скорость рывком: новая скорость через [dt] мс. */
     fun ease(now: Float, goal: Float, dt: Float): Float = now + (goal - now) * (1 - exp(-dt / if (goal > now) 90f else 160f))

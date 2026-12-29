@@ -167,7 +167,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
             val ask = Ask(question, want, pace, if (said.isEmpty()) notes.text else "${notes.text}\n\n— Обведённое —\n$said", history(), cut)
             // Про всю тетрадь хватает слов; нечего прочитать — пусть посмотрит на лист.
             val talk = Talk(ask, cut?.picture ?: if (want.whole && notes.said > ENOUGH) null else view.sheetPicture()?.picture)
-            val reply = talk.reply(); words = reply.text
+            val reply = muse(cut) { talk.reply() }; words = reply.text
             // Ответ остаётся в разговоре сразу; поручение ждёт своего ответа, а дела идут на листе — и всё это время можно спрашивать дальше.
             val turn = Turn(question, words.ifBlank { if (reply.errand.isEmpty() && reply.orders.isEmpty()) "Не знаю, что сказать. Спроси иначе." else "" }, reply.errand, want = want)
             add(turn)
@@ -190,18 +190,23 @@ class Agent(private val context: Context, private val store: InkStore, private v
         // Не часть вопроса: слова сказаны, а рисунок ещё идёт.
         private val stream = scope.launch {
             try {
-                val body = withContext(Dispatchers.Default) {
-                    JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", ask.question.take(2_000)).put("want", ask.want.key).put("cut", ask.cut != null && steps.isEmpty()).put("pace", ask.pace.key)
-                        .put("notes", ask.notes).put("history", ask.history).put("image", picture?.let { InkSync.base64(InkSync.webp(it)) }.orEmpty())
-                        .put("acts", !doc.closed).put("steps", JSONArray(steps.map { JSONObject().put("said", it.said.take(6_000)).put("got", it.got.take(4_000)) }))
-                }
-                api.stream("/api/v1/ink/talk", body) { name, data ->
+                val img = withContext(Dispatchers.Default) { picture?.let { InkSync.base64(InkSync.webp(it)) }.orEmpty() }
+                fun payload(legacy: Boolean) = JSONObject().put("request_id", UUID.randomUUID().toString()).put("question", ask.question.take(2_000)).put("want", ask.want.key).put("cut", ask.cut != null && steps.isEmpty()).put("pace", ask.pace.key)
+                    .put("notes", ask.notes).put("history", ask.history).put("image", img)
+                    .apply { if (!legacy) { put("acts", !doc.closed); put("steps", JSONArray(steps.map { JSONObject().put("said", it.said.take(6_000)).put("got", it.got.take(4_000)) })) } }
+                suspend fun run(legacy: Boolean) = api.stream("/api/v1/ink/talk", payload(legacy)) { name, data ->
                     if (isActive) when (name) {
                         // Продолжение дописывается к ответу целиком: пока он работает, человек мог спросить о другом.
                         "text" -> if (steps.isEmpty()) words += data.optString("t"); "think" -> if (steps.isEmpty()) doing = "Задача трудная, думаю дольше"; "done" -> said.complete(data)
                         "code" -> code.trySend(Artist.Code(data.optString("t"))); "drawn" -> code.trySend(Artist.Code("", end = true, error = data.text("error")))
                         "error" -> throw ApiException(200, data.optString("error"), data.optString("message"))
                     }
+                }
+                try {
+                    run(legacy = false)
+                } catch (error: ApiException) {
+                    // Старый сервер с deny_unknown_fields не знает acts/steps — повторяем прежним запросом (10.9).
+                    if ((error.status == 400 || error.status == 422) && steps.isEmpty() && words.isEmpty()) run(legacy = true) else throw error
                 }
                 throw IOException("поток оборвался")
             } catch (error: IOException) { said.completeExceptionally(error) } catch (error: JSONException) { said.completeExceptionally(error) } finally { code.close() }
@@ -313,24 +318,32 @@ class Agent(private val context: Context, private val store: InkStore, private v
 
     private fun empty(question: String) = Turn(question, "Лист пока пустой. Напиши что-нибудь или открой другой лист.")
 
+    /** Пока модель думает над местом [cut], стилус с мягкими волнами бродит над ним (10.7). */
+    private suspend fun <T> muse(cut: Cut?, block: suspend () -> T): T {
+        val show = cut != null && !view.stage.busy && !doc.closed
+        if (show) { view.stage.open(); view.stage.aim(cut.page, cut.area) }
+        return try { block() } finally { if (show) view.stage.drop() }
+    }
+
     /** Одна подсказка: думать остаётся человеку. Прошлые подсказки модель видит и не повторяется. */
     fun hint() = turn(HINT) {
         val cut = about() ?: return@turn empty(HINT)
         val said = turns.takeLastWhile { it.question == HINT }.joinToString("\n") { it.answer }
-        Turn(HINT, Think.ask(context, "hint", listOf(cut.picture), if (said.isEmpty()) "" else "Уже подсказали:\n$said\nПодскажи следующее.", cut.strokes).text)
+        Turn(HINT, muse(cut) { Think.ask(context, "hint", listOf(cut.picture), if (said.isEmpty()) "" else "Уже подсказали:\n$said\nПодскажи следующее.", cut.strokes).text })
     }
 
     /** Модель читает условие и составляет план, считает программа — с единицами. */
     fun calc() = turn("Посчитай") {
         val cut = about() ?: return@turn empty("Посчитай")
-        val reply = Think.ask(context, "calc", listOf(cut.picture), draft = cut.strokes)
+        val reply = muse(cut) { Think.ask(context, "calc", listOf(cut.picture), draft = cut.strokes) }
         Turn("Посчитай", reply.data?.let { Solve.plan(it).text } ?: reply.text)
     }
 
     /** График обведённой формулы — рядом с ней. */
     fun graph() = turn("Построй график") {
         val cut = about() ?: return@turn empty("Построй график")
-        val draft = Think.ask(context, "formula", listOf(cut.picture), draft = cut.strokes).data?.let(Graphs::read)
+        doing = "Строю график"
+        val draft = muse(cut) { Think.ask(context, "formula", listOf(cut.picture), draft = cut.strokes).data?.let(Graphs::read) }
         if (draft == null) Turn("Построй график", "Не нашёл здесь формулу, которую можно построить. Обведи её отдельно, без лишнего.")
         else { view.insertGraph(draft.curves, draft.params, draft.span, cut.area, cut.page); onGraph(); Turn("Построй график", "График построен рядом. Числа в нём можно двигать.") }
     }
@@ -338,7 +351,8 @@ class Agent(private val context: Context, private val store: InkStore, private v
     /** Нарисованная схема — ровными блоками вместо себя; старую вернёт «Отменить». */
     fun scheme() = turn("Схему начисто") {
         val cut = about() ?: return@turn empty("Схему начисто")
-        val scheme = Think.ask(context, "diagram", listOf(cut.picture), draft = cut.strokes).data?.let { Schemes.read(it, cut.area, settings.textSize, InkStroke.INK_COLOR) }
+        doing = "Собираю схему"
+        val scheme = muse(cut) { Think.ask(context, "diagram", listOf(cut.picture), draft = cut.strokes).data?.let { Schemes.read(it, cut.area, settings.textSize, InkStroke.INK_COLOR) } }
         if (scheme == null) Turn("Схему начисто", "Не увидел здесь блоков и стрелок. Обведи схему целиком.")
         else { view.insertScheme(scheme, cut.page, cut.ids); Turn("Схему начисто", "Готово. Блоки можно двигать и править; старую вернёт «Отменить».") }
     }
@@ -347,7 +361,7 @@ class Agent(private val context: Context, private val store: InkStore, private v
     fun check() = turn("Проверь") {
         val cut = about() ?: return@turn empty("Проверь")
         doing = "Проверяю по шагам"
-        val reply = Think.ask(context, "check", listOf(cut.picture), draft = cut.strokes)
+        val reply = muse(cut) { Think.ask(context, "check", listOf(cut.picture), draft = cut.strokes) }
         val data = reply.data ?: return@turn Turn("Проверь", reply.text)
         val steps = data.optJSONArray("steps")?.objects().orEmpty()
         val marks = steps.mapNotNull { step -> step.optJSONArray("box")?.let { place(it, cut) }?.let { Mark(it, step.optBoolean("ok", true), step.optString("note")) } }
