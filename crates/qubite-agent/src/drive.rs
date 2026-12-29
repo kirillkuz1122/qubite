@@ -5,7 +5,7 @@
 
 use std::{future::Future, pin::Pin};
 
-use qubite_policy::Read;
+use qubite_policy::{ModuleId, Read};
 use qubite_sync::{ObjectSnapshot, OpKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     Error, Result, Who,
-    timeline::{self, Action, Plan, Step, check_agent, execute_in, lock},
+    timeline::{Action, Plan, Step, check_agent, execute_in, lock},
 };
 
 pub const MODULE: &str = "drive";
@@ -507,7 +507,8 @@ pub async fn read(
     blobs: Option<&dyn BlobReader>,
 ) -> Result<Value> {
     let subject = who.subject();
-    qubite_policy::decide_in::<Read>(conn, &subject, MODULE).await?;
+    let module = ModuleId::new(MODULE).map_err(|error| Error::Invalid(error.to_string()))?;
+    qubite_policy::decide_in::<Read>(conn, &subject, &module).await?;
     let account = who.account();
 
     match tool {
