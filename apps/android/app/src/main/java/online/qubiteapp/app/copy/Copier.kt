@@ -83,9 +83,13 @@ object Copier {
     private val folders = MutableStateFlow<List<Top>?>(null)
     /** Папки телефона и сколько в них скопировано; null — ещё не смотрели. */
     val tops: StateFlow<List<Top>?> = folders
+    @Volatile private var contactsError: String? = null
 
     private fun ledger(context: Context): Ledger? = Api(context).account?.let { Ledger.of(context, it) }
-    fun failed(context: Context): List<Ledger.Failed> = ledger(context)?.failed(CopySettings(context).skip).orEmpty()
+    fun failed(context: Context): List<Ledger.Failed> {
+        val base = ledger(context)?.failed(CopySettings(context).skip).orEmpty()
+        return contactsError?.let { base + Ledger.Failed(Contacts.NAME, it) } ?: base
+    }
     /** Папка этого телефона на Диске, если копия уже начиналась. */
     fun folder(context: Context): String? = ledger(context)?.get(Ledger.ROOT)
 
@@ -106,7 +110,7 @@ object Copier {
     }
     /** Пересчитать, сколько всего и сколько уже там. */
     private fun count(context: Context, ledger: Ledger) {
-        val all = ledger.tops(); val skip = CopySettings(context).skip; val mine = all.filter { it.name !in skip }; val failed = ledger.failed(skip).size
+        val all = ledger.tops(); val skip = CopySettings(context).skip; val mine = all.filter { it.name !in skip }; val failed = ledger.failed(skip).size + if (contactsError != null) 1 else 0
         folders.value = Plan.arrange(all)
         current.update { it.copy(count = mine.sumOf(Top::done), all = mine.sumOf(Top::count), kept = mine.sumOf(Top::doneSize), allSize = mine.sumOf(Top::size), failed = failed) }
     }
@@ -282,17 +286,23 @@ object Copier {
                 if (Phone.same(from, file)) if (readable(from)) throw error else settled(file, null, "Телефон не даёт прочитать файл")
             } finally { moving -= path }
         } } } }
+        contactsError = null
         if (settings.contacts && Contacts.allowed(context)) contacts(context, ledger, courier, root)
         told.cancel()
     }
     /** Контакты — отдельным файлом рядом с папками; не поменялись — не отправляем. */
     private suspend fun contacts(context: Context, ledger: Ledger, courier: Courier, root: String) {
+        contactsError = null
         val file = File(context.cacheDir, "copy/${Contacts.NAME}")
         try {
             if (!Contacts.write(context, file)) return
             val print = Courier.hash(file); if (ledger[CONTACTS] == print) return
             val end = courier.carry(file, Ledger.Row(Phone.of(file, Contacts.NAME), ledger[CONTACTS_ITEM], null), root, {}, {})
-            if (end is Courier.Ending.Done) { ledger[CONTACTS_ITEM] = end.item; ledger[CONTACTS] = print }
+            when (end) {
+                is Courier.Ending.Done -> { ledger[CONTACTS_ITEM] = end.item; ledger[CONTACTS] = print; contactsError = null }
+                is Courier.Ending.Failed -> contactsError = end.why
+                Courier.Ending.Later -> {}
+            }
         } finally { file.delete() }
     }
     private fun readable(file: File) = try { file.inputStream().use { it.read() }; true } catch (_: IOException) { false }

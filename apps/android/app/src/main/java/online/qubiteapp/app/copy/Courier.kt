@@ -66,9 +66,13 @@ class Courier(private val api: Api, private val pace: Pace) {
     /** Продолжить начатое раньше; null — сервер его уже забыл или бросил. */
     private fun resume(id: String): JSONObject? = try { api.get("$UPLOADS/$id").takeIf { it.getString("state") != "failed" } } catch (error: ApiException) { if (error.status == 404) null else throw error }
 
-    private suspend fun start(from: File, file: PhoneFile, root: String, old: String?): JSONObject = api.send("POST", UPLOADS, JSONObject()
-        .put("parent_id", root).put("folder", file.folder).put("name", file.name).put("size", file.size).put("modified_at", Instant.ofEpochMilli(file.time).toString())
-        .put("sha256", hash(from)).put("same", true).put("replaces", old ?: JSONObject.NULL))
+    private suspend fun start(from: File, file: PhoneFile, root: String, old: String?): JSONObject {
+        // Если имя или папка содержат крайние пробелы, отключаем same, чтобы после серверной обрезки пробелов не склеиться с чужим файлом.
+        val cleanPath = file.name == file.name.trim() && (file.folder.isEmpty() || file.folder.split('/').all { it == it.trim() })
+        return api.send("POST", UPLOADS, JSONObject()
+            .put("parent_id", root).put("folder", file.folder).put("name", file.name).put("size", file.size).put("modified_at", Instant.ofEpochMilli(file.time).toString())
+            .put("sha256", hash(from)).put("same", cleanPath).put("replaces", old ?: JSONObject.NULL))
+    }
 
     private class Slice(private val file: File, private val offset: Long, private val length: Int) : RequestBody() {
         override fun contentType() = "application/octet-stream".toMediaType()
