@@ -59,9 +59,7 @@
   height: 7px;
   border-radius: calc(var(--q-round) * 50%);
   background: var(--q-line-2);
-  transition:
-    background-color 0.2s ease,
-    scale 0.2s ease;
+  transition: scale 0.2s ease;
 }
 .tour-steps i[data-now] {
   background: var(--q-orange);

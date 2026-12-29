@@ -66,7 +66,7 @@
 
 - Двигаем **только `transform` и `opacity`**, пружинами из `@qubite/motion` через компоненты §0.1 (одна физика, D-142). Ничего не появляется и не исчезает рывком.
 - Что чем: раздел — `AppShell`; вкладка — `Swap`; окно — `Sheet`; блок — `Presence`; выделение — `useSlide` / `useFlow`; значок — `DotIcon`; нажатие — `Button` / `usePress`. Полная таблица — §3.
-- CSS-переходы — только цвет и `opacity` при наведении, до 0,2 с. Свои `@keyframes` — нельзя, кроме существующих коротких (`talk-in`, `q-found`, `q-blink`).
+- CSS-переходы — только цвет и `opacity` при наведении, до 0,2 с. Свои `@keyframes` — нельзя, кроме существующих коротких (`talk-in`, `q-found`, `q-blink`, `q-suggest-in`, `tour-in` и `q-loose` — плитки покачиваются, пока док правят, как значки на iPhone).
 - Без `filter`, `backdrop-filter`, анимированных теней, `width/height/top/left` в анимации.
 - Тест кадров `e2e/frames.spec.ts` (CPU ×4) — зелёный на CI. Порог не менять.
 

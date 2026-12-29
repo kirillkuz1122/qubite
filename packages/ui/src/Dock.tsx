@@ -266,11 +266,12 @@ export function Dock<T extends string>({
     const h = drag(el, {
       axis: 'x',
       // только по разделам и только когда строка Command закрыта
-      filter: (e) =>
-        !live.current.open &&
-        !live.current.still &&
-        e.clientX - el.getBoundingClientRect().left < live.current.W - H - GAP,
-      onDown: () => (dragged.current = false),
+      filter: (e) => {
+        // новое касание — уже не тот свайп, даже если тащить сейчас нечего (открыта «Ещё»)
+        dragged.current = false;
+        const { open: writing, still, W: width } = live.current;
+        return !writing && !still && e.clientX - el.getBoundingClientRect().left < width - H - GAP;
+      },
       onStart: () => {
         dragged.current = true;
         from = center(live.current.items.findIndex((it) => it.id === live.current.current));
@@ -325,6 +326,7 @@ export function Dock<T extends string>({
           carried={it.id === padState.lifted?.item.id}
           away={open}
           label={edit && it.id !== MORE ? `${it.label}: убрать из дока` : it.label}
+          expanded={it.id === MORE ? pad : undefined}
           setRef={(el) => {
             if (el) btns.current.set(it.id, el);
             else btns.current.delete(it.id);
@@ -432,6 +434,7 @@ function DockButton({
   carried,
   away,
   label,
+  expanded,
   setRef,
   onClick,
 }: {
@@ -442,6 +445,8 @@ function DockButton({
   /** Раздел в руке: здесь его место. */
   carried: boolean;
   label: string;
+  /** Открыта ли панель этой кнопки — только у «Ещё». */
+  expanded: boolean | undefined;
   setRef: (el: HTMLButtonElement | null) => void;
   onClick: () => void;
 }) {
@@ -458,6 +463,7 @@ function DockButton({
       inert={away}
       aria-label={label}
       aria-current={on ? 'page' : undefined}
+      aria-expanded={expanded}
       data-nav-target={item.id}
       data-carried={carried || undefined}
       onClick={onClick}

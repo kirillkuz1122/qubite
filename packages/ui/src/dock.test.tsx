@@ -157,6 +157,35 @@ describe('панель «Ещё»', () => {
     expect(go).toHaveBeenCalledTimes(2);
   });
 
+  it('дотащил подсветку до «Ещё» — док после этого нажимается', () => {
+    const go = vi.fn();
+    render(<Demo start={['home', 'today']} onGo={go} />);
+    const at = { ...touch, clientY: 730 };
+    const swipeToMore = () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Главная' }), {
+        ...at,
+        clientX: 40,
+      });
+      for (const x of [90, 170, 250])
+        fireEvent.pointerMove(screen.getByRole('button', { name: 'Главная' }), {
+          ...at,
+          clientX: x,
+        });
+      fireEvent.pointerUp(screen.getByRole('button', { name: 'Главная' }), { ...at, clientX: 250 });
+    };
+    const tap = (button: HTMLElement) => {
+      fireEvent.pointerDown(button, { ...at, clientX: 100 });
+      fireEvent.pointerUp(button, { ...at, clientX: 100 });
+    };
+    swipeToMore();
+    expect(more()).toHaveAttribute('aria-expanded', 'true');
+    tap(more());
+    expect(more()).toHaveAttribute('aria-expanded', 'false');
+    swipeToMore();
+    tap(screen.getByRole('button', { name: 'Сегодня' }));
+    expect(go).toHaveBeenCalledExactlyOnceWith('today');
+  });
+
   it('вбок по доку панель не открывает', () => {
     const open = vi.fn();
     render(<Demo start={['home', 'today']} onPad={open} />);

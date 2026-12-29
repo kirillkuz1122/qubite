@@ -3,11 +3,21 @@
  * его на настоящем экране — получилось, следующий. ПК: рамка идёт по разделам и рассказывает, где что.
  * Ничего не закрывает собой экран: всё, о чём рассказ, работает тут же.
  */
+import { loop } from '@qubite/motion';
 import { Button, Companion, DotText, Gang, type CompanionHandle, type NavItem } from '@qubite/ui';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TourKind } from './seen';
-import { ABOUT, PHONE, WIDE_STEPS, freshLog, noticed, type Point, type TourNow } from './steps';
+import {
+  ABOUT,
+  PHONE,
+  WIDE_STEPS,
+  along,
+  freshLog,
+  noticed,
+  type Point,
+  type TourNow,
+} from './steps';
 import './tour.css';
 
 /** Сколько радуемся, прежде чем показать следующий жест. */
@@ -227,6 +237,15 @@ function Finger({ path }: { path: () => Point[] }) {
     if (touched) return;
     const points = path();
     const at = ({ x, y }: Point) => `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+    const dots = [...(box.current?.children ?? [])] as HTMLElement[];
+    if (loop().reduced) {
+      // «Меньше движения»: жест не показан, а нарисован — палец у начала, точки ведут к концу
+      dots.forEach((dot, i) => {
+        dot.style.translate = at(along(points, i / (dots.length - 1)));
+        dot.style.opacity = '1';
+      });
+      return;
+    }
     const first = points[0]!;
     const last = points.at(-1)!;
     const way = points.slice(1);
@@ -244,7 +263,7 @@ function Finger({ path }: { path: () => Point[] }) {
       { translate: at(last), scale: 1.5, opacity: 0, offset: 0.86 },
       { translate: at(last), scale: 1.5, opacity: 0, offset: 1 },
     ];
-    const tail = [...(box.current?.children ?? [])].map((dot, i) =>
+    const tail = dots.map((dot, i) =>
       dot.animate?.(frames, {
         duration: 2_400,
         delay: i * 40,

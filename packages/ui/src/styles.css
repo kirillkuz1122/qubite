@@ -1597,10 +1597,6 @@ kbd {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    border-color 0.15s ease;
 }
 .q-suggest-chip[aria-checked='true'] {
   border-color: var(--q-orange);
