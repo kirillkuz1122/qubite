@@ -1,9 +1,9 @@
 /** Какие разделы человек держит в доке телефона (D-1233): набор свой у каждого устройства. */
-const KEY = 'qubite.dock.v1';
+const SAVED_IN = 'qubite.dock.v1';
 
 export function loadDock(): string[] | null {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    const saved: unknown = JSON.parse(localStorage.getItem(SAVED_IN) ?? 'null');
     return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : null;
   } catch {
     return null;
@@ -12,7 +12,7 @@ export function loadDock(): string[] | null {
 
 export function saveDock(ids: string[]) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(ids));
+    localStorage.setItem(SAVED_IN, JSON.stringify(ids));
   } catch {
     // Запрет хранилища не мешает: набор живёт до перезагрузки.
   }

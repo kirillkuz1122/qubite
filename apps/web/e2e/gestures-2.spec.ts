@@ -150,6 +150,25 @@ test.describe('MOB-002, часть 2', { tag: '@gestures-touch' }, () => {
         await expect(pad).toBeHidden();
       });
 
+      test('Дотащил подсветку до «Ещё» — панель вышла, и док дальше нажимается', async ({
+        page,
+      }) => {
+        await page.goto('/home');
+        const nav = page.getByRole('navigation', { name: 'Разделы' });
+        const button = (name: string) => nav.getByRole('button', { name, exact: true });
+        const pad = page.getByRole('dialog', { name: 'Ещё' });
+        const touch = await touchInput(page);
+        for (const next of ['Ещё', 'Сегодня']) {
+          await touch.start(await pointAt(button('Главная')));
+          await touch.move(await pointAt(button('Ещё')));
+          await touch.end();
+          await expect(pad).toBeVisible();
+          await button(next).tap();
+          await expect(pad).toBeHidden();
+        }
+        await expect(page).toHaveURL(/\/today$/);
+      });
+
       test('Зажал док и отпустил — панель ждёт; увёл палец мимо — закрылась', async ({ page }) => {
         await page.goto('/home');
         const nav = page.getByRole('navigation', { name: 'Разделы' });

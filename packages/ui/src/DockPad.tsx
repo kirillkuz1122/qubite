@@ -88,10 +88,13 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
       x: number;
       y: number;
       timer: number;
-      /** Что делает палец: ещё не ясно, ведёт по плиткам, несёт раздел. */
-      mode: 'wait' | 'slide' | 'carry';
+      /** Что делает палец: ещё не ясно, ведёт по плиткам, несёт раздел, прокручивает сетку. */
+      mode: 'wait' | 'slide' | 'carry' | 'scroll';
       /** Кнопка под пальцем. */
       button: HTMLElement;
+      /** Сетка, если нажали на плитку, и её прокрутка в начале жеста. */
+      grid: HTMLElement | null;
+      scrollTop: number;
       /** Раздел, с которого начали: его можно взять в руку. */
       from: T | null;
       /** Хоть раз был на плитке: отпустил потом мимо — передумал. */
@@ -181,15 +184,29 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
         const dx = x - press.x;
         const dy = y - press.y;
         if (Math.hypot(dx, dy) < SLOP) return;
-        if (editing.current) {
+        const scrolls =
+          live.current.open &&
+          !!press.grid &&
+          press.grid.scrollHeight > press.grid.clientHeight + 1 &&
+          Math.abs(dy) >= Math.abs(dx);
+        // Переполненная сетка (низкий экран) прокручивается пальцем и в обычном режиме, и в правке.
+        if (scrolls) {
+          window.clearTimeout(press.timer);
+          press.mode = 'scroll';
+          grab(press.id);
+        } else if (editing.current) {
           if (press.from === null) stop();
           else carry();
+        } else if (live.current.open) {
+          slide();
         }
-        // Панель уже открыта — палец просто ведут по плиткам. Вбок от дока — тащат его подсветку.
-        else if (live.current.open || (live.current.enabled && dy <= -PULL)) slide();
+        // Панель закрыта: вверх — открыть её, вбок — тащить подсветку дока.
+        else if (live.current.enabled && dy <= -PULL) slide();
         else if (Math.abs(dx) > -dy) stop();
       }
-      if (press?.mode === 'carry') {
+      if (press?.mode === 'scroll' && press.grid) {
+        press.grid.scrollTop = press.scrollTop - (y - press.y);
+      } else if (press?.mode === 'carry') {
         if (clone.current) clone.current.style.translate = `${x}px ${y}px`;
         place(x, y);
       } else if (press?.mode === 'slide') {
@@ -231,6 +248,7 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
         const opens = !shown && ready && !!nav && event.pointerType !== 'mouse';
         const button = tile ?? nav;
         if (!button || (event.pointerType === 'mouse' && !takes)) return;
+        const grid = tile?.closest<HTMLElement>('.q-pad-grid') ?? null;
         press = {
           id: event.pointerId,
           x: event.clientX,
@@ -241,6 +259,8 @@ export function useDockPad<T extends string>(options: DockPadOptions<T>) {
               : 0,
           mode: 'wait',
           button,
+          grid,
+          scrollTop: grid?.scrollTop ?? 0,
           from: takes ? from : null,
           touched: false,
           before: [],

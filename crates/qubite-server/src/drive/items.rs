@@ -1383,11 +1383,37 @@ pub async fn clean(state: &AppState) -> Result<Cleaned, ApiError> {
         }
     };
     for id in stale {
+        // Та же блокировка, что у chunk/cancel: если загрузку только что продолжили, не трогаем.
+        let _guard = super::uploads::lock_upload(id).await;
+        let still_stale: Option<Uuid> = match sqlx::query_scalar(
+            "SELECT id FROM drive_uploads WHERE id = $1 \
+             AND state IN ('uploading', 'checking') \
+             AND touched_at < now() - make_interval(days => $2)",
+        )
+        .bind(id)
+        .bind(UPLOAD_DAYS)
+        .fetch_optional(&mut *conn)
+        .await
+        {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!(%error, %id, "Диск: уборка не смогла перепроверить загрузку");
+                continue;
+            }
+        };
+        if still_stale.is_none() {
+            continue;
+        }
         match state.drive.store.cancel(id).await {
-            Ok(()) => match sqlx::query("DELETE FROM drive_uploads WHERE id = $1")
-                .bind(id)
-                .execute(&mut *conn)
-                .await
+            Ok(()) => match sqlx::query(
+                "DELETE FROM drive_uploads WHERE id = $1 \
+                 AND state IN ('uploading', 'checking') \
+                 AND touched_at < now() - make_interval(days => $2)",
+            )
+            .bind(id)
+            .bind(UPLOAD_DAYS)
+            .execute(&mut *conn)
+            .await
             {
                 Ok(result) => done.uploads += result.rows_affected(),
                 Err(error) => {

@@ -157,6 +157,47 @@ describe('панель «Ещё»', () => {
     expect(go).toHaveBeenCalledTimes(2);
   });
 
+  it('дотащил подсветку до «Ещё» — док после этого нажимается', () => {
+    const go = vi.fn();
+    render(<Demo start={['home', 'today']} onGo={go} />);
+    const at = { ...touch, clientY: 730 };
+    const swipeToMore = () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Главная' }), {
+        ...at,
+        clientX: 40,
+      });
+      for (const x of [90, 170, 250])
+        fireEvent.pointerMove(screen.getByRole('button', { name: 'Главная' }), {
+          ...at,
+          clientX: x,
+        });
+      fireEvent.pointerUp(screen.getByRole('button', { name: 'Главная' }), { ...at, clientX: 250 });
+    };
+    const tap = (button: HTMLElement) => {
+      fireEvent.pointerDown(button, { ...at, clientX: 100 });
+      fireEvent.pointerUp(button, { ...at, clientX: 100 });
+    };
+    swipeToMore();
+    expect(more()).toHaveAttribute('aria-expanded', 'true');
+    tap(more());
+    expect(more()).toHaveAttribute('aria-expanded', 'false');
+    swipeToMore();
+    tap(screen.getByRole('button', { name: 'Сегодня' }));
+    expect(go).toHaveBeenCalledExactlyOnceWith('today');
+  });
+
+  it('Tab в открытой панели «Ещё» не попадает в скрытую строку Command', () => {
+    render(<Demo start={['home', 'today']} />);
+    const input = screen.getByLabelText('Строка Command');
+    expect(input.closest('.q-dock-field')).toHaveAttribute('inert');
+    fireEvent.click(more());
+    for (let i = 0; i < 12; i++) {
+      fireEvent.keyDown(document.activeElement ?? pad(), { key: 'Tab' });
+      expect(document.activeElement).not.toBe(input);
+    }
+    expect(document.activeElement).not.toBe(pad());
+  });
+
   it('вбок по доку панель не открывает', () => {
     const open = vi.fn();
     render(<Demo start={['home', 'today']} onPad={open} />);
@@ -224,6 +265,34 @@ describe('свой док', () => {
     fireEvent.pointerUp(window, { ...touch, clientX: 20, clientY: 730 });
     expect(inDock()).toEqual(['docs', 'home', 'today', 'more']);
   });
+
+  it('переполненная сетка прокручивается пальцем и в обычном режиме, и в правке', () => {
+    const go = vi.fn();
+    render(<Demo start={['home', 'today']} onGo={go} />);
+    fireEvent.click(more());
+    const grid = pad().querySelector<HTMLElement>('.q-pad-grid')!;
+    const h1 = vi.spyOn(grid, 'scrollHeight', 'get').mockReturnValue(400);
+    const h2 = vi.spyOn(grid, 'clientHeight', 'get').mockReturnValue(160);
+    try {
+      const tile = within(pad()).getByRole('button', { name: 'Docs' });
+      fireEvent.pointerDown(tile, { ...touch, clientX: 120, clientY: 500 });
+      fireEvent.pointerMove(window, { ...touch, clientX: 120, clientY: 420 });
+      fireEvent.pointerUp(window, { ...touch, clientX: 120, clientY: 420 });
+      expect(grid.scrollTop).toBe(80);
+      expect(go).not.toHaveBeenCalled();
+
+      fireEvent.click(within(pad()).getByRole('button', { name: 'Изменить' }));
+      const editTile = within(pad()).getByRole('button', { name: 'Docs: в док' });
+      fireEvent.pointerDown(editTile, { ...touch, clientX: 120, clientY: 420 });
+      fireEvent.pointerMove(window, { ...touch, clientX: 120, clientY: 460 });
+      fireEvent.pointerUp(window, { ...touch, clientX: 120, clientY: 460 });
+      expect(grid.scrollTop).toBe(40);
+      expect(inDock()).toEqual(['home', 'today', 'more']);
+    } finally {
+      h1.mockRestore();
+      h2.mockRestore();
+    }
+  });
 });
 
 describe('оранжевая кнопка', () => {
@@ -257,10 +326,14 @@ describe('оранжевая кнопка', () => {
     wait(330);
     expect(talk.start).toHaveBeenCalledTimes(1);
     fireEvent.pointerUp(window, at);
-    fireEvent.click(button());
+    fireEvent.click(button(), { detail: 1 });
     expect(talk.end).toHaveBeenLastCalledWith(false);
     // то же касание не открывает строку для письма
     expect(open).not.toHaveBeenCalled();
+    // а клавиатурный Enter/Space (detail === 0) после удержания работает
+    fireEvent.click(button(), { detail: 0 });
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockClear();
 
     fireEvent.pointerDown(button(), at);
     wait(330);

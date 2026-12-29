@@ -1,14 +1,4 @@
 /* Знакомство (D-1235): карточка Элика, палец-подсказка и рамка. Экран под ними остаётся живым. */
-.tour-hall {
-  position: fixed;
-  inset: 0;
-  z-index: 85;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--q-veil);
-  animation: tour-in 0.3s ease both;
-}
 .tour-card {
   display: grid;
   gap: 12px;
@@ -26,13 +16,23 @@
   line-height: 1.5;
 }
 .tour-hello {
+  display: grid;
   justify-items: center;
   gap: 16px;
-  padding: 24px 20px 20px;
+  padding: 8px 4px 4px;
   text-align: center;
+}
+.tour-hello p {
+  margin: 0;
+  color: var(--q-ink);
+  font-size: 15px;
+  line-height: 1.5;
 }
 .tour-hello canvas {
   max-width: 100%;
+}
+.tour-sheet {
+  width: min(380px, 100%);
 }
 .tour-top {
   display: flex;
@@ -59,9 +59,7 @@
   height: 7px;
   border-radius: calc(var(--q-round) * 50%);
   background: var(--q-line-2);
-  transition:
-    background-color 0.2s ease,
-    scale 0.2s ease;
+  transition: scale 0.2s ease;
 }
 .tour-steps i[data-now] {
   background: var(--q-orange);

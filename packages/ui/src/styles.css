@@ -1149,6 +1149,10 @@ kbd {
   transform-origin: 50% 100%;
 }
 .q-pad-box {
+  display: flex;
+  flex-direction: column;
+  /* На низком экране (телефон в альбоме) шапка с «Изменить» остаётся на виду, прокручиваются плитки. */
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-bottom)) - 96px);
   padding: 8px;
   border: 1px solid var(--q-line-2);
   border-radius: calc(var(--q-round) * 28px);
@@ -1157,6 +1161,7 @@ kbd {
   box-shadow: 0 16px 40px -18px var(--q-shadow);
 }
 .q-pad-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1168,6 +1173,9 @@ kbd {
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .q-pad-grid:not([data-hot]) > .q-flow {
   opacity: 0;
@@ -1597,10 +1605,6 @@ kbd {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    border-color 0.15s ease;
 }
 .q-suggest-chip[aria-checked='true'] {
   border-color: var(--q-orange);

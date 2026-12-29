@@ -56,6 +56,24 @@ export interface PhoneStep {
   done: (now: TourNow, log: TourLog) => boolean;
 }
 
+/** Точка на пути: `share` — какая его доля пройдена, от 0 до 1. */
+export function along(path: Point[], share: number): Point {
+  const legs = path.slice(1).map((to, i) => Math.hypot(to.x - path[i]!.x, to.y - path[i]!.y));
+  let left = share * legs.reduce((sum, leg) => sum + leg, 0);
+  for (const [i, leg] of legs.entries()) {
+    if (left <= leg && leg > 0) {
+      const from = path[i]!;
+      const to = path[i + 1]!;
+      return {
+        x: from.x + ((to.x - from.x) * left) / leg,
+        y: from.y + ((to.y - from.y) * left) / leg,
+      };
+    }
+    left -= leg;
+  }
+  return path.at(-1)!;
+}
+
 /** Середина элемента; нет его на экране — запасная точка. */
 function middle(selector: string, spare: Point): Point {
   const box = document.querySelector(selector)?.getBoundingClientRect();

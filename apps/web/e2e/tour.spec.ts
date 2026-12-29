@@ -60,7 +60,10 @@ test.describe('телефон', { tag: '@gestures-touch' }, () => {
     await expect(page.getByRole('combobox', { name: 'Строка Command' })).toBeFocused();
     await page.touchscreen.tap(180, 60);
 
-    await page.getByRole('dialog', { name: 'Готово' }).getByRole('button').tap();
+    await page
+      .getByRole('dialog', { name: 'Готово' })
+      .getByRole('button', { name: 'Поехали' })
+      .tap();
     // показали один раз — больше само не приходит
     await page.reload();
     await nav.waitFor();
@@ -87,6 +90,27 @@ test.describe('телефон', { tag: '@gestures-touch' }, () => {
     await page.getByRole('button', { name: 'Пройти', exact: true }).tap();
     await expect(page).toHaveURL(/\/home$/);
     await expect(hello(page)).toBeVisible();
+  });
+
+  test('«Меньше движения»: жест нарисован, а не показан', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/home');
+    await hello(page).getByRole('button', { name: 'Показать' }).tap();
+    await expect(card(page, 'Док')).toBeVisible();
+    const hint = page.locator('.tour-finger > *');
+    await expect(hint).toHaveCount(5);
+    await expect(hint.last()).toHaveCSS('opacity', '1');
+    const seen = await hint.evaluateAll((dots) => ({
+      moving: dots.some((dot) => dot.getAnimations().length > 0),
+      xs: dots.map((dot) => {
+        const box = dot.getBoundingClientRect();
+        return Math.round(box.left + box.width / 2);
+      }),
+    }));
+    expect(seen.moving).toBe(false);
+    // от первого раздела дока к третьему
+    expect(seen.xs).toEqual([...seen.xs].sort((a, b) => a - b));
+    expect(new Set(seen.xs).size).toBe(5);
   });
 
   test('пришёл по ссылке внутрь раздела — не мешаем', async ({ page }) => {

@@ -279,7 +279,7 @@ async fn finish_tail(
 static UPLOAD_LOCKS: LazyLock<StdMutex<HashMap<Uuid, Weak<AsyncMutex<()>>>>> =
     LazyLock::new(|| StdMutex::new(HashMap::new()));
 
-async fn lock_upload(id: Uuid) -> tokio::sync::OwnedMutexGuard<()> {
+pub(super) async fn lock_upload(id: Uuid) -> tokio::sync::OwnedMutexGuard<()> {
     let lock = {
         let mut locks = UPLOAD_LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
         match locks.get(&id).and_then(Weak::upgrade) {
