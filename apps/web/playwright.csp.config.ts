@@ -23,6 +23,13 @@ export default defineConfig({
         launchOptions: { executablePath: process.env.CHROMIUM_PATH },
       },
     },
+    {
+      name: 'firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+        launchOptions: { executablePath: process.env.FIREFOX_PATH },
+      },
+    },
   ],
   webServer: {
     command: process.env.PW_SKIP_BUILD

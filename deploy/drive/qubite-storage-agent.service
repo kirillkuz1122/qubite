@@ -1,0 +1,53 @@
+# «Кладовщик» «Диска» (`qubite storage-agent`) на сервере-хранилище. Держит байты «Диска» в
+# /mnt/storage/qubite/drive; наружу не смотрит — основной сервер ходит к нему через SSH-туннель.
+#
+# Настройки: /etc/qubite-drive/agent.env (root:root 0600) — QUBITE_STORAGE_BIND,
+# QUBITE_STORAGE_ROOT=/mnt/storage/qubite/drive, QUBITE_STORAGE_SECRET. Бинарник ставит install-storage.sh.
+[Unit]
+Description=Qubite: кладовщик «Диска» на хранилище
+After=network.target
+# Без смонтированного диска не стартуем: иначе кладовщик молча писал бы на системный раздел.
+RequiresMountsFor=/mnt/storage
+
+[Service]
+Type=simple
+User=qubite-drive
+Group=qubite-drive
+EnvironmentFile=/etc/qubite-drive/agent.env
+ExecStart=/opt/qubite-drive/bin/qubite storage-agent
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+MemoryMax=200M
+UMask=0077
+# Писать можно только в папку данных: её создаёт install-storage.sh до запуска службы.
+ReadWritePaths=/mnt/storage/qubite/drive
+
+# Изоляция: кладовщику нужны только папка данных и 127.0.0.1:9290.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Слушает только localhost; сеть нужна лишь для ответов через SSH-туннель.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

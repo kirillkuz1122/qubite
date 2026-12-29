@@ -3,6 +3,7 @@ import { mockAi } from './ai-mock';
 import { mockAuth, OWNER } from './auth-mock';
 import { mockConsole } from './console-mock';
 import { mockDocs } from './docs-mock';
+import { mockDrive } from './drive-mock';
 import { mockSync } from './sync-mock';
 
 /* SEC-002: главные экраны открываются под настоящей CSP из deploy/pi/qubite.caddy
@@ -66,6 +67,68 @@ test('CSP: проверка ловит нарушения (встроенный 
   await expect.poll(() => violations).toContain('script-src-elem');
 });
 
+/* PDF из Диска на ПК у хозяина и у гостя по ссылке идёт в <iframe> со своего адреса:
+   без frame-src 'self' политика Caddy блокирует рамку и на странице пусто. */
+test('CSP: PDF из Диска у хозяина и гостя открывается в рамке', async ({ page }) => {
+  test.skip(!process.env.QUBITE_CSP, 'нужен playwright.csp.config.ts');
+  const problems: string[] = [];
+  page.on('console', (message) => {
+    if (/content security policy|refused to/i.test(message.text())) {
+      problems.push(message.text());
+    }
+  });
+  page.on('pageerror', (error) => problems.push(error.message));
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) =>
+      console.error(`Content Security Policy: ${event.violatedDirective} ${event.blockedURI}`),
+    );
+  });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(?:v1\/drive|drive-link)\//.test(path) && /\/items\/[^/]+\/content$/.test(path)) {
+      requests.push(path);
+    }
+  });
+  const auth = await mockAuth(page, { me: OWNER });
+  const drive = await mockDrive(page);
+  const pdf = drive.find('Учебник_по_физике.pdf')!;
+
+  // Хозяин: /drive/{id} показывает PDF в рамке со своего адреса.
+  let response = await page.goto(`/drive/${pdf.id}`);
+  const ownerCsp = response?.headers()['content-security-policy'] ?? '';
+  expect(ownerCsp).toContain("default-src 'self'");
+  expect(ownerCsp).toMatch(/frame-src [^;]*'self'/);
+  await expect(page.locator('iframe.drive-viewer-pdf')).toHaveAttribute(
+    'src',
+    `/api/v1/drive/items/${pdf.id}/content`,
+  );
+  await expect.poll(() => requests).toContain(`/api/v1/drive/items/${pdf.id}/content`);
+  await page.waitForTimeout(300);
+  expect(problems).toEqual([]);
+
+  // Гость по ссылке: /d/{token} — та же рамка, только адрес файла с пропуском.
+  auth.me = null;
+  await page.context().clearCookies();
+  const link = drive.addLink(pdf.id);
+  requests.length = 0;
+  response = await page.goto(`/d/${link.token}`);
+  const guestCsp = response?.headers()['content-security-policy'] ?? '';
+  expect(guestCsp).toContain("default-src 'self'");
+  expect(guestCsp).toMatch(/frame-src [^;]*'self'/);
+  const frame = page.locator('iframe.drive-shared-pdf');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute(
+    'src',
+    new RegExp(`^/api/drive-link/${link.token}/items/${pdf.id}/content(?:\\?pass=[^&]+)?$`),
+  );
+  await expect
+    .poll(() => requests.some((path) => path.startsWith(`/api/drive-link/${link.token}/`)))
+    .toBe(true);
+  await page.waitForTimeout(300);
+  expect(problems).toEqual([]);
+});
+
 /* DS-013 (ревью 12.11, №8): способ «локально» шлёт запись на Whisper этого компьютера —
    политика должна пускать туда и не пускать на чужие адреса. */
 test('CSP: локальный Whisper на этом компьютере разрешён, чужой адрес — нет', async ({ page }) => {
@@ -108,8 +171,15 @@ test('CSP: локальный Whisper на этом компьютере раз�
   await expect.poll(() => violations.join('\n')).toMatch(/connect-src http:\/\/192\.168\.1\.5/);
 });
 
-test('в приложении собранный сайт открывается и без сети (APP-004)', async ({ page, context }) => {
+test('в приложении собранный сайт открывается и без сети (APP-004)', async ({
+  page,
+  context,
+  browserName,
+}) => {
   test.skip(!process.env.QUBITE_CSP, 'нужен playwright.csp.config.ts');
+  // Приложение Android — это WebView на Chromium; в Firefox Playwright не отдаёт страницу
+  // из кэша службы при выключенной сети.
+  test.skip(browserName !== 'chromium', 'проверка приложения Android идёт в Chromium');
   await page.addInitScript(() => {
     (window as unknown as { QubiteAndroid: unknown }).QubiteAndroid = {
       version: () => '0.5',

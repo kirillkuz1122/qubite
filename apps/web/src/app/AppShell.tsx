@@ -67,6 +67,7 @@ import { PultScreen } from './screens/Pult';
 import { PultSubtitle } from './PultSubtitle';
 import { usePult } from './pult';
 import { DocsScreen } from './screens/Docs';
+import { DriveScreen } from './screens/Drive';
 import { HomeScreen } from './screens/Home';
 import { InboxScreen } from './screens/Inbox';
 import { InkScreen } from './screens/Ink';
@@ -96,6 +97,7 @@ const SCREENS: Record<ShellSectionId, () => ReactNode> = {
   pult: () => <PultScreen />,
   agent: () => <AgentScreen />,
   docs: () => <DocsScreen />,
+  drive: () => <DriveScreen />,
   ink: () => <InkScreen />,
   settings: () => <SettingsScreen />,
 };
@@ -180,6 +182,8 @@ function subtitle(
       return 'заметки и документы · доступны без сети';
     case 'ink':
       return 'тетради и черновики с планшета';
+    case 'drive':
+      return 'файлы, папки и ссылки на них';
     case 'settings':
       return 'вид, помощники, голос и аккаунт';
     case 'pult':
@@ -509,6 +513,12 @@ export function AppShell() {
       const app = androidApp();
       if (app) app.openInk(r.id);
       else void navigate({ to: '/ink/$id', params: { id: r.id } });
+      finish();
+      return;
+    }
+    if (r.type === 'drive') {
+      setHistory(remember(history, value, 'search'));
+      void navigate({ to: '/drive/$id', params: { id: r.id } });
       finish();
       return;
     }

@@ -187,6 +187,18 @@ async fn day_limits_count_sessions_and_minutes_unclosed_at_worst() {
             day_secs: 1000,
         },
     );
+    // В первые 25 минут суток по поясу шлюза `now() - 20 минут` попадает во вчера:
+    // тогда берём UTC, чтобы дневной лимит проверялся в пределах одного дня.
+    let early: bool = sqlx::query_scalar(
+        "SELECT extract(hour FROM now() AT TIME ZONE 'Asia/Yekaterinburg') = 0 \
+         AND extract(minute FROM now() AT TIME ZONE 'Asia/Yekaterinburg') < 25",
+    )
+    .fetch_one(env.db.pool())
+    .await
+    .unwrap();
+    if early {
+        gateway.set_timezone("UTC").await.unwrap();
+    }
     let auth = env.auth(me).await;
 
     // Первый не закрыт (вкладку закрыли) — следующий его закроет по часам.

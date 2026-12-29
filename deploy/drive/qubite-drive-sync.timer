@@ -1,0 +1,11 @@
+# Сверка версии кладовщика раз в 5 минут: бинарник на хранилище догоняет обновление сервера.
+[Unit]
+Description=Qubite Диск: сверка версии кладовщика каждые 5 минут
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target
