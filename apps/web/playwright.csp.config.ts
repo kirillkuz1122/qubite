@@ -6,7 +6,10 @@ import { defineConfig, devices } from '@playwright/test';
 const caddy = readFileSync(new URL('../../deploy/pi/qubite.caddy', import.meta.url), 'utf8');
 const csp = /Content-Security-Policy "([^"]+)"/.exec(caddy)?.[1];
 if (!csp) throw new Error('В qubite.caddy нет Content-Security-Policy');
+const permissions = /Permissions-Policy "([^"]+)"/.exec(caddy)?.[1];
+if (!permissions) throw new Error('В qubite.caddy нет Permissions-Policy');
 process.env.QUBITE_CSP = csp; // для тестов; webServer получает его ниже
+process.env.QUBITE_PERMISSIONS_POLICY = permissions;
 const port = Number(process.env.E2E_CSP_PORT ?? 4174);
 
 export default defineConfig({
@@ -38,6 +41,10 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
     timeout: 180_000,
-    env: { QUBITE_API: 'http://127.0.0.1:9', QUBITE_CSP: csp },
+    env: {
+      QUBITE_API: 'http://127.0.0.1:9',
+      QUBITE_CSP: csp,
+      QUBITE_PERMISSIONS_POLICY: permissions,
+    },
   },
 });
