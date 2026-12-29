@@ -1,5 +1,13 @@
 import { MASS, project } from '@qubite/motion';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { WIDE, useMedia } from './media';
 import { settleSwipe, swipe } from './swipe';
@@ -14,11 +22,18 @@ export interface SheetProps {
   title: string;
   className?: string;
   children: ReactNode;
+  /** Действие в шапке, рядом с заголовком. */
+  action?: ReactNode;
   /** Закреплённая нижняя панель; содержимое окна прокручивается над ней. */
   footer?: ReactNode;
   /** Откуда на телефоне выезжает окно. */
   mobileFrom?: 'bottom' | 'top';
+  /** Окно на телефоне вытягивают пальцем, как шторку: `from` — откуда тянуть, `onOpen` — вытянули. */
+  pull?: { from: RefObject<HTMLElement | null>; onOpen: () => void } | undefined;
 }
+
+/** Вытянул шторку на столько, px, — дальше она откроется сама. */
+const PULLED = 88;
 
 const FOCUSABLE =
   'a[href], button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"]), [tabindex]';
@@ -65,11 +80,15 @@ export function Sheet({
   title,
   className,
   children,
+  action,
   footer,
   mobileFrom = 'bottom',
+  pull,
 }: SheetProps) {
   const wide = useMedia(WIDE);
   const top = mobileFrom === 'top';
+  /** Окно ещё не открыто, но его уже тянут: оно на экране и едет за пальцем. */
+  const [pulling, setPulling] = useState(false);
   const id = useId();
   const veil = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -84,9 +103,9 @@ export function Sheet({
   const [alive, setAlive] = useState(open);
   const live = useRef(open);
   const shown = useRef(open);
-  shown.current = open;
-  const kept = useRef({ children, footer });
-  if (open) kept.current = { children, footer };
+  shown.current = open || pulling;
+  const kept = useRef({ children, action, footer });
+  if (open || pulling) kept.current = { children, action, footer };
   const hasFooter = kept.current.footer != null;
   const close = useRef(onClose);
   useEffect(() => {
@@ -118,15 +137,53 @@ export function Sheet({
     }
   });
 
-  if (open && !alive) {
+  if ((open || pulling) && !alive) {
     live.current = true;
     setAlive(true);
   }
   useEffect(() => {
-    if (!alive) return;
+    if (!alive || pulling) return;
     if (wide) loop().to(s, open ? 1 : 0);
     else settleSwipe(s, open ? 1 : 0);
-  }, [open, alive, s, wide]);
+  }, [open, alive, pulling, s, wide]);
+
+  /* Шторка: палец тянет её с самой страницы, когда той уже некуда прокручиваться. */
+  const drawn = useRef(0);
+  const from = pull?.from;
+  const pulled = useRef(pull?.onOpen);
+  useEffect(() => {
+    pulled.current = pull?.onOpen;
+  });
+  useEffect(() => {
+    const page = from?.current;
+    if (!page || wide || open) return;
+    const follow = (distance: number) => {
+      drawn.current = Math.max(0, distance);
+      const height = box.current?.offsetHeight;
+      if (height) loop().hold(s, Math.min(1, drawn.current / height), 0);
+    };
+    return swipe(page, {
+      axis: 'y',
+      direction: top ? 1 : -1,
+      filter: () => !document.querySelector('.q-sheet-wrap'),
+      onStart: () => {
+        drawn.current = 0;
+        setPulling(true);
+      },
+      onMove: follow,
+      onEnd: (distance, velocity) => {
+        follow(distance);
+        if (project(distance, velocity) > PULLED) pulled.current?.();
+        setPulling(false);
+      },
+      onCancel: () => setPulling(false),
+    });
+  }, [from, open, s, top, wide]);
+  // Окно только что появилось под пальцем — сразу на то место, куда палец уже дошёл.
+  useLayoutEffect(() => {
+    const height = box.current?.offsetHeight;
+    if (alive && pulling && height) loop().hold(s, Math.min(1, drawn.current / height), 0);
+  }, [alive, pulling, s]);
 
   useEffect(() => {
     const b = box.current;
@@ -140,8 +197,9 @@ export function Sheet({
       axis: 'y',
       direction: top && !wide ? -1 : 1,
       scrollBoundary: (target) => target.closest('.q-sheet-head') ?? b,
+      // Шторку берут и за нижний край; снизу у обычного окна — свои кнопки и ползунки.
       filter: (_event, target) =>
-        isTop(b) && target.closest('.q-sheet-head, .q-sheet-body') !== null,
+        isTop(b) && ((top && !wide) || target.closest('.q-sheet-head, .q-sheet-body') !== null),
       onStart: () => {
         height = Math.max(1, b.offsetHeight);
         if (wide) held.current = height;
@@ -255,6 +313,7 @@ export function Sheet({
       >
         <div className="q-sheet-head">
           <h2 id={id}>{title}</h2>
+          {kept.current.action}
           <button
             type="button"
             className="q-sheet-x"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noticeLine, noticeWhen } from './notice-view';
+import { byDay, noticeLine, noticeWhen } from './notice-view';
 import { keyBytes } from './push';
 
 describe('колокольчик (PLAN-004)', () => {
@@ -14,10 +14,25 @@ describe('колокольчик (PLAN-004)', () => {
     expect(noticeLine({ body: '', why: '', held: true })).toBe('пришло в тишину');
   });
 
-  it('время: сегодня — часы, раньше — день', () => {
+  it('время — у строки, день — в заголовке, порядок прежний', () => {
     const now = new Date('2026-10-20T12:00:00');
-    expect(noticeWhen(new Date('2026-10-20T09:05:00').toISOString(), now)).toBe('09:05');
-    expect(noticeWhen(new Date('2026-10-19T09:05:00').toISOString(), now)).toMatch(/19 окт/);
+    const at = (local: string) => ({ created_at: new Date(local).toISOString() });
+    expect(noticeWhen(at('2026-10-20T09:05:00').created_at)).toBe('09:05');
+    const days = byDay(
+      [
+        at('2026-10-20T09:05:00'),
+        at('2026-10-20T00:10:00'),
+        at('2026-10-19T23:50:00'),
+        at('2026-10-02T10:00:00'),
+      ],
+      now,
+    );
+    expect(days.map((one) => [one.day, one.items.length])).toEqual([
+      ['Сегодня', 2],
+      ['Вчера', 1],
+      ['2 октября', 1],
+    ]);
+    expect(byDay([], now)).toEqual([]);
   });
 
   it('ключ сервера для подписки: base64url → 65 байт', () => {

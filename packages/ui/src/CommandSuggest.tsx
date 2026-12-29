@@ -1,6 +1,7 @@
 import { MASS } from '@qubite/motion';
 import { forwardRef, useEffect, useLayoutEffect, useRef } from 'react';
 import { COMMAND_COLOR, type ParsedCommand } from './command';
+import { DotIcon, type IconName } from './icons';
 import type { ColorName } from './tokens';
 import { loop, useSpring } from './useSpring';
 
@@ -8,8 +9,17 @@ import { loop, useSpring } from './useSpring';
 export interface CommandHit {
   id: string;
   title: string;
-  /** где это лежит или что произойдёт: «Planner · сегодня», «включит светлую тему» */
+  /** где это лежит или что произойдёт: «Planner · сегодня»; пусто — хватит и названия */
   where: string;
+  color: ColorName;
+  /** значок вместо точки: чем это окажется */
+  icon?: IconName;
+}
+
+/** Чип над строкой: что в ней пишут — дело, мысль, поиск. */
+export interface CommandChip {
+  id: string;
+  label: string;
   color: ColorName;
 }
 
@@ -26,6 +36,14 @@ export interface CommandSuggestProps {
   listId?: string;
   /** выбор мышью или пальцем: номер пункта в той же нумерации, что `active` */
   onPick?: (index: number) => void;
+  /** Чипы у самой строки; `value` — выбранный, второй раз нажали — `null`. Нет — строка закрыта. */
+  chips?:
+    | {
+        items: readonly CommandChip[];
+        value: string | null;
+        onPick: (id: string | null) => void;
+      }
+    | undefined;
   className?: string;
 }
 
@@ -38,7 +56,7 @@ export const suggestOptionId = (listId: string, index: number) => `${listId}-${i
  */
 export const CommandSuggest = forwardRef<HTMLDivElement, CommandSuggestProps>(
   function CommandSuggest(
-    { parsed, hits = [], heading, active = -1, listId = 'q-suggest', onPick, className },
+    { parsed, hits = [], heading, active = -1, listId = 'q-suggest', onPick, chips, className },
     ref,
   ) {
     const bg = useRef<HTMLDivElement>(null);
@@ -47,9 +65,10 @@ export const CommandSuggest = forwardRef<HTMLDivElement, CommandSuggestProps>(
       parsed: ParsedCommand | null;
       hits: readonly CommandHit[];
       heading?: string | undefined;
+      chips?: CommandSuggestProps['chips'];
     }>({ parsed: null, hits: [] });
-    const visible = !!parsed || hits.length > 0;
-    if (visible) last.current = { parsed, hits, heading };
+    const visible = !!parsed || hits.length > 0 || !!chips;
+    if (visible) last.current = { parsed, hits, heading, chips };
     const shown = last.current;
     const draw = () => {
       const v = Math.max(0, sv.x);
@@ -64,7 +83,7 @@ export const CommandSuggest = forwardRef<HTMLDivElement, CommandSuggestProps>(
     const kind = useRef<string | null>(null);
     const height = useRef(0);
 
-    const k = parsed?.kind ?? (hits.length ? 'list' : null);
+    const k = parsed?.kind ?? (visible ? 'list' : null);
     useEffect(() => {
       const L = loop();
       if (k === kind.current) return;
@@ -146,15 +165,42 @@ export const CommandSuggest = forwardRef<HTMLDivElement, CommandSuggestProps>(
             )}
             {shown.hits.map((h, i) => (
               <div key={h.id} {...opt(base + i)} data-hit={h.id}>
-                <span className="q-dot" style={{ background: `var(--q-${h.color})` }} />
+                {h.icon ? (
+                  <span className="q-suggest-i" style={{ color: `var(--q-${h.color})` }}>
+                    <DotIcon name={h.icon} />
+                  </span>
+                ) : (
+                  <span className="q-dot" style={{ background: `var(--q-${h.color})` }} />
+                )}
                 <span className="q-suggest-t">
                   <span className="q-suggest-n">{h.title}</span>
-                  <span className="q-suggest-w">{h.where}</span>
+                  {h.where && <span className="q-suggest-w">{h.where}</span>}
                 </span>
                 {active === base + i && <kbd>Enter</kbd>}
               </div>
             ))}
           </div>
+          {shown.chips && (
+            <div className="q-suggest-chips" role="radiogroup" aria-label="Что это">
+              {shown.chips.items.map(({ id, label, color }) => {
+                const on = shown.chips?.value === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    className="q-suggest-chip"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => shown.chips?.onPick(on ? null : id)}
+                  >
+                    <span className="q-dot" style={{ background: `var(--q-${color})` }} />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     );

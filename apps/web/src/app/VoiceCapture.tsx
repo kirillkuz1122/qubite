@@ -22,7 +22,8 @@ function RecClock({ ms, short = false }: { ms: number; short?: boolean }) {
 }
 
 /** Что сделает кнопка микрофона сейчас. */
-function micLabel(v: VoiceApi): string {
+// eslint-disable-next-line react-refresh/only-export-components -- подпись нужна и строке Command.
+export function micLabel(v: VoiceApi): string {
   if (v.phase === 'recording') return 'Остановить и отправить';
   if (v.phase === 'sending') return 'Запись сохраняется';
   if (v.phase === 'asking') return 'Ждём разрешения на микрофон';
@@ -125,29 +126,6 @@ export function CommandVoiceLive({ wide }: { wide: boolean }) {
         </Button>
       )}
     </>
-  );
-}
-
-/** Микрофон строки Command: не уводит фокус из поля, во время записи — «стоп». */
-export function CommandMic({
-  onSaved,
-  onText,
-  disabled = false,
-}: {
-  onSaved?: (saved: VoiceSaved) => void;
-  onText?: ((text: string) => void) | undefined;
-  disabled?: boolean;
-}) {
-  const v = useVoice();
-  const recording = v.phase === 'recording';
-  return (
-    <MicButton
-      keepFocus
-      recording={recording}
-      disabled={disabled || v.phase === 'sending' || v.phase === 'asking'}
-      label={micLabel(v)}
-      onClick={() => (recording ? v.stop() : v.start('command', onSaved, onText))}
-    />
   );
 }
 

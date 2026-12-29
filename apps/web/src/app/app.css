@@ -167,10 +167,6 @@ a {
     display: flex;
     align-items: center;
   }
-  .head-title .bell {
-    margin: 0;
-    align-self: center;
-  }
 }
 .head-crew {
   position: absolute;
@@ -1280,6 +1276,51 @@ button.proj {
   overscroll-behavior: contain;
   padding: 12px 6px 6px;
 }
+/* Телефон: кнопки уведомлений нет, страницу тянут вниз. У верхнего края — точки шторки: горят по
+   числу новых, на них можно и нажать. */
+.bell-shade {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  width: 96px;
+  margin-inline: auto;
+}
+.bell-grip {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 44px;
+  padding: 8px 0 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.bell-grip i {
+  width: 5px;
+  height: 5px;
+  border-radius: calc(var(--q-round) * 50%);
+  background: var(--q-line-2);
+}
+.bell-grip i[data-lit] {
+  background: var(--q-orange);
+}
+.bell-quick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.bell-quick .q-btn {
+  justify-content: center;
+  gap: 8px;
+  padding: 0 8px;
+}
+.bell-day {
+  margin: 8px 10px 0;
+  color: var(--q-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
 /* на телефоне всплывашка — над каплей разделов */
 .bell:not(.bell-side) .bell-toast {
   left: 16px;
@@ -1292,10 +1333,6 @@ button.proj {
   align-items: center;
   justify-content: space-between;
   padding: 0 10px 8px;
-}
-.bell-mobile-panel .bell-head {
-  justify-content: flex-end;
-  padding: 0 0 4px;
 }
 .bell-all {
   min-height: 44px;
@@ -1813,7 +1850,7 @@ button.proj {
 }
 /* Верхняя панель оставляет фон доступным для закрытия касанием. */
 .q-sheet.bell-mobile-panel {
-  max-height: min(50dvh, calc(var(--app-vh, 100dvh) - 48px));
+  max-height: min(72dvh, calc(var(--app-vh, 100dvh) - 48px));
 }
 
 /* «Английский» (ENG-001): Нейт и разговор с ним. */
@@ -2969,47 +3006,4 @@ html[data-motion='less'] .rec-dot {
 }
 .voice-word {
   white-space: nowrap;
-}
-
-/* лист «Ещё» нижней панели телефона: плитки «значок + подпись» на общем Button (DS-013, D-913) */
-.more-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.more-tile.q-btn {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 8px;
-  min-height: 76px;
-  height: auto;
-  padding: 12px 4px;
-  border-color: var(--q-line);
-  border-radius: calc(var(--q-round) * 24px);
-  background: var(--q-panel-2);
-  color: var(--q-mute);
-  font-size: 13px;
-}
-.more-tile.q-btn[aria-current='page'] {
-  color: var(--q-ink);
-  border-color: var(--q-line-2);
-}
-@media (hover: hover) {
-  .more-tile.q-btn:hover {
-    color: var(--q-ink);
-  }
-}
-.more-count {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  font-size: 12px;
-  color: var(--q-orange-ink);
-}
-
-/* Меню «+» в строке Command открывается поверх окна беседы (Sheet, z-index 80) */
-.q-menu {
-  z-index: 90;
 }

@@ -12,7 +12,20 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: `http://127.0.0.1:${port}`, trace: 'retain-on-failure' },
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    trace: 'retain-on-failure',
+    // Знакомство (D-1235) здесь уже видели: его проверяет tour.spec.ts, а остальным оно закрыло бы экран.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: `http://127.0.0.1:${port}`,
+          localStorage: [{ name: 'qubite.tour.v1', value: '{"*":["phone","wide"]}' }],
+        },
+      ],
+    },
+  },
   projects: [
     {
       name: 'firefox',

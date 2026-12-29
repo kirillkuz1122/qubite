@@ -12,6 +12,8 @@ export interface PresenceProps {
   /** метка для useFlip: блок сам доезжает вместе с соседями, когда выше что-то появилось */
   flip?: string;
   className?: string;
+  /** Откуда съезжает на место: сверху (по умолчанию) или снизу. */
+  from?: 'above' | 'below';
   children: ReactNode;
 }
 
@@ -19,7 +21,15 @@ export interface PresenceProps {
  * Появление и уход без рывков: блок проявляется и чуть съезжает на место пружиной, а уходит обратно —
  * и лишь потом удаляется. Пока уходит, показывает последнее содержимое. Двигаются только opacity и transform.
  */
-export function Presence({ show, swap, onLayout, flip, className, children }: PresenceProps) {
+export function Presence({
+  show,
+  swap,
+  onLayout,
+  flip,
+  className,
+  from = 'above',
+  children,
+}: PresenceProps) {
   const el = useRef<HTMLDivElement>(null);
   const [alive, setAlive] = useState(show);
   const live = useRef(show);
@@ -43,7 +53,7 @@ export function Presence({ show, swap, onLayout, flip, className, children }: Pr
       d.style.transform =
         v === 1
           ? ''
-          : `translateY(${((1 - v) * -10).toFixed(2)}px) scale(${(0.97 + 0.03 * v).toFixed(4)})`;
+          : `translateY(${((1 - v) * (from === 'above' ? -10 : 10)).toFixed(2)}px) scale(${(0.97 + 0.03 * v).toFixed(4)})`;
     }
     if (s.goal === 0 && v < 0.02 && live.current) {
       live.current = false;
