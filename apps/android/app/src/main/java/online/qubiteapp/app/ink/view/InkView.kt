@@ -796,7 +796,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private fun handle(e: MotionEvent) {
         val i = e.actionIndex
         // Перо и палец — разные устройства, и на новых планшетах их касания приходят вперемежку: пока ведёт одно, другое не путаем с ним.
-        if (act != Act.None && !byFinger && e.deviceId != device && !isPen(e, i)) { if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) helped(e, i); return true }
+        if (act != Act.None && !byFinger && e.deviceId != device && !isPen(e, i)) { if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) helped(e, i); return }
         gazeAt(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
