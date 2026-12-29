@@ -3,6 +3,7 @@ package online.qubiteapp.app.ink.view
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.Typeface
 import android.util.LruCache
 import java.util.UUID
@@ -38,7 +39,29 @@ object GraphPainter {
         Ready(paths, across, up)
     }.also { cache.put(item.id, it) }
 
-    fun draw(canvas: Canvas, item: Graph, scale: Float, dark: Boolean) {
+    /** Где остриё, когда нарисована доля [part] кривых: в рамке графика. null — вести нечего. */
+    fun tip(item: Graph, part: Float): Pair<Float, Float>? {
+        val paths = ready(item).paths.filterNotNull(); if (paths.isEmpty()) return null
+        val at = ((part - AXES) / (1 - AXES)).coerceIn(0f, 1f) * paths.size; val i = at.toInt().coerceAtMost(paths.lastIndex)
+        val spot = FloatArray(2); val measure = PathMeasure(paths[i], false); var left = whole(paths[i]) * (at - i)
+        while (left > measure.length) { left -= measure.length; if (!measure.nextContour()) break }
+        return if (measure.getPosTan(left.coerceIn(0f, measure.length), spot, null)) spot[0].coerceIn(0f, item.frame.width) to spot[1].coerceIn(0f, item.frame.height) else null
+    }
+    private fun whole(path: Path): Float { val m = PathMeasure(path, false); var sum = 0f; do sum += m.length while (m.nextContour()); return sum }
+    /** Начало кривой длиной в долю [part]. */
+    private fun begun(path: Path, part: Float): Path {
+        val out = Path(); val m = PathMeasure(path, false); var left = whole(path) * part
+        do { m.getSegment(0f, minOf(left, m.length), out, true); left -= m.length } while (left > 0 && m.nextContour())
+        return out
+    }
+
+    /** [part] — какая доля уже нарисована: сначала проявляются оси, потом перо ведёт кривые одну за другой. */
+    fun draw(canvas: Canvas, item: Graph, scale: Float, dark: Boolean, part: Float = 1f) {
+        if (part < AXES) { val e = item.em * 3; val saved = canvas.saveLayerAlpha(-e, -e, item.frame.width + e, item.frame.height + e * 3, (255 * part / AXES).toInt().coerceAtLeast(0)); paint(canvas, item, scale, dark, 0f); canvas.restoreToCount(saved) }
+        else paint(canvas, item, scale, dark, if (part >= 1) 1f else (part - AXES) / (1 - AXES))
+    }
+
+    private fun paint(canvas: Canvas, item: Graph, scale: Float, dark: Boolean, drawn: Float) {
         val w = item.frame.width; val h = item.frame.height; val s = item.span; val ink = Brushes.visible(0, dark); val ready = ready(item)
         val em = item.em
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -66,7 +89,10 @@ object GraphPainter {
         canvas.restoreToCount(saved)
 
         val inside = canvas.save(); canvas.clipRect(0f, 0f, w, h)
-        item.curves.forEachIndexed { i, curve -> ready.paths[i]?.let { line.color = Brushes.visible(curve.color, dark); line.strokeWidth = maxOf(em * .2f, 1.4f / scale); canvas.drawPath(it, line) } }
+        item.curves.forEachIndexed { i, curve -> ready.paths[i]?.let { path ->
+            val part = (drawn * item.curves.size - i).coerceIn(0f, 1f); if (part == 0f) return@let
+            line.color = Brushes.visible(curve.color, dark); line.strokeWidth = maxOf(em * .2f, 1.4f / scale); canvas.drawPath(if (part < 1) begun(path, part) else path, line)
+        } }
         canvas.restoreToCount(inside)
 
         // Подпись: формулы цветом кривых и числа параметров.
@@ -76,6 +102,8 @@ object GraphPainter {
         if (item.params.isNotEmpty()) { text.color = Brushes.faded(ink, .75f); canvas.drawText(item.params.joinToString(",  ") { "${Expr.pretty(it.name)} = ${Units.show(it.value)}" }, 0f, y, text) }
     }
 
+    /** Доля показа, за которую проявляются оси. */
+    private const val AXES = .3f
     private fun number(value: Double) = Units.show(value, 3)
     /** Формула как в тетради; не разобралась — как написана. */
     fun caption(curve: Graph.Curve): String = curve.text.split('=').joinToString(" = ") { part -> try { Expr.parse(part, setOf(curve.x)).show() } catch (_: ExprError) { part.trim() } }

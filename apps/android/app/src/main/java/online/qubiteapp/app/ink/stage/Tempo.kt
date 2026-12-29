@@ -16,7 +16,4 @@ object Tempo {
 
     /** Рука не меняет скорость рывком: новая скорость через [dt] мс. */
     fun ease(now: Float, goal: Float, dt: Float): Float = now + (goal - now) * (1 - exp(-dt / if (goal > now) 90f else 160f))
-
-    /** Сколько на самом деле займёт работа на [whole] мс живой руки, когда всё уже известно. */
-    fun lasts(whole: Float): Float { var left = whole; var speed = 1f; var time = 0f; while (left > 0) { speed = ease(speed, speed(left, false), 16f); left -= speed * 16; time += 16 }; return time }
 }

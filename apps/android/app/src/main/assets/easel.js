@@ -1,8 +1,9 @@
 // Мольберт: функции, которыми модель рисует в тетради (подсказка для неё — crates/qubite-server/src/ink/draw.rs).
 // Программа выполняется строка за строкой; feed() отдаёт фигуры, которые она успела нарисовать. Ни сети, ни страницы здесь нет.
 'use strict';
-var ink = 'ink', blue = 'blue', orange = 'orange', green = 'green', red = 'red', yellow = 'yellow', gray = 'gray', grey = 'gray', black = 'ink', none = '';
 (function (g) {
+  // Цвета — словами: модель пишет и color: 'blue', и color: blue.
+  Object.assign(g, { ink: 'ink', blue: 'blue', orange: 'orange', green: 'green', red: 'red', yellow: 'yellow', gray: 'gray', grey: 'gray', black: 'ink', none: '' });
   var out = [], part = '', STEP = 7;
   var rad = function (a) { return (a * Math.PI) / 180; };
   var ok = function (p) { return Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]); };
@@ -77,7 +78,7 @@ var ink = 'ink', blue = 'blue', orange = 'orange', green = 'green', red = 'red',
   });
   g.console = { log: function () {} };
   // Чего у рисунка нет: сеть и таймеры.
-  ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'setTimeout', 'setInterval', 'open', 'postMessage'].forEach(function (name) { try { g[name] = undefined; } catch (e) {} });
+  ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'setTimeout', 'setInterval', 'open', 'postMessage'].forEach(function (name) { if (name in g) g[name] = undefined; });
 
   /** Следующая строка программы; null — конец. Ответ — JSON: фигуры и, если не вышло, ошибка. */
   g.feed = function (line) {
@@ -85,10 +86,10 @@ var ink = 'ink', blue = 'blue', orange = 'orange', green = 'green', red = 'red',
     if (line !== null) part += (part ? '\n' : '') + line;
     if (part.trim()) {
       var whole = true;
-      try { new Function(part); } catch (e) { whole = line === null; }
+      try { new Function(part); } catch { whole = line === null; }
       if (whole) {
         // Имена должны дожить до следующей строки: const и let внутри eval этого не умеют.
-        var code = part.replace(/(^|[;\n]\s*)(?:const|let)(\s+[\[{A-Za-z_$])/g, '$1var$2'); part = '';
+        var code = part.replace(/(^|[;\n]\s*)(?:const|let)(\s+[[{A-Za-z_$])/g, '$1var$2'); part = '';
         try { (0, eval)(code); } catch (e) { error = String(e).slice(0, 120); }
       }
     }
