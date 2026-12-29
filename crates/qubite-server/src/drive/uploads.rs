@@ -453,14 +453,19 @@ async fn insert_upload(
         tx.commit().await.map_err(db_error)?;
         return Ok((id, false));
     }
-    let occupied: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(b.size), 0)::bigint FROM drive_blobs b \
-         WHERE EXISTS (SELECT 1 FROM drive_items i WHERE i.sha256 = b.sha256)",
+    // Все три суммы — одним запросом, чтобы завершение соседней загрузки не выпало между чтениями.
+    let (occupied, reserved, received): (i64, i64, i64) = sqlx::query_as(
+        "SELECT \
+             (SELECT COALESCE(SUM(b.size), 0)::bigint FROM drive_blobs b \
+              WHERE EXISTS (SELECT 1 FROM drive_items i WHERE i.sha256 = b.sha256)), \
+             (SELECT COALESCE(SUM(size), 0)::bigint FROM drive_uploads \
+              WHERE state IN ('uploading', 'checking')), \
+             (SELECT COALESCE(SUM(received), 0)::bigint FROM drive_uploads \
+              WHERE state IN ('uploading', 'checking'))",
     )
     .fetch_one(&mut *tx)
     .await
     .map_err(db_error)?;
-    let (reserved, received) = items::unfinished(&mut tx).await?;
     let available = items::room_of(&state.drive, occupied, reserved, received, space.free);
     if input.size > available {
         return Err(no_space());

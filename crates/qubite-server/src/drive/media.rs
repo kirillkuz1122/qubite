@@ -1888,7 +1888,7 @@ async fn write_answer(
             match store.open(place, None).await {
                 Ok(opened) => {
                     send_headers(socket, StatusCode::OK, &headers).await?;
-                    send_body(socket, opened.body).await
+                    send_body(socket, opened.body, refused).await
                 }
                 Err(error) => send_refusal(socket, error, refused).await,
             }
@@ -1907,7 +1907,7 @@ async fn write_answer(
             match store.open(place, Some(start..end)).await {
                 Ok(opened) => {
                     send_headers(socket, StatusCode::PARTIAL_CONTENT, &headers).await?;
-                    send_body(socket, opened.body).await
+                    send_body(socket, opened.body, refused).await
                 }
                 Err(error) => send_refusal(socket, error, refused).await,
             }
@@ -1980,10 +1980,21 @@ async fn send_refusal(
     }
 }
 
-async fn send_body(socket: &mut TcpStream, body: Body) -> std::io::Result<()> {
+async fn send_body(
+    socket: &mut TcpStream,
+    body: Body,
+    refused: &Mutex<Option<Why>>,
+) -> std::io::Result<()> {
     let mut stream = body.into_data_stream();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| std::io::Error::other("тело файла оборвалось"))?;
+        let chunk = chunk.map_err(|_| {
+            // Отдельно от записи в сокет ffmpeg: оборвался поток от хранилища.
+            save_refusal(
+                refused,
+                Why::Store(StoreError::Offline("тело файла оборвалось".to_owned())),
+            );
+            std::io::Error::other("тело файла оборвалось")
+        })?;
         socket.write_all(&chunk).await?;
     }
     Ok(())
