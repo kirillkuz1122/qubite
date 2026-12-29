@@ -455,6 +455,15 @@ struct ItemRow {
     created_at: OffsetDateTime,
 }
 
+#[derive(sqlx::FromRow)]
+struct ReadRow {
+    kind: String,
+    name: String,
+    size: i64,
+    mime: String,
+    sha256: Option<Vec<u8>>,
+}
+
 fn item_json(row: &ItemRow) -> Value {
     json!({
         "id": row.id,
@@ -599,7 +608,7 @@ pub async fn read(
         READ_TOOL => {
             let ReadArgs { item_id, max_bytes } = serde_json::from_value(arguments)
                 .map_err(|error| Error::Invalid(format!("{tool}: {error}")))?;
-            let row: Option<(String, String, i64, String, Option<Vec<u8>>)> = sqlx::query_as(
+            let row: Option<ReadRow> = sqlx::query_as(
                 "SELECT kind, name, size, mime, sha256 \
                  FROM drive_items \
                  WHERE owner_id = $1 AND id = $2 AND trashed_at IS NULL",
@@ -608,7 +617,14 @@ pub async fn read(
             .bind(item_id)
             .fetch_optional(&mut *conn)
             .await?;
-            let Some((kind, name, size, mime, sha_bytes)) = row else {
+            let Some(ReadRow {
+                kind,
+                name,
+                size,
+                mime,
+                sha256: sha_bytes,
+            }) = row
+            else {
                 return Err(Error::NotFound);
             };
             if kind != "file" {
