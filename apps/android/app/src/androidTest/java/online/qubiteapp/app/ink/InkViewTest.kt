@@ -340,9 +340,10 @@ class InkViewTest : TabletTest() {
 
     /** Пока держат палец, в руке ластик: и когда планшет отобрал палец, едва подошло перо, — пока перо не убрали. */
     @Test fun heldFingerLendsATool() = open(emptyList()) {
-        fun row(i: Int) = height * (.35f + i * .1f); repeat(3) { i -> pen(line(width * .5f, row(i), width * .8f, row(i))) }; assertEquals(3, items.size)
-        fun cross(i: Int) = pen(line(width * .65f, row(i) - 24, width * .66f, row(i) + 24)); val aside = listOf(width * .15f to height * .75f)
-        settings.longPress = Deed.Eraser
+        fun row(i: Int) = height * (.35f + i * .1f)
+        repeat(3) { i -> pen(line(width * .5f, row(i), width * .8f, row(i))) }; assertEquals(3, items.size)
+        fun cross(i: Int) = pen(line(width * .65f, row(i) - 24, width * .66f, row(i) + 24))
+        settings.longPress = Deed.Eraser; val aside = listOf(width * .15f to height * .75f)
         pause(1_000); touch(MotionEvent.ACTION_DOWN, aside, MotionEvent.TOOL_TYPE_FINGER); until("ластик в руке") { settings.tool == Tool.Erase }; shot("t23-derzhat")
         touch(MotionEvent.ACTION_UP, aside, MotionEvent.TOOL_TYPE_FINGER); until("палец убрали") { settings.tool == Tool.Write }; assertEquals("ничего не стёрто", 3, items.size)
         // Как на Lenovo: перо подошло — палец отменён, хотя лежит.
