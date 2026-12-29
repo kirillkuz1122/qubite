@@ -27,6 +27,7 @@ import {
   useLook,
   useMedia,
   useSpring,
+  useToast,
   type CrewHandle,
   type NavItem,
   type ParsedCommand,
@@ -73,6 +74,7 @@ import { PlannerScreen } from './screens/Planner';
 import { SettingsScreen } from './screens/Settings';
 import { TodayScreen } from './screens/Today';
 import { androidApp } from './android';
+import { watchFresh } from './fresh';
 import { reveal } from './reveal';
 import { useStore, type State } from './state';
 import { useInbox } from './inbox-context';
@@ -362,6 +364,21 @@ export function AppShell() {
   useEffect(() => {
     voiceNow.current = { phase: voice.phase, cancel: voice.cancel, value };
   });
+  // Приложение скачало новую версию сайта: свернут — откроется сама, а пока смотрят — предложить.
+  const { show } = useToast();
+  useEffect(() => {
+    if (!androidApp()) return;
+    return watchFresh({
+      tell: () =>
+        show('Вышла новая версия Qubite', {
+          tone: 'info',
+          undo: () => location.reload(),
+          undoLabel: 'Открыть',
+          ms: 12_000,
+        }),
+      talking: () => voiceNow.current.phase !== 'idle',
+    });
+  }, [show]);
   const card = useRef<HTMLDivElement>(null);
   const parsed = value.trim() ? parseCommand(value) : null;
   const autoDispatch = owner && parsed?.parse.command === null;

@@ -14,6 +14,8 @@ http://:9284 {
 	header {
 		Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://smartcaptcha.yandexcloud.net https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' wss://qubiteapp.online wss://auth.qubiteapp.online https://api.openai.com https://challenges.cloudflare.com https://smartcaptcha.yandexcloud.net http://127.0.0.1:* http://localhost:*; frame-src https://challenges.cloudflare.com https://smartcaptcha.yandexcloud.net https://oauth.telegram.org; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 		Strict-Transport-Security "max-age=31536000"
+		# Голос в Command и дорога до места дела: без (self) браузер откажет, что бы ни разрешил человек.
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(self)"
 	}
 
 	handle /api/* {
@@ -26,6 +28,8 @@ http://:9284 {
 	}
 	handle {
 		root * /opt/qubite/current/web
+		# Без сжатия сборка весит 1,8 МБ: на слабой сети это минута ожидания.
+		encode zstd gzip
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 		header ?Cache-Control "no-cache"
