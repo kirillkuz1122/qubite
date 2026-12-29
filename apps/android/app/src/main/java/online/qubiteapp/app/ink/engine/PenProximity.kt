@@ -24,9 +24,6 @@ class PenProximity {
     fun near(time: Long): Boolean =
         time - lastHover < HOVER_GRACE_MS || time - lastContact < if (reportsHover) CONTACT_GRACE_WITH_HOVER_MS else CONTACT_GRACE_MS
 
-    /** How long ago, at [time], the pen was last seen, ms. */
-    fun away(time: Long): Long = time - maxOf(lastHover, lastContact)
-
     companion object {
         /** After the last contact, for pens that never report hover. */
         const val CONTACT_GRACE_MS = 700L
