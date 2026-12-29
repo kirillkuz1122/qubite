@@ -42,6 +42,8 @@ pub fn preview_zip(bytes: &[u8]) -> Option<DocPreview> {
     }
 
     // 1. Встроенная миниатюра Word / PowerPoint / Excel / LibreOffice.
+    // Держим общий бюджет распаковки миниатюр на весь архив, чтобы тысячи одноимённых
+    // битых записей в ZIP не могли занять гигабайты памяти и CPU.
     const THUMBS: &[&str] = &[
         "docprops/thumbnail.jpeg",
         "docprops/thumbnail.jpg",
@@ -50,11 +52,18 @@ pub fn preview_zip(bytes: &[u8]) -> Option<DocPreview> {
         "thumbnails/thumbnail.jpeg",
         "thumbnails/thumbnail.jpg",
     ];
+    let mut thumb_budget = MAX_THUMB_UNPACK;
+    let mut seen_offsets = std::collections::HashSet::new();
     for entry in &entries {
+        if thumb_budget == 0 {
+            break;
+        }
         let low = entry.name.to_ascii_lowercase();
         if THUMBS.contains(&low.as_str())
-            && let Some(data) = read_entry(bytes, entry, MAX_THUMB_UNPACK)
+            && seen_offsets.insert(entry.local_offset)
+            && let Some(data) = read_entry(bytes, entry, thumb_budget)
         {
+            thumb_budget = thumb_budget.saturating_sub(data.len().max(1));
             if data.starts_with(&[0xff, 0xd8, 0xff]) {
                 return Some(DocPreview::Image {
                     ext: ".jpg",
@@ -100,43 +109,36 @@ pub fn preview_zip(bytes: &[u8]) -> Option<DocPreview> {
         return None;
     }
 
-    // 4. Excel (.xlsx)
-    if by_low.contains_key("xl/workbook.xml") || by_low.contains_key("xl/worksheets/sheet1.xml") {
-        let mut cells: Vec<String> = Vec::new();
-        if let Some(&idx) = by_low.get("xl/sharedstrings.xml")
-            && let Some(xml) = read_entry(bytes, &entries[idx], MAX_XML_UNPACK)
-        {
-            let text = extract_xml_text(&xml, &["si"]);
-            for line in text.lines() {
-                let t = line.trim();
-                if !t.is_empty() {
-                    cells.push(t.to_owned());
-                    if cells.len() >= 48 {
-                        break;
-                    }
-                }
+    // 4. Excel (.xlsx): читаем реальные строки первого листа, подставляя ссылки t="s"
+    // из словаря sharedStrings.xml, чтобы не терять числа, повторы и порядок столбцов.
+    let sheet_idx = by_low.get("xl/worksheets/sheet1.xml").copied().or_else(|| {
+        entries.iter().position(|e| {
+            let low = e.name.to_ascii_lowercase();
+            low.starts_with("xl/worksheets/sheet") && low.ends_with(".xml")
+        })
+    });
+    if by_low.contains_key("xl/workbook.xml") || sheet_idx.is_some() {
+        let shared = by_low
+            .get("xl/sharedstrings.xml")
+            .and_then(|&idx| read_entry(bytes, &entries[idx], MAX_XML_UNPACK))
+            .map(|xml| extract_xlsx_shared_strings(&xml))
+            .unwrap_or_default();
+        let mut rows = sheet_idx
+            .and_then(|idx| read_entry(bytes, &entries[idx], MAX_XML_UNPACK))
+            .map(|xml| extract_xlsx_rows(&xml, &shared))
+            .unwrap_or_default();
+        if rows.is_empty() && !shared.is_empty() {
+            for chunk in shared.iter().take(36).collect::<Vec<_>>().chunks(3) {
+                rows.push(
+                    chunk
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                );
             }
         }
-        if cells.is_empty()
-            && let Some(&idx) = by_low.get("xl/worksheets/sheet1.xml")
-            && let Some(xml) = read_entry(bytes, &entries[idx], MAX_XML_UNPACK)
-        {
-            let text = extract_xml_text(&xml, &["row", "c"]);
-            for line in text.lines() {
-                let t = line.trim();
-                if !t.is_empty() {
-                    cells.push(t.to_owned());
-                    if cells.len() >= 48 {
-                        break;
-                    }
-                }
-            }
-        }
-        if !cells.is_empty() {
-            let mut rows = Vec::new();
-            for chunk in cells.chunks(3) {
-                rows.push(chunk.join(" · "));
-            }
+        if !rows.is_empty() {
             let lines = wrap_lines(&rows.join("\n"), 40, MAX_LINES);
             if !lines.is_empty() {
                 return Some(DocPreview::Svg(render_card_svg("XLSX", &lines, true)));
@@ -356,8 +358,11 @@ fn strip_rtf(input: &str) -> String {
                         out.push(next as char);
                     }
                     i += 1;
-                } else if next == b'\'' && i + 2 < bytes.len() {
-                    // Шестнадцатеричный символ RTF (`\'e0` — пропускаем байт-последовательность аккуратно).
+                } else if next == b'\''
+                    && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+                    && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit)
+                {
+                    // Шестнадцатеричный символ RTF (`\'e0` — оба знака ASCII, граница UTF-8 сохранена).
                     i += 3;
                 } else if next.is_ascii_alphabetic() {
                     let start = i;
@@ -400,7 +405,12 @@ fn strip_rtf(input: &str) -> String {
                         }
                     }
                 } else {
-                    i += 1;
+                    // Пропускаем целый UTF-8 символ после `\`, чтобы не разрезать многобайтовую границу.
+                    if let Some(ch) = input[i..].chars().next() {
+                        i += ch.len_utf8();
+                    } else {
+                        break;
+                    }
                 }
             }
             b'\r' | b'\n' => {
@@ -416,6 +426,182 @@ fn strip_rtf(input: &str) -> String {
         }
     }
     out
+}
+
+/// Прочитать словарь строк `xl/sharedStrings.xml`, сохраняя индексы `<si>` для ссылок `t="s"`.
+fn extract_xlsx_shared_strings(xml: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(xml);
+    let mut out = Vec::new();
+    let mut rest = text.as_ref();
+    while out.len() < 4096 {
+        let Some(open) = find_tag_start(rest, "si") else {
+            break;
+        };
+        rest = &rest[open..];
+        let Some(gt) = rest.find('>') else {
+            break;
+        };
+        let self_closing = rest[..gt].trim_end().ends_with('/');
+        rest = &rest[gt + 1..];
+        if self_closing {
+            out.push(String::new());
+            continue;
+        }
+        let Some(close) = find_close_tag(rest, "si") else {
+            break;
+        };
+        let chunk = &rest[..close.0];
+        let cleaned = extract_xml_text(chunk.as_bytes(), &[])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        out.push(cleaned);
+        rest = &rest[close.1..];
+    }
+    out
+}
+
+/// Прочитать первые строки листа `xl/worksheets/sheet*.xml`, подставляя ссылки `t="s"` из словаря.
+fn extract_xlsx_rows(xml: &[u8], shared: &[String]) -> Vec<String> {
+    let text = String::from_utf8_lossy(xml);
+    let mut rows = Vec::new();
+    let mut rest = text.as_ref();
+    while rows.len() < MAX_LINES {
+        let Some(open) = find_tag_start(rest, "row") else {
+            break;
+        };
+        rest = &rest[open..];
+        let Some(gt) = rest.find('>') else {
+            break;
+        };
+        let self_closing = rest[..gt].trim_end().ends_with('/');
+        rest = &rest[gt + 1..];
+        if self_closing {
+            continue;
+        }
+        let Some(close) = find_close_tag(rest, "row") else {
+            break;
+        };
+        let mut row_xml = &rest[..close.0];
+        rest = &rest[close.1..];
+
+        let mut cells = Vec::new();
+        while cells.len() < 12 {
+            let Some(c_open) = find_tag_start(row_xml, "c") else {
+                break;
+            };
+            row_xml = &row_xml[c_open..];
+            let Some(c_gt) = row_xml.find('>') else {
+                break;
+            };
+            let header = &row_xml[..c_gt];
+            let c_self = header.trim_end().ends_with('/');
+            row_xml = &row_xml[c_gt + 1..];
+            if c_self {
+                continue;
+            }
+            let Some(c_close) = find_close_tag(row_xml, "c") else {
+                break;
+            };
+            let body = &row_xml[..c_close.0];
+            row_xml = &row_xml[c_close.1..];
+
+            let cell_type = xml_attr(header, "t").unwrap_or("");
+            let value = if cell_type == "inlineStr" {
+                extract_xml_text(body.as_bytes(), &[])
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else if let Some(raw_v) = inner_tag_text(body, "v") {
+                if cell_type == "s" {
+                    raw_v
+                        .trim()
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|idx| shared.get(idx))
+                        .cloned()
+                        .unwrap_or_default()
+                } else if cell_type == "b" {
+                    if raw_v.trim() == "1" {
+                        "TRUE".to_owned()
+                    } else {
+                        "FALSE".to_owned()
+                    }
+                } else {
+                    raw_v.trim().to_owned()
+                }
+            } else {
+                String::new()
+            };
+            if !value.is_empty() {
+                cells.push(value);
+            }
+        }
+        if !cells.is_empty() {
+            rows.push(cells.join(" · "));
+        }
+    }
+    rows
+}
+
+fn find_tag_start(haystack: &str, name: &str) -> Option<usize> {
+    let mut offset = 0usize;
+    while let Some(rel) = haystack[offset..].find('<') {
+        let pos = offset + rel;
+        let after = &haystack[pos + 1..];
+        let trimmed = after.strip_prefix(name);
+        if let Some(next) = trimmed {
+            let boundary = next
+                .chars()
+                .next()
+                .is_some_and(|c| c == '>' || c == '/' || c.is_ascii_whitespace());
+            if boundary {
+                return Some(pos);
+            }
+        }
+        offset = pos + 1;
+    }
+    None
+}
+
+fn find_close_tag(haystack: &str, name: &str) -> Option<(usize, usize)> {
+    let pat = format!("</{name}>");
+    let pos = haystack.find(&pat)?;
+    Some((pos, pos + pat.len()))
+}
+
+fn inner_tag_text(body: &str, name: &str) -> Option<String> {
+    let open = find_tag_start(body, name)?;
+    let rest = &body[open..];
+    let gt = rest.find('>')?;
+    if rest[..gt].trim_end().ends_with('/') {
+        return None;
+    }
+    let after = &rest[gt + 1..];
+    let close = find_close_tag(after, name)?;
+    Some(unescape_xml(&after[..close.0]))
+}
+
+fn xml_attr<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
+    let bytes = tag.as_bytes();
+    let needle = attr.as_bytes();
+    let mut i = 0usize;
+    while i + needle.len() + 2 <= bytes.len() {
+        if &bytes[i..i + needle.len()] == needle
+            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+            && bytes[i + needle.len()] == b'='
+        {
+            let quote = bytes[i + needle.len() + 1];
+            if quote == b'"' || quote == b'\'' {
+                let start = i + needle.len() + 2;
+                let rest = &tag[start..];
+                let end = rest.find(quote as char)?;
+                return Some(&rest[..end]);
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Вытащить видимый текст из XML/XHTML документа, переводя блочные теги в переносы строк.
@@ -1081,6 +1267,13 @@ mod tests {
         assert!(rtf_svg.contains(">RTF<"));
         assert!(rtf_svg.contains("Hello"));
 
+        // Многобайтовый UTF-8 символ сразу после `\` в RTF не должен вызывать panic.
+        let Some(DocPreview::Svg(rtf_utf8)) = preview_text("{\\rtf1 \\💥 Привет}".as_bytes())
+        else {
+            panic!("expected utf8-safe rtf svg");
+        };
+        assert!(rtf_utf8.contains("Привет"));
+
         assert!(preview_text(b"\x00\x01\x02\x03binary").is_none());
     }
 
@@ -1114,14 +1307,36 @@ mod tests {
             ("xl/workbook.xml", b"<workbook/>"),
             (
                 "xl/sharedStrings.xml",
-                "<sst><si><t>Январь</t></si><si><t>1200</t></si></sst>".as_bytes(),
+                "<sst><si><t>Revenue</t></si><si><t>Январь</t></si></sst>".as_bytes(),
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData>\
+                 <row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\"><v>1200</v></c></row>\
+                 <row r=\"2\"><c r=\"A2\" t=\"s\"><v>1</v></c><c r=\"B2\"><v>3500</v></c></row>\
+                 </sheetData></worksheet>"
+                    .as_bytes(),
             ),
         ]);
         let Some(DocPreview::Svg(x_svg)) = preview_zip(&xlsx) else {
             panic!("expected xlsx svg");
         };
         assert!(x_svg.contains(">XLSX<"));
-        assert!(x_svg.contains("Январь · 1200"));
+        assert!(x_svg.contains("Revenue · 1200"));
+        assert!(x_svg.contains("Январь · 3500"));
+
+        // Повторяющиеся битые миниатюры в ZIP не должны мешать извлечь текст и тратить лишний бюджет.
+        let mut many_thumbs: Vec<(&str, &[u8])> =
+            vec![("docProps/thumbnail.jpg", b"not-a-jpeg"); 12];
+        many_thumbs.push((
+            "word/document.xml",
+            "<w:p><w:r><w:t>После битых миниатюр</w:t></w:r></w:p>".as_bytes(),
+        ));
+        let bogus_thumb_docx = stored_zip(&many_thumbs);
+        let Some(DocPreview::Svg(after_thumb)) = preview_zip(&bogus_thumb_docx) else {
+            panic!("expected docx fallback after invalid thumbnails");
+        };
+        assert!(after_thumb.contains("После битых миниатюр"));
 
         let plain = stored_zip(&[("notes/plan.txt", b"hi"), ("photos/a.jpg", b"123")]);
         let Some(DocPreview::Svg(z_svg)) = preview_zip(&plain) else {
