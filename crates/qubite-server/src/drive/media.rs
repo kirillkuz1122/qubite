@@ -769,7 +769,7 @@ async fn look_file(
             if job.size > doc_preview::MAX_DOC_BYTES {
                 return Ok(Outcome::None);
             }
-            let bytes = read_limited(drive, job, doc_preview::MAX_DOC_BYTES).await?;
+            let bytes = read_prefix(drive, job, doc_preview::MAX_DOC_BYTES).await?;
             let preview = tokio::task::spawn_blocking(move || doc_preview::preview_zip(&bytes))
                 .await
                 .map_err(|error| Why::Env(format!("разбор документа: {error}")))?;
@@ -783,7 +783,7 @@ async fn look_file(
                 let sample = if job.size <= SNIFF_LIMIT {
                     head
                 } else {
-                    read_limited(drive, job, doc_preview::MAX_TEXT_HEAD).await?
+                    read_prefix(drive, job, doc_preview::MAX_TEXT_HEAD).await?
                 };
                 if let Some(preview) = doc_preview::preview_text(&sample) {
                     return doc_outcome(drive, programs, job, preview, work).await;
@@ -827,10 +827,10 @@ fn check_temp_size(size: u64) -> std::result::Result<(), Why> {
 }
 
 async fn read_head(drive: &Drive, job: &Job) -> std::result::Result<Vec<u8>, Why> {
-    read_limited(drive, job, SNIFF_LIMIT).await
+    read_prefix(drive, job, SNIFF_LIMIT).await
 }
 
-async fn read_limited(drive: &Drive, job: &Job, limit: u64) -> std::result::Result<Vec<u8>, Why> {
+async fn read_prefix(drive: &Drive, job: &Job, limit: u64) -> std::result::Result<Vec<u8>, Why> {
     if job.size == 0 {
         return Ok(Vec::new());
     }
