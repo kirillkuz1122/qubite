@@ -1,12 +1,14 @@
 package online.qubiteapp.app.shell
 
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
+import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import java.io.File
 import java.io.FileOutputStream
@@ -14,12 +16,14 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import online.qubiteapp.app.BY_WINDOW
 import online.qubiteapp.app.BuildConfig
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.RELEASES
@@ -36,12 +40,13 @@ object Updates {
     /** [number] — номер сборки: последнее число метки `android-v0.2.N`. [full] — сборка, которая читает уведомления ([PhoneInbox]). */
     class Update(val name: String, val number: Int, val url: String, val size: Long, val sha256: String?, val full: Boolean = false)
     enum class Step { Quiet, Asking, Fresh, Found, Loading, Installing }
-    /** [part] — доля скачанного, [problem] — почему не вышло. */
+    /** [part] — доля скачанного, [problem] — почему не вышло. Всё скачано, а [step] снова Found — осталось поставить. */
     data class State(val step: Step = Step.Quiet, val update: Update? = null, val part: Float = 0f, val problem: String? = null) {
+        val ready get() = step == Step.Found && part >= 1f
         val busy get() = step == Step.Asking || step == Step.Loading || step == Step.Installing
         /** `DeviceState['app']` из apps/web/src/app/android.ts. */
         fun toJson(): JSONObject = JSONObject().put("version", BuildConfig.VERSION_NAME).put("step", step.name.lowercase()).put("latest", update?.name ?: JSONObject.NULL)
-            .put("part", part.toDouble()).put("problem", problem ?: JSONObject.NULL)
+            .put("part", part.toDouble()).put("ready", ready).put("problem", problem ?: JSONObject.NULL)
     }
 
     private const val TAG = "QubiteUpdate"
@@ -49,6 +54,13 @@ object Updates {
     private const val FULL = "-full"
     /** Само проверяется не чаще. */
     private const val OFTEN = 3 * 3_600_000L
+    /** Дольше Android над установкой не думает: молчит — значит, не поставит. */
+    private const val SILENCE = 40_000L
+    /**
+     * Xiaomi молча отменяет установку, о которой приложение просит само (29.12.2026, Redmi владельца), а с окном установки, как у
+     * скачанного файла, ставит.
+     */
+    private val byWindow by lazy { BY_WINDOW || Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco") }
     private val now = MutableStateFlow(State())
     val state: StateFlow<State> = now
     private val http by lazy { OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }
@@ -100,21 +112,43 @@ object Updates {
         app.scope.launch(Dispatchers.IO) {
             try {
                 val file = load(app, update)
-                now.value = State(Step.Installing, update, 1f)
                 prefs(app).edit().putString("setting", update.name).apply()
+                if (byWindow) { if (!window(app)) failed("Android не открыл установку"); return@launch }
+                now.value = State(Step.Installing, update, 1f)
                 hand(app, file)
+                delay(SILENCE); if (now.value.step == Step.Installing && !shown) window(app)
             } catch (error: IOException) { Log.w(TAG, "не скачалось", error); failed("Не скачалось: проверьте связь") }
             catch (error: SecurityException) { Log.w(TAG, "не разрешено", error); failed("Android не разрешил установку") }
         }
     }
 
-    /** Установка не состоялась; найденное остаётся, можно нажать ещё раз. */
-    fun failed(why: String?) { now.value = now.value.let { State(if (it.update == null) Step.Quiet else Step.Found, it.update, problem = why) } }
+    /** Установка не состоялась; найденное и скачанное остаются, можно нажать ещё раз. */
+    fun failed(why: String?) { now.value = now.value.let { State(if (it.update == null) Step.Quiet else Step.Found, it.update, if (it.step == Step.Installing) 1f else 0f, why) } }
 
-    /** Обрыв не страшен: следующая попытка продолжит с того же места. */
+    /** Человек видел окно согласия: после него отказ — его решение, а без окна отказала сама система. */
+    @Volatile private var shown = false
+    /** Android хочет согласия человека: показать его окно. */
+    fun consent(context: Context, ask: Intent) { shown = true; context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    /** Android отказал. Окна не было — ставим тем путём, которым ставят скачанный файл. */
+    fun refused(context: Context, why: String?) { if (shown || !window(context)) failed(why) }
+
+    /** Обычное окно установки поверх Qubite; что человек в нём решил, Android не сообщает. */
+    private fun window(context: Context): Boolean {
+        val file = now.value.update?.let { file(context, it) }?.takeIf(File::exists) ?: return false
+        val show = Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", file), "application/vnd.android.package-archive")
+        return try {
+            context.startActivity(show.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            now.value = State(Step.Found, now.value.update, 1f); true
+        } catch (error: ActivityNotFoundException) { Log.w(TAG, "нет окна установки", error); false }
+    }
+
+    private fun file(context: Context, update: Update) = File(File(context.cacheDir, "update"), "qubite-${update.number}${if (update.full) FULL else ""}.apk")
+
+    /** Обрыв не страшен: следующая попытка продолжит с того же места, а скачанное целиком второй раз не качает. */
     private fun load(context: Context, update: Update): File {
-        val folder = File(context.cacheDir, "update").apply { mkdirs() }; val file = File(folder, "qubite-${update.number}.apk")
+        val file = file(context, update); val folder = checkNotNull(file.parentFile).apply { mkdirs() }
         folder.listFiles().orEmpty().filter { it != file }.forEach { it.delete() }
+        if (update.sha256 != null && file.length() == update.size && sum(file) == update.sha256) return file
         val had = file.length().takeIf { it in 1 until update.size } ?: 0L
         http.newCall(Request.Builder().url(update.url).apply { if (had > 0) header("Range", "bytes=$had-") }.build()).execute().use { r ->
             if (!r.isSuccessful) { file.delete(); throw IOException("ответ ${r.code}") }
@@ -129,13 +163,18 @@ object Updates {
             }
         }
         if (update.size > 0 && file.length() != update.size) throw IOException("пришло ${file.length()} из ${update.size}")
-        val sum = MessageDigest.getInstance("SHA-256"); file.inputStream().use { input -> val part = ByteArray(64 * 1024); while (true) { val n = input.read(part); if (n < 0) break; sum.update(part, 0, n) } }
-        if (update.sha256 != null && sum.digest().joinToString("") { "%02x".format(it) } != update.sha256) { file.delete(); throw IOException("файл повреждён") }
+        if (update.sha256 != null && sum(file) != update.sha256) { file.delete(); throw IOException("файл повреждён") }
         return file
     }
 
+    private fun sum(file: File): String {
+        val sum = MessageDigest.getInstance("SHA-256"); val part = ByteArray(64 * 1024)
+        file.inputStream().use { input -> while (true) { val n = input.read(part); if (n < 0) break; sum.update(part, 0, n) } }
+        return sum.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun hand(context: Context, file: File) {
-        val installer = context.packageManager.packageInstaller
+        val installer = context.packageManager.packageInstaller; shown = false
         // Прошлые попытки, от которых отказались, занимают место.
         for (old in installer.mySessions) try { installer.abandonSession(old.sessionId) } catch (_: SecurityException) {}
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -164,12 +203,11 @@ object Updates {
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-            // Нужно согласие человека: показать системное окно.
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let { Updates.consent(context, it) }
             PackageInstaller.STATUS_SUCCESS -> {}
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.failed(null)
-            PackageInstaller.STATUS_FAILURE_STORAGE -> Updates.failed("На планшете не хватает места")
-            else -> { Log.w("QubiteUpdate", intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()); Updates.failed("Android не поставил обновление") }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.refused(context, null)
+            PackageInstaller.STATUS_FAILURE_STORAGE -> Updates.failed("Не хватает места: освободите немного и нажмите ещё раз")
+            else -> { Log.w("QubiteUpdate", intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()); Updates.refused(context, "Android не поставил обновление") }
         }
     }
 }

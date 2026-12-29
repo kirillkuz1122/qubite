@@ -428,7 +428,7 @@ class MainActivity : ComponentActivity() {
                 Notice({ turnNotices(false) }) {
                     FloatingPanel {
                         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QText("Присылать напоминания о делах на этот планшет?", QText.ui, c.ink, Modifier.weight(1f, fill = false))
+                            QText("Присылать сюда напоминания о делах?", QText.ui, c.ink, Modifier.weight(1f, fill = false))
                             QButton("Не надо", { turnNotices(false) }, kind = ButtonKind.Quiet)
                             QButton("Присылать", { turnNotices(true) }, kind = ButtonKind.Fill)
                         }

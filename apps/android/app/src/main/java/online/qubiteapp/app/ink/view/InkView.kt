@@ -56,8 +56,6 @@ import online.qubiteapp.app.ink.engine.RuleOnScreen
 import online.qubiteapp.app.ink.engine.ShapeKind
 import online.qubiteapp.app.ink.engine.Snapper
 import online.qubiteapp.app.ink.engine.Symmetry
-import online.qubiteapp.app.ink.engine.Landing
-import online.qubiteapp.app.ink.engine.Stolen
 import online.qubiteapp.app.ink.engine.Trio
 import online.qubiteapp.app.ink.engine.Twin
 import online.qubiteapp.app.ink.engine.crossesOut
@@ -131,8 +129,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     var onChosen: () -> Unit = {}
     /** Выделенное скопировано. */
     var onCopied: () -> Unit = {}
-    /** Похоже, хотят вставить скопированное давно: спросить. Место — на экране. */
-    var onOffer: (Float, Float) -> Unit = { _, _ -> }
     /** Печатать здесь: новый текст или правка готового. */
     var onText: (Typing) -> Unit = {}
     /** Кнопка пера или жест просят то, что умеет только экран: спрятать панели. */
@@ -804,10 +800,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         gazeAt(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                // Новое касание: прошлое было не щипком, а ладонью.
-                removeCallbacks(regain)
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) landed.clear()
-                if (!isPen(e, i)) landed += Landing(e.eventTime, e.getX(i), e.getY(i))
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                     // Замеры пера приходят сразу, а не пачкой к следующему кадру.
                     requestUnbufferedDispatch(e)
@@ -837,12 +829,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 if (e.actionMasked == MotionEvent.ACTION_UP) fingersUp(e) else if (panning) { aim(e, except = i); if (e.pointerCount - 1 < 2) calm() }
             }
             // Жест тремя пальцами планшет иногда забирает себе (снимок экрана): что успели, то и сделали. А ладонь под пером он убирает сам.
-            MotionEvent.ACTION_CANCEL -> {
-                stolen = if (trio.on || loupe || act != Act.None && !byFinger || proximity.near(e.eventTime)) null else Stolen.place(landed, e.eventTime)
-                if (trio.on && !trio.careful) unpinch(); trio.start(careful = false); abort(); stopFingers()
-                // Щипок длится треть секунды: за это время видно, не ладонь ли это под пером и не ушла ли система в свой жест.
-                if (stolen != null) { stolenTime = e.eventTime; record?.said("stolen"); postDelayed(regain, REGAIN_MS) }
-            }
+            MotionEvent.ACTION_CANCEL -> { if (trio.on && !trio.careful) unpinch(); trio.start(careful = false); abort(); stopFingers() }
         }
     }
 
@@ -1037,29 +1024,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (doc.closed || careful && held(pull > 0).isEmpty()) return
         record?.said(if (pull > 0) "paste" else "copy")
         if (pull > 0) paste(trio.x, trio.y) else copyOut()
-    }
-
-    private val landed = ArrayList<Landing>()
-    private var stolen: Stolen.Place? = null
-    private var stolenTime = 0L
-    /** Только что вставленное: оно выделено, но копировать его никто не просит. */
-    internal var pasted: List<UUID> = emptyList()
-
-    /**
-     * Щипок, который забрал планшет ([Stolen]): пальцев больше не видно, и решает обстановка. Выделено то, чего ещё не копировали, —
-     * забирают его. Скопировали недавно — кладут сюда. Скопировано давно или только что писали пером — спрашиваем: вдруг это легла рука.
-     */
-    private val regain = Runnable {
-        val at = stolen ?: return@Runnable; stolen = null
-        if (doc.closed || !hasWindowFocus() || touched || proximity.near(stolenTime + REGAIN_MS)) return@Runnable
-        val chosen = selection?.items.orEmpty(); val wide = at.apart > dp(WIDE)
-        val again = !wide && chosen.map { it.id } == pasted; val calm = proximity.away(stolenTime) > PEN_AWAY_MS
-        when {
-            chosen.isNotEmpty() && !InkClipboard.holds(chosen) && !again -> copyOut()
-            InkClipboard.fresh && calm -> paste(at.x, at.y)
-            InkClipboard.items.isNotEmpty() && (InkClipboard.fresh || calm) -> onOffer(at.x, at.y)
-            wide -> copyOut() // Выделять ещё нечего: подскажет, с чего начать.
-        }
     }
 
     /** Пока тремя пальцами разводят или сводят, под ними видно, что вставится или скопируется. */
@@ -1912,12 +1876,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val GAZE_MS = 5_000L
         /** Палец на месте дольше этого — жест «задержал». */
         const val PRESS_MS = 480L
-        /** Столько ждём после отнятого щипка: сам он длится примерно столько же. */
-        const val REGAIN_MS = 320L
-        /** Пера не было столько — рука свободна, и три пальца на листе не ладонь. */
-        const val PEN_AWAY_MS = 1_000L
-        /** Пальцы легли дальше от середины — собирались свести, dp. */
-        const val WIDE = 130f
         /** Как часто отменяется, пока пальцы держат; потом втрое быстрее. */
         const val RAPID_MS = 240L
         /** Кнопку пера нажали и отпустили быстрее этого — щелчок. */

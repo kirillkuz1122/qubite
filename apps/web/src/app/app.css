@@ -928,6 +928,13 @@ a.set {
   display: block;
   margin-top: 10px;
 }
+.set-file {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--q-orange-ink);
+  font-size: 13px;
+}
 /* «Планшет»: разделы, которые можно вынести значком */
 .device-pins {
   display: flex;
