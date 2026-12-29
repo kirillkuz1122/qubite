@@ -13,7 +13,7 @@ class TempoTest {
     @Test fun shortIsCalmAndLongIsNotLong() {
         assertEquals("одна линия — с обычной скоростью", 1f, Tempo.speed(400f, open = false), 0f)
         val times = listOf(500f, 3_000f, 10_000f, 60_000f).map(::lasts)
-        assertTrue("$times", times[0] in 400f..700f && times[1] < 2_200 && times[2] < 4_200 && times[3] < 9_500); assertTrue("больше работы — дольше", times.zipWithNext().all { (a, b) -> a < b })
+        assertTrue("$times", times[0] in 400f..700f && times[1] < 2_200 && times[2] < 4_200 && times[3] < 8_000); assertTrue("два листа почерком", lasts(700_000f) < 17_000); assertTrue("больше работы — дольше", times.zipWithNext().all { (a, b) -> a < b })
     }
 
     /** Модель ещё пишет: рука идёт следом и не ждёт, пока соберётся очередь. */

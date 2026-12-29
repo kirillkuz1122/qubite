@@ -118,7 +118,6 @@ class Stage(private val view: InkView) {
     private fun give(jobs: List<Job>) {
         given = System.nanoTime(); val act = act ?: return
         for ((page, some) in jobs.groupBy { it.page }) { val items = some.map { it.item }; if (act.put(page, items)) view.laid(page, items) }
-        if (act.dead) { queue.clear(); now = null }
     }
 
     // ------------------------------------------------------------ ход времени
@@ -155,6 +154,7 @@ class Stage(private val view: InkView) {
         // Кадр бывает долгим: рисунок всё равно идёт по часам, но после паузы не перескакивает.
         val time = System.nanoTime(); val dt = if (last == 0L) 0f else ((time - last) / 1e6f).coerceAtMost(LONGEST_MS); last = time; clock += dt
         if (melting.isNotEmpty()) { melted += dt / MELT_MS; if (melted >= 1) melting.clear() }
+        if (unwanted) { queue.clear(); ready.clear(); now = null }
         val left = (now?.let { it.long - spent } ?: 0f) + queue.sumOf { it.long + 45.0 }.toFloat()
         speed = Tempo.ease(speed, Tempo.speed(left, going), dt)
         var budget = dt * speed

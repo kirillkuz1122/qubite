@@ -9,10 +9,12 @@ import kotlin.math.exp
 object Tempo {
     private const val LAG = 900f
     private const val CALM = 700f
-    private const val MOST = 60f
+    /** Длиннее этого не растягиваем: и два листа почерком ложатся секунд за двадцать. */
+    private const val LONG = 2_600f
+    private const val MOST = 120f
 
     /** Во сколько раз быстрее живой руки, когда осталось [left] мс её работы. */
-    fun speed(left: Float, open: Boolean): Float = (left / if (open) LAG else CALM + left * .08f).coerceIn(1f, MOST)
+    fun speed(left: Float, open: Boolean): Float = (left / if (open) LAG else CALM + minOf(left * .08f, LONG)).coerceIn(1f, MOST)
 
     /** Рука не меняет скорость рывком: новая скорость через [dt] мс. */
     fun ease(now: Float, goal: Float, dt: Float): Float = now + (goal - now) * (1 - exp(-dt / if (goal > now) 90f else 160f))
