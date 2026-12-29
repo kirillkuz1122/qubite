@@ -44,6 +44,10 @@ describe('ошибки микрофона — простыми словами', 
     expect(micError(new DOMException('x', 'NotReadableError'))).toMatch(/занят/);
     expect(micError('unsupported')).toMatch(/не умеет записывать звук/);
     expect(micError('insecure')).toMatch(/https/);
+    // В приложении у адреса сайта нет замка: разрешение даёт сам Android.
+    window.QubiteAndroid = {} as NonNullable<typeof window.QubiteAndroid>;
+    expect(micError(new DOMException('x', 'NotAllowedError'))).toMatch(/настройках Android/);
+    delete window.QubiteAndroid;
     expect(micError(new Error('что-то'))).toBe(
       'Не получилось включить микрофон. Попробуйте ещё раз.',
     );

@@ -14,54 +14,57 @@ self.addEventListener('install', (event) => {
 });
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
-/* ---------------------------------------------------------------- сайт без сети (APP-004)
- * Страница — из сети, а копия — запасная: новая выкладка видна сразу. Файлы сборки лежат под
- * именем с хешем и не меняются, поэтому берутся из копии. Данные (`/api`) сюда не попадают:
- * у дел, входящих и документов своё хранилище на устройстве. */
+/* ---------------------------------------------------------------- сайт без сети (APP-004, APP-006)
+ * Страница — из своей копии, сразу: сеть бывает медленной, а сборка весит больше мегабайта, и после
+ * каждой выкладки человек смотрел бы на пустой экран. Новая версия качается рядом, целиком, и
+ * открывается в следующий раз — или как только приложение свернут (`fresh.ts`). Файлы сборки лежат
+ * под именем с хешем и не меняются. Данные (`/api`) сюда не попадают: у дел, входящих и документов
+ * своё хранилище на устройстве. */
 const COPY = 'qubite-site';
 /** Содержимое файла задаёт его имя, а не заголовки: `Vary` от сервера копию не прячет. */
 const ANY = { ignoreSearch: true, ignoreVary: true };
 const THEME = '/theme-init.js';
-/** Слабая сеть хуже никакой: дольше страницу не ждём. */
-const PATIENCE = 4000;
+/** Из чего сложена копия. */
+const LIST = '/precache.json';
+
+const get = async (path) => {
+  const reply = await fetch(path, { cache: 'no-store' });
+  if (!reply.ok) throw new Error(`${path}: ${reply.status}`);
+  return reply;
+};
 
 /** Забрать сборку целиком: сначала все файлы, потом страницу — половины не бывает. */
 async function refill() {
-  const get = async (path) => {
-    const reply = await fetch(path, { cache: 'no-store' });
-    if (!reply.ok) throw new Error(`${path}: ${reply.status}`);
-    return reply;
-  };
-  const list = await (await get('/precache.json')).json();
+  const list = await (await get(LIST)).json();
   const copy = await caches.open(COPY);
   const have = (await copy.keys()).map((request) => new URL(request.url).pathname);
   await Promise.all(list.filter((file) => !have.includes(file)).map((file) => copy.add(file)));
+  const before = await copy.match(LIST, ANY);
+  // Прошлая версия может быть открыта и ещё попросит свой кусок: её файлы живут до следующей.
+  const keep = new Set([...list, ...(before ? await before.json() : [])]);
   await copy.put(THEME, await get(THEME));
   await copy.put('/', await get('/'));
+  await copy.put(LIST, new Response(JSON.stringify(list)));
   await Promise.all(
     have
-      .filter((file) => file.startsWith('/assets/') && !list.includes(file))
+      .filter((file) => file.startsWith('/assets/') && !keep.has(file))
       .map((file) => copy.delete(file)),
   );
 }
 
-/** Выложили новую версию — обновить копию; та же — ничего не делать. */
-async function compare(live) {
+/** Выложили новую версию — забрать её и сказать открытым страницам; та же — ничего не делать. */
+async function renew() {
   const old = await caches.match('/', ANY);
-  if (!old || (await old.text()) !== (await live.text())) await refill();
+  if (old && (await old.text()) === (await (await get('/')).text())) return;
+  await refill();
+  if (!old) return;
+  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const one of pages) one.postMessage({ type: 'qubite:fresh' });
 }
 
 async function page(event) {
-  let live;
-  try {
-    live = await fetch(event.request, { signal: AbortSignal.timeout(PATIENCE) });
-    if (live.ok) event.waitUntil(compare(live.clone()).catch(() => {}));
-  } catch {
-    live = undefined;
-  }
-  // Сервер лежит или вместо него отвечает прокси — своя копия лучше страницы с ошибкой.
-  if (live && live.status < 500) return live;
-  return (await caches.match('/', ANY)) ?? live ?? Response.error();
+  event.waitUntil(renew().catch(() => {}));
+  return (await caches.match('/', ANY)) ?? fetch(event.request);
 }
 
 self.addEventListener('fetch', (event) => {

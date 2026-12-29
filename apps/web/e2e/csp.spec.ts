@@ -206,3 +206,36 @@ test('в приложении собранный сайт открывается
   await expect(page.getByRole('heading', { level: 1, name: 'Planner' })).toBeAttached();
   await context.setOffline(false);
 });
+
+test('Permissions-Policy разрешает микрофон и геолокацию своему адресу, камеру — нет', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(!process.env.QUBITE_CSP, 'нужен playwright.csp.config.ts');
+  await mockAuth(page, { me: OWNER });
+  await mockSync(page);
+  const response = await page.goto('/today');
+  const policy = response?.headers()['permissions-policy'] ?? '';
+  expect(policy).toContain('microphone=(self)');
+  expect(policy).toContain('geolocation=(self)');
+  expect(policy).toContain('camera=()');
+  if (browserName === 'chromium') {
+    const allowed = await page.evaluate(() => {
+      const fp = (
+        document as Document & {
+          featurePolicy?: { allowsFeature(name: string): boolean };
+        }
+      ).featurePolicy;
+      return fp
+        ? {
+            mic: fp.allowsFeature('microphone'),
+            geo: fp.allowsFeature('geolocation'),
+            cam: fp.allowsFeature('camera'),
+          }
+        : null;
+    });
+    if (allowed) {
+      expect(allowed).toEqual({ mic: true, geo: true, cam: false });
+    }
+  }
+});

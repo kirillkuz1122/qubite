@@ -5,6 +5,7 @@
  */
 import type { components } from '@qubite/api-client';
 import type { ChoiceOption } from '@qubite/ui';
+import { androidApp } from './android';
 
 /** Не дольше двух минут — как на сервере (`qubite_ai::voice::MAX_SECONDS`). */
 export const MAX_VOICE_MS = 120_000;
@@ -63,7 +64,9 @@ export function micError(error: unknown): string {
     case 'NotAllowedError':
     case 'PermissionDeniedError':
     case 'SecurityError':
-      return 'Нет доступа к микрофону. Разрешите его браузеру — значок замка или микрофона у адреса сайта — и нажмите ещё раз.';
+      return androidApp()
+        ? 'Нет доступа к микрофону. Разрешите его в настройках Android: Приложения → Qubite → Разрешения → Микрофон.'
+        : 'Нет доступа к микрофону. Разрешите его браузеру — значок замка или микрофона у адреса сайта — и нажмите ещё раз.';
     case 'NotFoundError':
     case 'DevicesNotFoundError':
     case 'OverconstrainedError':
