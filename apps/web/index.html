@@ -9,9 +9,119 @@
     <meta name="color-scheme" content="light dark" />
     <title>Qubite</title>
     <script src="/theme-init.js"></script>
+    <!-- Заставка (APP-006): видна до скриптов и стилей сборки, поэтому лежит прямо здесь. Подписи
+         ставит theme-init.js, убирает её сам React, когда рисует страницу. -->
+    <style>
+      html {
+        background: #100f0d;
+      }
+      html[data-theme='light'] {
+        background: #f3eee5;
+      }
+      .boot {
+        display: grid;
+        gap: 20px;
+        place-content: center;
+        justify-items: center;
+        box-sizing: border-box;
+        min-height: 100dvh;
+        padding: 24px;
+        color: #f3ede3;
+        font:
+          400 14px/1.5 'Qubite Fira',
+          ui-monospace,
+          monospace;
+        text-align: center;
+        /* Быстрая загрузка заставкой не мигает */
+        animation: boot-in 0.3s 0.25s both;
+      }
+      [data-theme='light'] .boot {
+        color: #1f1a17;
+      }
+      .boot svg {
+        width: 132px;
+        overflow: visible;
+      }
+      .boot-word {
+        fill: none;
+        stroke: currentcolor;
+        stroke-width: 0.86;
+        stroke-linecap: round;
+      }
+      .boot-wave {
+        display: flex;
+        gap: 8px;
+      }
+      .boot-wave i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #ff9852;
+        animation: boot-wave 1.2s ease-in-out infinite;
+      }
+      .boot-wave i:nth-child(2) {
+        animation-delay: 0.15s;
+      }
+      .boot-wave i:nth-child(3) {
+        animation-delay: 0.3s;
+      }
+      .boot-say {
+        min-height: 3em;
+        max-width: 300px;
+        margin: 0;
+        opacity: 0.7;
+      }
+      .boot-again {
+        min-height: 44px;
+        margin-top: -12px;
+        padding: 0 18px;
+        border: 1px solid currentcolor;
+        border-radius: 10px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .boot-again[hidden] {
+        display: none;
+      }
+      @keyframes boot-in {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes boot-wave {
+        30% {
+          opacity: 0.35;
+          translate: 0 -5px;
+        }
+        60% {
+          opacity: 1;
+          translate: 0 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-wave i {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" role="status" aria-label="Qubite загружается">
+        <svg viewBox="-1 -1 24 9" aria-hidden="true">
+          <path
+            class="boot-word"
+            d="M12 0h0M8 1h0M14 1h0M1 2h0M2 2h0M4 2h0M6 2h0M8 2h0M9 2h0M12 2h0M14 2h0M15 2h0M18 2h0M0 3h0M2 3h0M4 3h0M6 3h0M8 3h0M10 3h0M12 3h0M14 3h0M17 3h0M18 3h0M19 3h0M0 4h0M2 4h0M4 4h0M6 4h0M8 4h0M10 4h0M12 4h0M14 4h0M17 4h0M1 5h0M2 5h0M5 5h0M6 5h0M8 5h0M9 5h0M12 5h0M15 5h0M18 5h0M19 5h0M2 6h0"
+          />
+          <circle cx="22" cy="4" r="0.9" fill="#ff9852" />
+        </svg>
+        <span class="boot-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+        <p class="boot-say"></p>
+        <button class="boot-again" type="button" hidden>Повторить</button>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -14,12 +14,16 @@ test('агент предложил возможности: на Главной 
   const opps = block(page);
   await expect(opps.getByRole('article')).toHaveCount(1);
   await expect(opps).toContainText('отобрал агент');
-  // блок — после сроков и перед погодой (D-867)
-  const due = await page.getByRole('heading', { name: 'Ближайшие сроки' }).boundingBox();
-  const weather = await page.getByRole('heading', { name: 'Погода и курсы' }).boundingBox();
-  const box = await opps.boundingBox();
-  expect(box!.y).toBeGreaterThan(due!.y);
-  expect(box!.y + box!.height).toBeLessThanOrEqual(weather!.y);
+  // блок — после сроков и перед погодой (D-867); ждём конца FLIP-анимации .home-below
+  await expect
+    .poll(async () => {
+      const due = await page.getByRole('heading', { name: 'Ближайшие сроки' }).boundingBox();
+      const weather = await page.getByRole('heading', { name: 'Погода и курсы' }).boundingBox();
+      const box = await opps.boundingBox();
+      if (!due || !weather || !box) return null;
+      return { afterDue: box.y > due.y, beforeWeather: box.y + box.height <= weather.y };
+    })
+    .toEqual({ afterDue: true, beforeWeather: true });
   const geometry = card(page, 'Устная геометрия ВШЭ');
   await expect(geometry).toContainText('олимпиада');
   await expect(geometry).toContainText('Регистрация до 27 октября 2099');

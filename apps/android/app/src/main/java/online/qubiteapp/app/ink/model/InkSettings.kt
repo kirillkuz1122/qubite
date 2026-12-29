@@ -22,7 +22,7 @@ enum class Tool { Write, Erase, Lasso, Fill, Text, Shape, Tape, Laser, Pick;
 
 /** Что делает кнопка пера или жест пальцев. [tool] — на время взять этот инструмент. */
 enum class Deed(val title: String, val tool: Tool? = null) {
-    Nothing("Ничего"), Eraser("Ластик", Tool.Erase), Lasso("Лассо", Tool.Lasso), Marker("Маркер", Tool.Write), Laser("Лазерная указка", Tool.Laser),
+    Nothing("Ничего"), Eraser("Ластик", Tool.Erase), Straight("Ровная линия", Tool.Write), Lasso("Лассо", Tool.Lasso), Marker("Маркер", Tool.Write), Laser("Лазерная указка", Tool.Laser),
     Pick("Пипетка", Tool.Pick), Last("Прошлый инструмент"), Undo("Отменить"), Redo("Вернуть"), Whole("Весь лист"), Bare("Спрятать панели"), Rule("Линейка"), Near("Палитра у пера"),
 }
 
@@ -56,17 +56,34 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
 
     private fun names(key: String) = Saved(key, prefs.getString(key, null).orEmpty().split(',').filter { it.isNotEmpty() }) { k, v -> putString(k, v.joinToString(",")) }
 
+    /** Инструмент на время, пока его держат; ни в настройках, ни в [lastTool] следа не остаётся. */
+    private class Loan(val tool: Tool, val pen: PenKind?, val straight: Boolean)
+    private var loan by mutableStateOf<Loan?>(null)
+    /** Дать на время то, что назначено жесту; false — это не инструмент. */
+    fun lend(deed: Deed): Boolean {
+        val tool = (if (deed == Deed.Last) lastTool else deed.tool) ?: return false
+        val marker = deed == Deed.Marker
+        // Он и так в руке — значит, просят прежний: с ластиком держат палец, чтобы дописать.
+        val same = current == tool && deed != Deed.Straight && (!marker || pen == PenKind.Highlighter)
+        loan = Loan(if (same) (if (marker) Tool.Write else lastTool) else tool, if (marker) (if (same) PenKind.Pen else PenKind.Highlighter) else null, deed == Deed.Straight)
+        return true
+    }
+    fun giveBack() { loan = null }
+    val lent get() = loan != null
+    /** Перо ведёт ровную линию. */
+    val straight get() = loan?.straight == true
+
     private var current by mutableStateOf(Tool.Write)
     /** Чем пользовались до этого: туда возвращает кнопка пера и пипетка. */
     var lastTool = Tool.Lasso
         private set
     var tool: Tool
-        get() = current
-        set(value) { if (value != current) { if (current != Tool.Pick) lastTool = current; current = value } }
+        get() = loan?.tool ?: current
+        set(value) { loan = null; if (value != current) { if (current != Tool.Pick) lastTool = current; current = value } }
     private var penCode by whole("pen", 0)
     var pen: PenKind
-        get() = PenKind.of(penCode)
-        set(value) { penCode = value.code }
+        get() = loan?.pen ?: PenKind.of(penCode)
+        set(value) { loan = null; penCode = value.code }
 
     // Стабилизация (Steady): каждый ползунок хранится отдельно.
     private var steadyRope by flag("steady-rope", false)
@@ -219,6 +236,10 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
     var shade: Int
         get() = if (tool == Tool.Tape) tapeColor else color()
         set(value) { if (tool == Tool.Tape) tapeColor = value else paint(value) }
+    /** Снова то, чем рисовали: ластик, лассо и пипетка своё сделали. */
+    fun resume() { loan = null; if (!current.colored) tool = lastTool.takeIf { it.colored } ?: Tool.Write }
+    /** Взяли цвет — им и рисуют, что бы ни было в руке. */
+    fun dip(color: Int) { resume(); shade = color }
     fun resize(size: Float) { sizes[pen] = size; prefs.edit().putFloat("size-${pen.code}", size).apply() }
     fun fade(opacity: Float) { opacities[pen] = opacity; prefs.edit().putFloat("opacity-${pen.code}", opacity).apply() }
 

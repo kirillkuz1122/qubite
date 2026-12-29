@@ -118,7 +118,7 @@ object Topics {
                 Step("Перечеркните слово зигзагом, не отрывая перо") { lost > 0 })) { word("ашибка") }),
             Topic("eraser", DotIcons.Eraser, "Ластик", "Стирает штрих целиком, едва его задели. Зажмите ластик — можно стирать только под собой, как резинкой. Нажали ещё раз — размер и возврат к перу.", Scenes.eraser, Task(listOf(
                 Step("Возьмите ластик и сотрите слово", choose("Ластик", Tool.Erase)) { lost > 3 })) { word("лишнее") }),
-            Topic("select", DotIcons.Lasso, "Обвести и выделить", "Обведите написанное и замрите на полсекунды — оно выделится, и рядом появятся кнопки. Так же выделяет «Лассо».", Scenes.select, Task(listOf(circle)) { word("обведи") }),
+            Topic("select", DotIcons.Lasso, "Обвести и выделить", "Обведите написанное и замрите на полсекунды — оно выделится, и рядом появятся кнопки. Так же выделяет «Лассо» из «Инструментов».", Scenes.select, Task(listOf(circle)) { word("обведи") }),
             Topic("move", DotIcons.Turn, "Двигать, увеличивать, крутить", "Выделенное тяните за середину; за нижний угол оно растёт, за кружок сверху — поворачивается. Коснулись в стороне — осталось на месте.", Scenes.move, Task(listOf(
                 circle, Step("Потяните за середину") { moved }, Step("А теперь за кружок внизу справа") { grown })) { word("блок") }),
             Topic("pinch", DotIcons.Copy, "Щипок тремя пальцами", "Выделите и сведите три пальца — скопировано. Разведите их в другом месте или в другой тетради — вставлено.", Scenes.pinch, Task(listOf(
@@ -137,7 +137,7 @@ object Topics {
                 Step("Перетащите любой цвет внутрь домика", { COLORS.takeIf { fresh.none { it is Area } } }) { fresh.any { it is Area } }, Step("А теперь другой — на саму линию", { COLORS }) { dyed })) { figure(330f, 500f, 330f, 320f, 500f, 200f, 670f, 320f, 670f, 500f, 338f, 500f) }),
             Topic("both", DotIcons.Ruler, "Ровная линия второй рукой", "Ведёте линию пером — прижмите рядом палец второй руки: она выпрямится и потянется за пером, а круг или прямоугольник станет ровным. Не вышло — планшет не отдаёт касания, пока перо на экране: тогда просто замрите в конце.", Scenes.both, Task(listOf(
                 Step("Ведите длинную линию и прижмите палец второй руки в стороне") { fresh.any { it is InkStroke && it.shape } }))),
-            Topic("pick", DotIcons.Pipette, "Взять цвет с листа", "Задержите палец на рисунке — перо возьмёт этот цвет.", Scenes.pick, Task(listOf(
+            Topic("pick", DotIcons.Pipette, "Взять цвет с листа", "Задержите палец на рисунке — перо возьмёт этот цвет. Нужнее ластик — поставьте его в «Кнопка пера и жесты»: прижали палец — стираете, убрали — снова перо.", Scenes.pick, Task(listOf(
                 Step("Задержите палец на круге", { null }) { settings.color() == LILAC })) { disc(LILAC, 500f, 340f, 90f) }),
             Topic("rule", DotIcons.Ruler, "Линейка, угольник, транспортир", "Лежат прямо на листе: один палец двигает, два — поворачивают, а перо идёт точно вдоль края.", Scenes.rule, Task(listOf(
                 Step("«Инструменты» → «Линейка»", kit("Линейка") { view.rule != null }) { view.rule?.kind == RuleKind.Ruler }, Step("Поверните её двумя пальцами и проведите линию вдоль края") { fresh.isNotEmpty() }))),
@@ -181,14 +181,14 @@ object Topics {
     class Sign(val icon: FloatArray, val title: String, val text: String, val topic: String)
     val signs = listOf(
         "Над листом" to listOf(
-            Sign(DotIcons.Pen, "Кисть", "какая в руке; зажмите — остальные", "pens"), Sign(DotIcons.Eraser, "Ластик", "зажмите — целиком или под собой", "eraser"), Sign(DotIcons.Lasso, "Лассо", "выделяет обведённое", "select"),
-            Sign(DotIcons.Shapes, "Фигуры", "стрелки, оси, многоугольники", "shapes"), Sign(DotIcons.Ruler, "Инструменты", "текст, линейка, лента, указка", "rule"), Sign(DotIcons.Plus, "Вставить", "фото, график, таблица, наклейка", "insert"),
+            Sign(DotIcons.Pen, "Кисть", "какая в руке; зажмите — остальные", "pens"), Sign(DotIcons.Eraser, "Ластик", "зажмите — целиком или под собой", "eraser"),
+            Sign(DotIcons.Shapes, "Фигуры", "стрелки, оси, многоугольники", "shapes"), Sign(DotIcons.Ruler, "Инструменты", "лассо, текст, линейка, лента", "rule"), Sign(DotIcons.Plus, "Вставить", "фото, график, таблица, наклейка", "insert"),
             Sign(DotIcons.Palette, "Все цвета", "любой цвет; зажмите — палитры", "colors"), Sign(DotIcons.Undo, "Отменить", "или коснуться двумя пальцами", "undo"), Sign(DotIcons.Redo, "Вернуть", "или тремя", "undo"),
             Sign(DotIcons.More, "Ещё", "бумага, жесты, поделиться, обучение", "sides"),
         ),
         "За кнопкой кисти" to PenKind.entries.map { Sign(it.icon, it.title, it.about.replaceFirstChar(Char::lowercase), "lean") },
         "В «Инструментах»" to listOf(
-            Sign(DotIcons.Text, "Текст", "печатать на листе", "type"), Sign(DotIcons.Fill, "Заливка", "или перетащите цвет", "fill"), Sign(DotIcons.Tape, "Лента", "закрыть ответ", "tape"), Sign(DotIcons.Laser, "Указка", "светится и гаснет", "laser"),
+            Sign(DotIcons.Lasso, "Лассо", "или просто обведите и замрите", "select"), Sign(DotIcons.Text, "Текст", "печатать на листе", "type"), Sign(DotIcons.Fill, "Заливка", "или перетащите цвет", "fill"), Sign(DotIcons.Tape, "Лента", "закрыть ответ", "tape"), Sign(DotIcons.Laser, "Указка", "светится и гаснет", "laser"),
             Sign(DotIcons.Loupe, "Окно для мелкого письма", "пишете крупно — выходит мелко", "loupe"), Sign(DotIcons.Steady, "Стабилизация", "в окошке кисти: убирает дрожь", "steady"),
         ),
         "У выделенного" to listOf(

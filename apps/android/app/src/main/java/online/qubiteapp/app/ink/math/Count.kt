@@ -3,9 +3,11 @@ package online.qubiteapp.app.ink.math
 /** Что допишет калькулятор на листе после «=». */
 object Count {
     /**
-     * Ответ к записи «12·8 =»: «96»; null — считать нечего. [known] — чему равны буквы. Перед примером может стоять имя: «S = 5·3 =».
+     * Ответ к записи «12·8 =»: «96»; null — считать нечего. [known] — чему равны буквы. Перед примером может стоять имя: «S = 5·3 =», —
+     * а в той же строке и значение буквы: «x = 5; 2x + 2 =».
      */
     fun answer(text: String, known: Map<String, Double> = emptyMap()): String? {
+        if (';' in text) return answer(text.substringAfterLast(';'), known + (givens(text.substringBeforeLast(';')) ?: return null))
         val body = text.trim().trimEnd('=', '?', ' ').substringAfterLast('=').trim().trimEnd('.')
         if (body.isEmpty() || body.length > 120) return null
         // Одно число — не пример; одна известная буква — вопрос, чему она равна.
@@ -28,6 +30,15 @@ object Count {
         return plainMath(m.groupValues[1]) to (m.groupValues[2].replace(',', '.').replace('−', '-').replace(" ", "").toDoubleOrNull() ?: return null)
     }
 
+    /** Чему равна буква «m», тому же и «M», если о ней не сказано отдельно: от руки прописную не всегда отличить. */
+    fun twins(known: Map<String, Double>): Map<String, Double> = known.entries.mapNotNull { (name, value) ->
+        val c = name.singleOrNull()?.takeIf { it.lowercaseChar() in ALIKE } ?: return@mapNotNull null
+        (if (c.isUpperCase()) c.lowercase() else c.uppercase()) to value
+    }.toMap() + known
+
+    /** Всё, что сказано через «;»; null — среди этого есть не только значения букв. */
+    fun givens(text: String): Map<String, Double>? = text.split(';').map { given(it) ?: return null }.toMap()
+
     /** Запись — пример или уравнение: есть что считать, и каждая сторона «=» читается. null — нет. */
     fun sense(text: String): String? {
         if (text.none { it in SIGNS || it == '=' } || text.none(Char::isDigit)) return null
@@ -39,6 +50,7 @@ object Count {
     /** 0,1 + 0,2 — это 0,3, а не 0,30000000000000004. */
     private fun round(v: Double) = java.math.BigDecimal(v).round(java.math.MathContext(12)).toDouble()
     private const val SIGNS = "+-−–·×*:/÷^√⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ()"
+    private const val ALIKE = "ckmopsuvwxyz"
     private val NUMBER = Regex("""[-−]?\d+([.,]\d+)?""")
     private val GIVEN = Regex("""(\p{L}[₀-₉0-9]?)\s*=\s*([-−]?\s?\d+(?:[.,]\d+)?)""")
 }

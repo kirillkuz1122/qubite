@@ -34,6 +34,7 @@ pub fn registry() -> Registry {
         .with(crate::files::FileFieldsHandler)
         .with(crate::questions::QuestionFieldsHandler)
         .with(crate::english::EnglishOpFieldsHandler)
+        .with(crate::ink::InkFieldsHandler)
 }
 
 /// Поля, которые откат возвращает (остальные — производные: время
@@ -57,6 +58,8 @@ pub fn revertable_fields(object_type: &str) -> &'static [&'static str] {
         qubite_inbox::ITEM_TYPE => &["status", "body"],
         crate::files::FILE_TYPE => &["body", "pinned", "archived"],
         crate::questions::QUESTION_TYPE => &["status", "answer"],
+        crate::ink::NOTEBOOK_TYPE => crate::ink::FIELDS,
+        crate::drive::TYPE => crate::drive::FIELDS,
         _ => &[],
     }
 }
@@ -250,6 +253,8 @@ async fn module_of_step(conn: &mut PgConnection, account: Uuid, step: &Step) -> 
     if let OpKind::Create { object_type, .. } = &step.kind {
         return Ok(if object_type == crate::opportunities::TYPE {
             MODULE.to_owned()
+        } else if object_type == crate::drive::TYPE {
+            crate::drive::MODULE.to_owned()
         } else {
             module_of(object_type).to_owned()
         });
@@ -348,6 +353,30 @@ pub(crate) async fn execute_in(conn: &mut PgConnection, who: &Who, plan: Plan) -
             )
             .await?;
             let now = crate::opportunities::snapshot(conn, account, step.object_id)
+                .await?
+                .unwrap_or(target);
+            after.insert(step.object_id, now);
+            continue;
+        }
+        if let OpKind::Create {
+            object_type,
+            fields,
+            ..
+        } = &step.kind
+            && object_type == crate::drive::TYPE
+        {
+            let target: ObjectSnapshot = serde_json::from_value(
+                fields
+                    .clone()
+                    .ok_or_else(|| Error::Invalid("нет снимка файла Диска".into()))?,
+            )?;
+            let current = crate::drive::snapshot(conn, account, step.object_id).await?;
+            if let std::collections::hash_map::Entry::Vacant(first) = before.entry(step.object_id) {
+                order.push(step.object_id);
+                first.insert(current.clone());
+            }
+            crate::drive::apply(conn, account, &target, current.is_some()).await?;
+            let now = crate::drive::snapshot(conn, account, step.object_id)
                 .await?
                 .unwrap_or(target);
             after.insert(step.object_id, now);

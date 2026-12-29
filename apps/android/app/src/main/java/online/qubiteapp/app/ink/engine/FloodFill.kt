@@ -25,8 +25,21 @@ class FloodFill(private val width: Int, private val height: Int, private val wal
         }
         val region = BooleanArray(width * height)
         if (!flood(seed, tight, region) && open) return Result(null, Miss.Open)
-        val back = if (tight === wall) region else { val wide = spread(region, gap); BooleanArray(wide.size) { wide[it] && !wall[it] || region[it] } }
+        val back = if (tight === wall) region else { val wide = spread(region, gap); BooleanArray(wide.size) { wide[it] && !wall[it] || region[it] }.also { nooks(it, tight, open) } }
         return Result(trace(spread(back, UNDER)), null)
+    }
+
+    /**
+     * Дозалить острые углы и узкие тупики: туда утолщённые стены не пустили, а отступ назад до самого кончика не достаёт. Это всё, что
+     * осталось пустым вплотную к заливке [back] и нигде не расширяется. За настоящей щелью место есть — там уже чужая область.
+     */
+    private fun nooks(back: BooleanArray, tight: BooleanArray, open: Boolean) {
+        val shut = BooleanArray(back.size) { wall[it] || back[it] }; val outer = BooleanArray(back.size)
+        for (at in shut.indices) if (!shut[at] && !outer[at] && (!tight[at] || open && (at % width == 0 || at % width == width - 1 || at < width || at >= width * (height - 1)))) flood(at, shut, outer)
+        for (at in shut.indices) if (outer[at]) shut[at] = true
+        val found = BooleanArray(back.size)
+        for (at in shut.indices) if (!shut[at] && !found[at] && (at % width > 0 && back[at - 1] || at % width < width - 1 && back[at + 1] || at >= width && back[at - width] || at + width < back.size && back[at + width])) flood(at, shut, found)
+        for (at in found.indices) if (found[at]) back[at] = true
     }
 
     private fun nearest(x: Int, y: Int, walls: BooleanArray, reach: Int): Int {

@@ -668,6 +668,39 @@ struct LearnPayload {
     action_id: Uuid,
 }
 
+/// Чтение файлов «Диска» агентом из общего хранилища сервера.
+struct DriveReader(Arc<crate::drive::Drive>);
+
+impl qubite_agent::drive::BlobReader for DriveReader {
+    fn read_prefix<'a>(
+        &'a self,
+        sha256: [u8; 32],
+        size: u64,
+        max_bytes: usize,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = std::result::Result<Vec<u8>, String>> + Send + 'a>,
+    > {
+        Box::pin(async move {
+            let cap = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+            let end = size.min(cap);
+            if end == 0 {
+                return Ok(Vec::new());
+            }
+            let place = crate::drive::store::Place::whole(qubite_objects::Sha256(sha256));
+            let opened = self
+                .0
+                .store
+                .open(place, Some(0..end))
+                .await
+                .map_err(|error| error.to_string())?;
+            let bytes = axum::body::to_bytes(opened.body, max_bytes.saturating_add(1))
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(bytes.to_vec())
+        })
+    }
+}
+
 /// Выполнить одну задачу агента. Ответ на сообщение из Telegram уходит туда же.
 pub async fn handle(
     pool: &sqlx::PgPool,
@@ -675,11 +708,26 @@ pub async fn handle(
     channels: &qubite_notify::deliver::Channels,
     job: &Job,
 ) -> Result<(), String> {
+    handle_with_drive(pool, gateway, channels, None, job).await
+}
+
+/// Выполнить задачу агента с доступом к хранилищу «Диска».
+pub async fn handle_with_drive(
+    pool: &sqlx::PgPool,
+    gateway: &qubite_ai::Gateway,
+    channels: &qubite_notify::deliver::Channels,
+    drive: Option<&Arc<crate::drive::Drive>>,
+    job: &Job,
+) -> Result<(), String> {
+    let reader = drive.map(|d| DriveReader(Arc::clone(d)));
+    let blobs = reader
+        .as_ref()
+        .map(|r| r as &dyn qubite_agent::drive::BlobReader);
     match job.kind.as_str() {
         chat::CHAT_JOB => {
             let ChatPayload { message_id } =
                 serde_json::from_value(job.payload.clone()).map_err(|error| error.to_string())?;
-            let reply = brain::chat_turn(pool, gateway, message_id, Some(job.id))
+            let reply = brain::chat_turn_with_drive(pool, gateway, message_id, Some(job.id), blobs)
                 .await
                 .map_err(|error| error.to_string())?;
             if let Some(reply) = reply
@@ -782,6 +830,17 @@ pub fn spawn(
     channels: qubite_notify::deliver::Channels,
     shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
+    spawn_with_drive(pool, gateway, channels, None, shutdown)
+}
+
+/// Обработчик задач агента с доступом к хранилищу «Диска».
+pub fn spawn_with_drive(
+    pool: sqlx::PgPool,
+    gateway: Arc<qubite_ai::Gateway>,
+    channels: qubite_notify::deliver::Channels,
+    drive: Option<Arc<crate::drive::Drive>>,
+    shutdown: watch::Receiver<bool>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         // Пробуждения «писать первым» сами продлевают себя каждое утро; при
         // старте — завести их всем, у кого есть агент (D-351).
@@ -801,13 +860,17 @@ pub fn spawn(
             idle_poll: Duration::from_secs(2),
         };
         loop {
-            let result = qubite_jobs::run_worker(&pool, &config, shutdown.clone(), |job| {
-                let pool = pool.clone();
-                let gateway = gateway.clone();
-                let channels = channels.clone();
-                async move { handle(&pool, &gateway, &channels, &job).await }
-            })
-            .await;
+            let result =
+                qubite_jobs::run_worker(&pool, &config, shutdown.clone(), |job| {
+                    let pool = pool.clone();
+                    let gateway = gateway.clone();
+                    let channels = channels.clone();
+                    let drive = drive.clone();
+                    async move {
+                        handle_with_drive(&pool, &gateway, &channels, drive.as_ref(), &job).await
+                    }
+                })
+                .await;
             match result {
                 Ok(_) => return,
                 Err(error) => {

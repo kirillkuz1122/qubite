@@ -22,10 +22,12 @@ pub mod brain;
 pub mod chat;
 pub mod digest;
 pub mod dispatch;
+pub mod drive;
 pub mod duration;
 pub mod english;
 pub mod files;
 pub mod free;
+pub mod ink;
 pub mod memory;
 pub mod opportunities;
 pub mod proactive;
@@ -184,11 +186,17 @@ pub fn agent_ceiling() -> Vec<(ModuleId, Flags)> {
         manage: false,
         ai: false,
     };
-    [MODULE, qubite_planner::MODULE, qubite_inbox::MODULE]
-        .into_iter()
-        .filter_map(|module| ModuleId::new(module).ok())
-        .map(|module| (module, read_write))
-        .collect()
+    [
+        MODULE,
+        qubite_planner::MODULE,
+        qubite_inbox::MODULE,
+        crate::ink::MODULE,
+        crate::drive::MODULE,
+    ]
+    .into_iter()
+    .filter_map(|module| ModuleId::new(module).ok())
+    .map(|module| (module, read_write))
+    .collect()
 }
 
 #[derive(Debug, thiserror::Error)]

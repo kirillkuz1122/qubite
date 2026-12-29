@@ -18,6 +18,7 @@ pub mod live;
 pub mod people;
 pub mod talk;
 pub mod think;
+pub mod tidy;
 pub mod versions;
 
 use axum::{
