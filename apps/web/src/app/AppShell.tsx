@@ -416,7 +416,10 @@ export function AppShell() {
     input.current?.blur();
   }, [change, setOpen]);
   const inCommand = (target: EventTarget | null) =>
-    target instanceof Node && (target === input.current || !!card.current?.contains(target));
+    target instanceof Node &&
+    (target === input.current ||
+      !!input.current?.form?.contains(target) ||
+      !!card.current?.contains(target));
   const leaveCommand = (next: EventTarget | null) => {
     if (inCommand(next)) return;
     focusOn(null);
@@ -588,7 +591,7 @@ export function AppShell() {
   const action = useCommandAction({
     value,
     busy: chat.busy,
-    onSend: () => submit(),
+    onSend: () => submit(active >= 0 ? active : Math.min(picked ?? defaultItem, count - 1)),
     onSaved: onVoiceSaved,
     onText: onVoiceText,
   });
@@ -804,6 +807,7 @@ export function AppShell() {
           <form
             className="pc-cmd"
             autoComplete="off"
+            onBlur={(e) => leaveCommand(e.relatedTarget)}
             onSubmit={(e) => {
               e.preventDefault();
               submit();
