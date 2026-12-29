@@ -16,6 +16,7 @@ pub mod board;
 pub mod files;
 pub mod live;
 pub mod people;
+mod draw;
 pub mod talk;
 pub mod think;
 pub mod versions;

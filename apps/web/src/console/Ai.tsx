@@ -40,6 +40,7 @@ const TASK_LABEL: Record<string, string> = {
   'command.dispatch': 'Command: сортировка',
   'command.answer': 'Command: ответы',
   'agent.chat': 'Разговор с агентом',
+  'ink.draw': 'Тетрадь: рисунки Нейта',
   'english.tutor': 'Репетитор английского',
   'docs.mindmap': 'Docs: подузлы mind map',
   'voice.stt': 'Голос: распознавание',
@@ -594,6 +595,7 @@ function TaskModels() {
       'command.dispatch',
       'command.answer',
       'agent.chat',
+      'ink.draw',
       ...tasks.data.map((t) => t.task),
     ]),
   ];
