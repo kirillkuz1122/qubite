@@ -52,7 +52,9 @@ fn clean_title(raw: &str) -> Result<String, ApiError> {
         return Err(invalid("Название альбома слишком длинное (до 120 знаков)"));
     }
     if trimmed.chars().any(char::is_control) {
-        return Err(invalid("В названии альбома не должно быть управляющих знаков"));
+        return Err(invalid(
+            "В названии альбома не должно быть управляющих знаков",
+        ));
     }
     Ok(trimmed.to_owned())
 }

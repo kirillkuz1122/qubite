@@ -260,9 +260,15 @@ async fn albums_crud_and_owner_isolation() {
     .await
     .unwrap();
     let mut bob = Browser::default();
-    assert_eq!(bob.login(address, other_email, other_pass).await.status, 200);
+    assert_eq!(
+        bob.login(address, other_email, other_pass).await.status,
+        200
+    );
     // Без гранта модуль закрыт (403).
-    assert_eq!(bob.get(address, "/api/v1/photos/timeline").await.status, 403);
+    assert_eq!(
+        bob.get(address, "/api/v1/photos/timeline").await.status,
+        403
+    );
     let grant = alice
         .put_json(
             address,
@@ -352,9 +358,12 @@ async fn albums_crud_and_owner_isolation() {
 
     // Боб не видит, не меняет и не удаляет альбом Алисы.
     assert_eq!(
-        bob.get(address, &format!("/api/v1/photos/timeline?album={album_id}"))
-            .await
-            .status,
+        bob.get(
+            address,
+            &format!("/api/v1/photos/timeline?album={album_id}")
+        )
+        .await
+        .status,
         404
     );
     assert_eq!(
