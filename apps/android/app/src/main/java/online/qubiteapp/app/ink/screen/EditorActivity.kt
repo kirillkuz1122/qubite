@@ -46,6 +46,7 @@ import online.qubiteapp.app.ink.tour.Topics
 import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.PdfPages
 import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.Sticker
@@ -82,6 +83,7 @@ class EditorActivity : ComponentActivity() {
     private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { done -> if (done) addPicture(Uri.fromFile(photo())) }
     private val base = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) addTemplate(uri) }
     private var basePage: String? = null
+    private var baseAsPhoto = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -161,9 +163,11 @@ class EditorActivity : ComponentActivity() {
     }
 
     private fun readTemplates() { templates = store.bases.listFiles { file -> file.extension == "jpg" || file.extension == "png" }.orEmpty().sortedByDescending { it.lastModified() } }
-    fun pickTemplate(page: DocPage) { basePage = page.info.id; base.launch(arrayOf("image/*", "application/pdf")) }
+    fun pickTemplate(page: DocPage) { basePage = page.info.id; baseAsPhoto = false; base.launch(arrayOf("image/*", "application/pdf")) }
+    fun pickPhotoPage(page: DocPage) { basePage = page.info.id; baseAsPhoto = true; base.launch(arrayOf("image/*")) }
 
     private fun addTemplate(uri: Uri) {
+        val asPhoto = baseAsPhoto
         lifecycleScope.launch {
             try {
                 val name = withContext(Dispatchers.IO) {
@@ -178,7 +182,10 @@ class EditorActivity : ComponentActivity() {
                     }
                 }
                 readTemplates()
-                doc.page(basePage.orEmpty())?.let { useTemplate(it, File(store.bases, name)) }
+                doc.page(basePage.orEmpty())?.let {
+                    val file = File(store.bases, name)
+                    if (asPhoto) usePhotoPage(it, file) else useTemplate(it, file)
+                }
             } catch (error: IOException) { say(error.message ?: "Файл не открывается") }
         }
     }
@@ -195,6 +202,38 @@ class EditorActivity : ComponentActivity() {
             doc.attached(file.name)
             doc.reshape(page) { it.copy(paper = Paper.Blank, height = if (doc.canvas) it.height else it.width * size.second / size.first) }
             doc.edit(page, (page.content ?: content).let { it.with(style = it.style.copy(template = file.name)) })
+        }
+    }
+
+    /** Фото вместо страницы: без наложения умножением и без сетки — как обложка или готовый фон. */
+    private fun usePhotoPage(page: DocPage, file: File) {
+        val content = page.content ?: return
+        lifecycleScope.launch {
+            val size = withContext(Dispatchers.IO) {
+                val copy = File(doc.files.apply { mkdirs() }, file.name)
+                if (!copy.exists()) file.copyTo(copy)
+                Pictures.size(copy)
+            } ?: return@launch
+            doc.attached(file.name)
+            doc.reshape(page) { it.copy(paper = Paper.Blank, height = if (doc.canvas) it.height else it.width * size.second / size.first) }
+            doc.edit(page, (page.content ?: content).let { it.with(style = it.style.copy(template = PagePainter.PHOTO + file.name)) })
+        }
+    }
+
+    /** Сохранить текущий лист картинкой в общую полку основ («Своя основа»). */
+    fun saveAsTemplate(page: DocPage) {
+        val content = page.content ?: return
+        val info = page.info
+        val bg = page.picture
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val shot = PagePainter { doc.file(it) }.picture(info, content, bg, canvasKind = false, pixels = 1_400)
+                    try { Pictures.save(shot, store.bases) } finally { shot.recycle() }
+                }
+                readTemplates()
+                say("Лист сохранён в «Своя основа»")
+            } catch (error: IOException) { say(error.message ?: "Не удалось сохранить шаблон") }
         }
     }
 

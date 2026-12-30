@@ -44,6 +44,7 @@ import online.qubiteapp.app.ink.model.PageStyle
 import online.qubiteapp.app.ink.model.Paper
 import online.qubiteapp.app.ink.view.DocPage
 import online.qubiteapp.app.ink.view.InkDocument
+import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
@@ -135,6 +136,11 @@ fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settin
             Base("Добавить из файла", false, { activity.pickTemplate(page) }) { DotIcon(DotIcons.Plus, Color(0xFF5D5650)) }
         }
         QText("Картинка или PDF: ноты, миллиметровка, бланк. Лягут под рисунок.", QText.small, c.mute, Modifier.padding(top = 8.dp))
+        val isPhoto = style.template.startsWith(PagePainter.PHOTO)
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QButton(if (isPhoto) "Заменить фото фона" else "Фото вместо страницы", { activity.pickPhotoPage(page) }, kind = if (isPhoto) ButtonKind.Fill else ButtonKind.Plain)
+            if (!doc.canvas) QButton("Как шаблон", { activity.saveAsTemplate(page) }, kind = ButtonKind.Quiet)
+        }
     }
 
     if (doc.pages.size > 1 && !pdf) QButton("Так же на всех листах", {

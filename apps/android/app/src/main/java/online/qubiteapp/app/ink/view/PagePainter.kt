@@ -81,7 +81,7 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         if (edges) { canvas.clipRect(0f, 0f, info.width, info.height); canvas.drawRect(0f, 0f, info.width, info.height, fill) }
         else canvas.drawRect(area.left, area.top, area.right, area.bottom, fill)
         if (picture != null) print(canvas, shot, picture, scale, area)
-        else rules(canvas, info.paper, style, if (edges) Box(maxOf(0f, area.left), maxOf(0f, area.top), minOf(info.width, area.right), minOf(info.height, area.bottom)) else area, scale, dark, info.height, edges)
+        else if (!style.template.startsWith(PHOTO)) rules(canvas, info.paper, style, if (edges) Box(maxOf(0f, area.left), maxOf(0f, area.top), minOf(info.width, area.right), minOf(info.height, area.bottom)) else area, scale, dark, info.height, edges)
         if (style.template.isNotEmpty()) {
             val lum = if (style.tint == 0) 255 else (Color.red(style.tint) * 299 + Color.green(style.tint) * 587 + Color.blue(style.tint) * 114) / 1000
             template(canvas, style.template, info, dark || (style.tint != 0 && lum < 75), scale)
@@ -139,6 +139,12 @@ class PagePainter(private val files: (String) -> File? = { null }) {
     }
 
     private fun template(canvas: Canvas, name: String, info: PageInfo, dark: Boolean, scale: Float) {
+        if (name.startsWith(PHOTO)) {
+            val image = files(name.removePrefix(PHOTO))?.let { Pictures.get(it, (info.width * scale).toInt()) } ?: return
+            photo.blendMode = null; photo.colorFilter = null
+            canvas.drawBitmap(image, null, RectF(0f, 0f, info.width, info.height), photo)
+            return
+        }
         if (name.startsWith("preset:")) { preset(canvas, name.removePrefix("preset:"), info, dark, scale); return }
         val sheet = Copybook.sheet(name)
         if (sheet >= 0) { Copybook.draw(canvas, sheet, dark); return }
@@ -385,6 +391,7 @@ class PagePainter(private val files: (String) -> File? = { null }) {
     }
 
     companion object {
+        const val PHOTO = "photo:"
         const val MAX_SIDE = 4096f
         /** Шаг разлиновки в единицах листа: клетка 5 мм, строка 8 мм, если не выбрали другой. */
         fun step(paper: Paper, style: PageStyle) = if (style.step > 0) style.step else if (paper == Paper.Lines) 38.1f else 23.8f
