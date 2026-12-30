@@ -17,6 +17,7 @@ pub mod items;
 pub mod keeper;
 pub mod links;
 pub mod media;
+pub mod photos;
 pub mod store;
 pub mod uploads;
 

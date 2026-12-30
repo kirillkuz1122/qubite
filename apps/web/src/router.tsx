@@ -137,6 +137,13 @@ const sectionRoutes = [
     path: '/drive/$id',
     component: () => null,
   }),
+  // «Фото» (Этап 4, D-1253): лента по дням, фильтры и пользовательские альбомы поверх Диска
+  createRoute({
+    getParentRoute: () => appRoute,
+    path: '/photos',
+    component: () => null,
+    validateSearch: optional('filter', 'album', 'item'),
+  }),
   // CAL-001b: экран и пункт навигации подключены в AppShell.
   createRoute({
     getParentRoute: () => appRoute,

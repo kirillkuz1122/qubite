@@ -14100,6 +14100,345 @@
         }
       }
     },
+    "/api/v1/photos/albums": {
+      "get": {
+        "tags": ["photos"],
+        "summary": "Пользовательские альбомы (свежие сверху).",
+        "operationId": "photos_albums_list",
+        "responses": {
+          "200": {
+            "description": "Список альбомов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAlbums"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["photos"],
+        "summary": "Создать пользовательский альбом (и сразу положить в него выбранные фото).",
+        "operationId": "photos_album_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoAlbumNew"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Альбом создан",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAlbum"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверное название",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/photos/albums/{id}": {
+      "delete": {
+        "tags": ["photos"],
+        "summary": "Удалить альбом (сами файлы на Диске остаются нетронутыми).",
+        "operationId": "photos_album_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID альбома",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Альбом удалён"
+          },
+          "404": {
+            "description": "Альбом не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["photos"],
+        "summary": "Переименовать альбом или сменить его обложку.",
+        "operationId": "photos_album_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID альбома",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoAlbumPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Альбом обновлён",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAlbum"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверные данные",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Альбом или обложка не найдены",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/photos/albums/{id}/items": {
+      "post": {
+        "tags": ["photos"],
+        "summary": "Добавить фото или видео в альбом.",
+        "operationId": "photos_album_add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID альбома",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoAlbumIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Обновлённый альбом",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAlbum"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Альбом не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/photos/albums/{id}/remove": {
+      "post": {
+        "tags": ["photos"],
+        "summary": "Убрать фото или видео из альбома (файлы на Диске не удаляются).",
+        "operationId": "photos_album_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "ID альбома",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoAlbumIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Обновлённый альбом",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoAlbum"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный список",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Альбом не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/photos/timeline": {
+      "get": {
+        "tags": ["photos"],
+        "summary": "Общая лента фото и видео по дате съёмки (новые сверху).",
+        "operationId": "photos_timeline",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotoFilter"
+            }
+          },
+          {
+            "name": "album",
+            "in": "query",
+            "description": "Показать снимки конкретного альбома.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Сколько снимков вернуть (1–500, по умолчанию 120).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Лента снимков и видео",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoTimeline"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Альбом не найден",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/planner/tasks/{id}/route": {
       "post": {
         "tags": ["planner"],
@@ -21976,6 +22315,125 @@
         "properties": {
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "PhotoAlbum": {
+        "type": "object",
+        "description": "Пользовательский альбом в разделе «Фото».",
+        "required": ["id", "title", "count", "cover_preview", "created_at", "updated_at"],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cover_item_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Снимок на обложке: выбранный вручную или самый свежий в альбоме."
+          },
+          "cover_preview": {
+            "type": "string",
+            "description": "Состояние превью обложки: `ready`, `wait` или `none`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PhotoAlbumIds": {
+        "type": "object",
+        "required": ["ids"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoAlbumNew": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoAlbumPatch": {
+        "type": "object",
+        "properties": {
+          "cover_item_id": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "title": {
+            "type": ["string", "null"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoAlbums": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoAlbum"
+            }
+          }
+        }
+      },
+      "PhotoFilter": {
+        "type": "string",
+        "description": "Быстрый фильтр ленты «Фото».",
+        "enum": ["all", "camera", "screenshots", "videos", "starred"]
+      },
+      "PhotoTimeline": {
+        "type": "object",
+        "description": "Страница ленты «Фото».",
+        "required": ["items", "total"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveItem"
+            }
+          },
+          "next": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Сколько пропустить в следующем запросе (`skip`); нет — конец ленты."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Сколько всего снимков подходит под фильтр."
           }
         }
       },

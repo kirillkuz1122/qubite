@@ -4046,6 +4046,93 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/photos/albums': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Пользовательские альбомы (свежие сверху). */
+    get: operations['photos_albums_list'];
+    put?: never;
+    /** Создать пользовательский альбом (и сразу положить в него выбранные фото). */
+    post: operations['photos_album_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/photos/albums/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Удалить альбом (сами файлы на Диске остаются нетронутыми). */
+    delete: operations['photos_album_delete'];
+    options?: never;
+    head?: never;
+    /** Переименовать альбом или сменить его обложку. */
+    patch: operations['photos_album_patch'];
+    trace?: never;
+  };
+  '/api/v1/photos/albums/{id}/items': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Добавить фото или видео в альбом. */
+    post: operations['photos_album_add'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/photos/albums/{id}/remove': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Убрать фото или видео из альбома (файлы на Диске не удаляются). */
+    post: operations['photos_album_remove'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/photos/timeline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Общая лента фото и видео по дате съёмки (новые сверху). */
+    get: operations['photos_timeline'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/planner/tasks/{id}/route': {
     parameters: {
       query?: never;
@@ -7363,6 +7450,59 @@ export interface components {
     /** @description Подтверждение паролем. */
     PasswordConfirm: {
       password: string;
+    };
+    /** @description Пользовательский альбом в разделе «Фото». */
+    PhotoAlbum: {
+      /** Format: int64 */
+      count: number;
+      /**
+       * Format: uuid
+       * @description Снимок на обложке: выбранный вручную или самый свежий в альбоме.
+       */
+      cover_item_id?: string | null;
+      /** @description Состояние превью обложки: `ready`, `wait` или `none`. */
+      cover_preview: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      title: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    PhotoAlbumIds: {
+      ids: string[];
+    };
+    PhotoAlbumNew: {
+      item_ids?: string[];
+      title: string;
+    };
+    PhotoAlbumPatch: {
+      /** Format: uuid */
+      cover_item_id?: string | null;
+      title?: string | null;
+    };
+    PhotoAlbums: {
+      items: components['schemas']['PhotoAlbum'][];
+    };
+    /**
+     * @description Быстрый фильтр ленты «Фото».
+     * @enum {string}
+     */
+    PhotoFilter: 'all' | 'camera' | 'screenshots' | 'videos' | 'starred';
+    /** @description Страница ленты «Фото». */
+    PhotoTimeline: {
+      items: components['schemas']['DriveItem'][];
+      /**
+       * Format: int64
+       * @description Сколько пропустить в следующем запросе (`skip`); нет — конец ленты.
+       */
+      next?: number | null;
+      /**
+       * Format: int64
+       * @description Сколько всего снимков подходит под фильтр.
+       */
+      total: number;
     };
     PlatformStatus: {
       login_captcha?: components['schemas']['CaptchaWidget'] | null;
@@ -20031,6 +20171,260 @@ export interface operations {
         };
       };
       /** @description Не найдено */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  photos_albums_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Список альбомов */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PhotoAlbums'];
+        };
+      };
+    };
+  };
+  photos_album_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PhotoAlbumNew'];
+      };
+    };
+    responses: {
+      /** @description Альбом создан */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PhotoAlbum'];
+        };
+      };
+      /** @description Неверное название */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  photos_album_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID альбома */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Альбом удалён */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Альбом не найден */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  photos_album_patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID альбома */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PhotoAlbumPatch'];
+      };
+    };
+    responses: {
+      /** @description Альбом обновлён */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PhotoAlbum'];
+        };
+      };
+      /** @description Неверные данные */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Альбом или обложка не найдены */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  photos_album_add: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID альбома */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PhotoAlbumIds'];
+      };
+    };
+    responses: {
+      /** @description Обновлённый альбом */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PhotoAlbum'];
+        };
+      };
+      /** @description Неверный список */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Альбом не найден */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  photos_album_remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID альбома */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PhotoAlbumIds'];
+      };
+    };
+    responses: {
+      /** @description Обновлённый альбом */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PhotoAlbum'];
+        };
+      };
+      /** @description Неверный список */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+      /** @description Альбом не найден */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
+      };
+    };
+  };
+  photos_timeline: {
+    parameters: {
+      query?: {
+        filter?: components['schemas']['PhotoFilter'];
+        /** @description Показать снимки конкретного альбома. */
+        album?: string;
+        skip?: number;
+        /** @description Сколько снимков вернуть (1–500, по умолчанию 120). */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Лента снимков и видео */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PhotoTimeline'];
+        };
+      };
+      /** @description Альбом не найден */
       404: {
         headers: {
           [name: string]: unknown;
