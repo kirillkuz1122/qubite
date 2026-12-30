@@ -544,13 +544,20 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private val minScale get() = base * if (doc.canvas) .05f else .3f
     private val maxScale get() = base * 8f
 
+    private var pullMore = 0f
+    private var pullTicked = false
+    private var pourTarget: Pair<DocPage, InkItem>? = null
+    private var pourColor = 0
+
+    private fun bottomLimit() = height - (doc.bottom + InkDocument.GAP + ADD) * scale - dp(24f)
+
     private fun constrain() {
         if (doc.canvas || loupe) return
         val half = doc.widest * scale / 2
         val pad = dp(16f)
         tx = if (half * 2 + pad * 2 <= room) room / 2f else tx.coerceIn(room - half - pad, half + pad)
         val top = topInset + pad
-        val low = height - (doc.bottom + InkDocument.GAP + ADD) * scale - dp(24f)
+        val low = bottomLimit()
         ty = if (low >= top) top else ty.coerceIn(low, top)
     }
 
@@ -629,8 +636,26 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (!doc.canvas && !loupe && !doc.closed) addPlace().let { place ->
             if (place.top < height) {
                 canvas.drawRoundRect(place, dp(10f), dp(10f), ring.apply { pathEffect = line.pathEffect })
-                canvas.drawText("Новый лист", place.centerX(), place.centerY() + dp(5f), hint)
+                canvas.drawText(if (pullMore >= 1f) "Отпустите — новый лист" else "Новый лист", place.centerX(), place.centerY() + dp(5f), hint)
                 ring.pathEffect = null
+                if (pullMore > 0.04f) {
+                    val r = dp(14f)
+                    val cx = place.centerX() - dp(92f)
+                    val cy = place.centerY()
+                    val oldColor = ring.color; val oldWidth = ring.strokeWidth
+                    ring.color = if (pullMore >= 1f) accent else hint.color
+                    ring.strokeWidth = dp(2.5f)
+                    canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, pullMore * 360f, false, ring)
+                    ring.color = oldColor; ring.strokeWidth = oldWidth
+                }
+            }
+        }
+        pourTarget?.let { (p, item) ->
+            onSheet(canvas, p) {
+                val b = item.bounds.grown(24f)
+                val veil = canvas.saveLayerAlpha(b.left, b.top, b.right, b.bottom, 120)
+                painter.draw(canvas, item.dyed(pourColor), scale, paperDark(p))
+                canvas.restoreToCount(veil)
             }
         }
         spotlight?.let { (page, box) ->
@@ -1096,7 +1121,19 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             zooming = true
             if (abs(k - 1) > .01f) zoomed = true
             if (abs(k - 1) > .02f) tapMoved = true
-        } else { tx += focusX - oldX; ty += focusY - oldY }
+        } else {
+            val dy = focusY - oldY
+            val low = bottomLimit()
+            val top = topInset + dp(16f)
+            if (!doc.canvas && !loupe && !doc.closed && low < top && ty + dy < low) {
+                pullMore = ((low - (ty + dy)) / dp(110f)).coerceIn(0f, 1f)
+                if (pullMore >= 1f && !pullTicked) { pullTicked = true; buzz() }
+                if (pullMore < 0.92f) pullTicked = false
+            } else {
+                pullMore = 0f; pullTicked = false
+            }
+            tx += focusX - oldX; ty += dy
+        }
         constrain(); postInvalidateOnAnimation()
     }
 
@@ -1191,6 +1228,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (swipe == Swipe.Yes) { velocity?.computeCurrentVelocity(1000); dropSwipe(velocity?.xVelocity ?: 0f); return }
         swipe = Swipe.No
         calm()
+        val addPulled = !doc.canvas && !loupe && !doc.closed && pullMore >= 1f
+        pullMore = 0f; pullTicked = false
+        if (addPulled) { buzz(); onAddPage(); return }
         val quick = e.eventTime - tapTime < Taps.time(tapFingers) && !tapMoved
         if (quick) onHand(false)
         when {
@@ -1731,8 +1771,19 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         return if (doc.closed) null else if (dyeable(page, x, y) != null) "Перекрасить" else "Залить"
     }
 
+    /** Предпросмотр перекраски при перетаскивании капли цвета. color == 0 — убрать. */
+    fun previewPour(color: Int, x: Float, y: Float) {
+        val next = if (color == 0 || x.isNaN() || y.isNaN() || doc.closed) null
+        else pageAt(x, y)?.takeIf { it.content != null }?.let { p -> dyeable(p, x, y)?.let { p to it } }
+        if (pourTarget?.second !== next?.second || pourColor != color) {
+            pourTarget = next; pourColor = color
+            postInvalidateOnAnimation()
+        }
+    }
+
     /** Цвет принесли на лист и отпустили: линия под ним перекрасится, а внутри контура он разольётся. */
     fun pour(color: Int, x: Float, y: Float) {
+        pourTarget = null
         finish(); select(null)
         val page = pageAt(x, y)?.takeIf { it.content != null } ?: return
         if (!writable(page)) return

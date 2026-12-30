@@ -77,6 +77,7 @@ import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.hand.Copybook
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
+import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ui.LocalStylusWrite
 import online.qubiteapp.app.ui.StylusRequest
 import online.qubiteapp.app.ink.model.InkSettings
@@ -346,7 +347,16 @@ class LibraryActivity : ComponentActivity() {
             } }
             // Прописи и библиотека среди рисунков только отвлекают — им своё место.
             Keep(mine) { Sheet("Моё", { mine = false }, wide) {
-                for (book in service) SheetRow(if (book.title == Copybook.TITLE) DotIcons.Ink else DotIcons.Star, book.title, if (book.title == Copybook.TITLE) "Прописи: по ним программа знает вашу руку" else "Рисунки, которые вы сохранили звёздочкой", { mine = false; EditorActivity.open(this@LibraryActivity, book.id) })
+                val known by produceState<Int?>(null) { value = withContext(MyHand.shade) { MyHand.knows(this@LibraryActivity).letters } }
+                for (book in service) {
+                    val isCopy = book.title == Copybook.TITLE
+                    val subtitle = when {
+                        !isCopy -> "Рисунки, которые вы сохранили звёздочкой"
+                        (known ?: 0) >= 20 -> "Почерк уже изучен (${known}/33 букв)"
+                        else -> "Прописи: по ним программа знает вашу руку"
+                    }
+                    SheetRow(if (isCopy) DotIcons.Ink else DotIcons.Star, book.title, subtitle, { mine = false; EditorActivity.open(this@LibraryActivity, book.id) })
+                }
             } }
             // Папка — это имя у рисунков: правятся они сами, чужие не трогаем.
             Keep(place) { old -> Sheet("Папка", { place = null }, wide) {
