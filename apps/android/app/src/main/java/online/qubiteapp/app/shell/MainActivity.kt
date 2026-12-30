@@ -75,9 +75,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.SITE
+import online.qubiteapp.app.copy.Copier
+import online.qubiteapp.app.copy.CopyActivity
 import online.qubiteapp.app.dev.LabActivity
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
@@ -170,6 +174,7 @@ class MainActivity : ComponentActivity() {
         if (path != null && savedInstanceState == null) web.loadUrl(SITE + path) else if (web.url == null) web.loadUrl(SITE + "/home")
         // Настройки показывают ход обновления, живую связь и замер пробного уведомления.
         lifecycleScope.launch { Updates.state.collect { tellDevice() } }
+        lifecycleScope.launch { Copier.state.map { Triple(it.step, it.stop, (it.part * 100).toInt()) }.distinctUntilChanged().collect { tellDevice() } }
         lifecycleScope.launch { LiveService.state.collect { tellDevice() } }
         lifecycleScope.launch { Notices.changed.collect { tellDevice() } }
         lifecycleScope.launch { SiteCache.refresh(applicationContext) }
@@ -427,6 +432,8 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun testNotice() = ui { lifecycleScope.launch { Notices.sendTest(applicationContext) } }
         /** «Для разработки»: записать свои жесты, посмотреть версию. */
         @JavascriptInterface fun openLab() = ui { LabActivity.open(this@MainActivity) }
+        /** Копия телефона на Диске: сколько скопировано, что и когда копировать. */
+        @JavascriptInterface fun openCopy() = ui { startActivity(Intent(this@MainActivity, CopyActivity::class.java)) }
         @JavascriptInterface fun openPhoneInbox() = ui { startActivity(Intent(this@MainActivity, PhoneInboxActivity::class.java)) }
         @JavascriptInterface fun pinSection(path: String) = ui { Section.of(path)?.pin(this@MainActivity) }
         @JavascriptInterface fun pinWidget() = ui { NoteWidget.pin(this@MainActivity) }

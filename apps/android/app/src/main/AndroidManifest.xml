@@ -22,6 +22,16 @@
     <!-- Маршрут до места дела: спрашивается, когда сайт просит геолокацию. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Копия телефона на Диске: все файлы, а не только снимки; человек сам включает доступ в настройках Android. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- Без него Android вырезает из снимков место съёмки. -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- Контакты в копию — только если человек включил. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -41,6 +51,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="false"
         android:theme="@style/Theme.Qubite">
 
@@ -94,6 +105,12 @@
             android:exported="false"
             android:label="@string/lab" />
 
+        <activity
+            android:name=".copy.CopyActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:exported="false"
+            android:label="@string/copy" />
+
         <!-- «Мысль» из виджета: маленькое окно поверх рабочего стола, в списке недавних не остаётся. -->
         <activity
             android:name=".shell.QuickNoteActivity"
@@ -138,6 +155,20 @@
             android:exported="false"
             android:foregroundServiceType="microphone"
             android:stopWithTask="false" />
+
+        <!-- Копия телефона «сейчас»: с Android 14 — перенос данных по просьбе человека, раньше — служба WorkManager. -->
+        <service
+            android:name=".copy.CopyJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+        <receiver
+            android:name=".copy.CopyReceiver"
+            android:exported="false" />
 
         <service
             android:name=".shell.LiveService"

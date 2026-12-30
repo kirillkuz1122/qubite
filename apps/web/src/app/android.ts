@@ -50,6 +50,8 @@ export interface QubiteAndroid {
   openPhoneInbox?(): void;
   /** «Для разработки» (с 0.7): показать программе свои щипки. */
   openLab?(): void;
+  /** Копия телефона на Диске: что и когда копировать, вернуть файлы. */
+  openCopy?(): void;
   /** Вынести раздел отдельным значком на рабочий стол. */
   pinSection?(path: string): void;
   /** Поставить виджет быстрой записи. */
@@ -85,6 +87,15 @@ export interface DeviceState {
   pins: boolean;
   /** Само приложение и его обновление. */
   app?: AppUpdate;
+  /** Копия телефона на Диске. */
+  copy?: PhoneCopyState;
+}
+
+export interface PhoneCopyState {
+  going: boolean;
+  part: number;
+  stop: string | null;
+  last: number;
 }
 
 export interface AppUpdate {

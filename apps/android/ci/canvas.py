@@ -9,6 +9,9 @@ folder = pathlib.Path(sys.argv[1])
 adb("uninstall", PKG)
 for name in ("app-debug.apk", "app-debug-androidTest.apk"):
     r = adb("install", "-r", "-t", str(folder / name)); print(name, r.stdout.strip() or r.stderr.strip(), flush=True)
+# Доступ ко всем файлам человек включает в настройках Android сам; здесь его даём командой.
+for grant in ("MANAGE_EXTERNAL_STORAGE",): adb("shell", "appops", "set", "--uid", PKG, grant, "allow")
+for grant in ("ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"): adb("shell", "pm", "grant", PKG, f"android.permission.{grant}")
 adb("logcat", "-c")
 # Чужие окна «Pixel Launcher не отвечает» закрыли бы экран посреди проверки.
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1"); adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")

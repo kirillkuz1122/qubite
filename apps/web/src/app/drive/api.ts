@@ -322,8 +322,8 @@ export interface DriveSource {
   archive(items: DriveItem[]): string;
 }
 
-/** Картинка меняется только вместе с файлом: версия в адресе — чтобы браузер хранил её вечно. */
-const version = (item: DriveItem) => `v=${item.size}`;
+/** Картинка меняется вместе с файлом: размер и дата в адресе обновляют кэш при замене того же id. */
+const version = (item: DriveItem) => `v=${item.size}-${encodeURIComponent(item.modified_at)}`;
 
 export const ownDrive: DriveSource = {
   content: (item, download) =>

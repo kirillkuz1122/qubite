@@ -5,6 +5,7 @@ import {
   DEVICE_CHANGED,
   type AppUpdate,
   type DeviceState,
+  type PhoneCopyState,
   type QubiteAndroid,
 } from '../android';
 import { SecHead } from '../parts';
@@ -91,6 +92,16 @@ function AppVersion({
   );
 }
 
+const copySummary = (copy?: PhoneCopyState): string => {
+  if (!copy) return 'фото, видео и папки с телефона в ваш Диск';
+  if (copy.going) return `копируется: ${Math.round(copy.part * 100)}%`;
+  if (copy.stop) return copy.stop;
+  if (copy.last > 0) {
+    return `последняя копия: ${new Date(copy.last).toLocaleDateString('ru-RU')}`;
+  }
+  return 'фото, видео и папки с телефона в ваш Диск';
+};
+
 /** «Планшет» или «Телефон»: что умеет само приложение. В браузере и в старом приложении блока нет. */
 export function DeviceGroup() {
   const json = useSyncExternalStore(subscribe, snapshot);
@@ -129,6 +140,16 @@ export function DeviceGroup() {
             Выбрать
           </Button>
         </div>
+        {app.openCopy && (
+          <div className="set" data-obj="set-phone-copy">
+            <span className="lbl">
+              Копия телефона на Диске<small>{copySummary(device.copy)}</small>
+            </span>
+            <Button size="sm" onClick={() => app.openCopy?.()}>
+              Открыть
+            </Button>
+          </div>
+        )}
         {device.pins && (
           <div className="set" data-obj="set-widget">
             <span className="lbl">

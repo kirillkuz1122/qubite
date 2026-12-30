@@ -440,6 +440,7 @@ impl AppState {
         docs::delete_version,
         drive::items::list,
         drive::items::get,
+        drive::items::tree,
         drive::items::create_folder,
         drive::items::change,
         drive::items::move_to,
@@ -830,6 +831,8 @@ impl AppState {
         drive::items::DriveView,
         drive::items::DriveSort,
         drive::items::DriveOne,
+        drive::items::DriveTreeLeaf,
+        drive::items::DriveTree,
         drive::items::DriveFolderNew,
         drive::items::DriveChange,
         drive::items::DriveIds,
@@ -1448,6 +1451,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             get(projects::get_my_doc).put(projects::edit_my_doc),
         )
         .route("/api/v1/drive/items", get(drive::items::list))
+        .route("/api/v1/drive/tree/{id}", get(drive::items::tree))
         .route(
             "/api/v1/drive/items/{id}",
             get(drive::items::get).patch(drive::items::change),

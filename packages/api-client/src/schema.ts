@@ -2464,6 +2464,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/drive/tree/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['drive_tree'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/drive/uploads': {
     parameters: {
       query?: never;
@@ -5496,6 +5512,24 @@ export interface components {
     };
     /** @enum {string} */
     DriveSort: 'name' | 'modified' | 'size';
+    /** @description Страница дерева живых файлов внутри папки. */
+    DriveTree: {
+      items: components['schemas']['DriveTreeLeaf'][];
+      /** Format: int64 */
+      next?: number | null;
+    };
+    /** @description Один файл внутри дерева папки (для копии телефона и синхронизации). */
+    DriveTreeLeaf: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      modified_at: string;
+      /** @description Относительный путь от папки, например `DCIM/Camera/IMG_1.jpg`. */
+      path: string;
+      sha256: string;
+      /** Format: int64 */
+      size: number;
+    };
     /** @description Загрузка: этот же ответ на начало, кусок и вопрос «как дела». */
     DriveUpload: {
       /** Format: date-time */
@@ -5535,6 +5569,13 @@ export interface components {
        * @description Папка; нет — корень.
        */
       parent_id?: string | null;
+      /**
+       * Format: uuid
+       * @description Обновить существующий файл на месте, положив прежнюю версию в корзину.
+       */
+      replaces?: string | null;
+      /** @description Если в этой папке уже лежит файл с тем же именем и тем же `sha256` — вернуть его без дубля. */
+      same?: boolean;
       /**
        * @description Хеш содержимого (hex), если устройство его посчитало: такой файл уже есть — байты не
        *     нужны, а после загрузки сервер сверит.
@@ -15579,6 +15620,40 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  drive_tree: {
+    parameters: {
+      query?: {
+        skip?: number | null;
+      };
+      header?: never;
+      path: {
+        /** @description ID папки */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Живые файлы внутри папки с относительными путями */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DriveTree'];
+        };
+      };
+      /** @description Нет такой папки или в корзине */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorBody'];
+        };
       };
     };
   };

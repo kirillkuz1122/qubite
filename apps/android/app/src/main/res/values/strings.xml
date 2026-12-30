@@ -10,4 +10,5 @@
     <string name="thought">Мысль</string>
     <string name="lab">Для разработки</string>
     <string name="phone_inbox">Чужие уведомления во «Входящие»</string>
+    <string name="copy">Копия телефона</string>
 </resources>

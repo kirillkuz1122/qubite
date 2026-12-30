@@ -550,7 +550,9 @@ class InkViewTest : TabletTest() {
         val top = on { it.view.topInset } + 16 * on { it.view.resources.displayMetrics.density }
         val dy = 400f
         touchDrag(width / 2f, height / 2f, 0f, dy)
-        val y = top + dy - (1414f + 36f - 1300f) * scale; val x = width / 2f + (487f - 500f) * scale
+        pause(400)
+        val (x, y) = on { it.view.toScreen(it.doc.pages[0], 487f, 1300f) }
+        assertTrue("после сдвига первый лист виден: y=$y", y > top && y < height * .7f)
         settings.tool = Tool.Lasso
         pen(circle(x, y, 130f * scale))
         assertEquals(1, on { it.view.selection?.items?.size })
