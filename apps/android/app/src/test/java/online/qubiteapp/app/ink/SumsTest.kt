@@ -303,5 +303,33 @@ class SumsTest {
         val eqPlus = row("=", 30f, 85, x0 = plus4.box()!!.right + 16f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 25_000L + i * 100L)) }
         val gotPlus = Sums.before(eqPlus, listOf(radClose) + inner16 + plus4 + eqPlus)
         assertEquals("√(16) + 4 = 8", "8", sums.read(gotPlus) { Count.answer(it) }?.meaning)
+
+        // Запись с переменной и делением на ноль в одной строке («x = 5   5:0 =») не подменяется на «5·0 = 0».
+        val xHand = Hand(
+            ("01234567890123456789,=+×−()/".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }) +
+                ('x' to sign('×', 24f, Random(99))),
+            emptyList(),
+        )
+        val xSums = Sums(xHand, emptyMap())
+        val assign = row("×=5", 30f, 86, x0 = 100f, y0 = 520f)
+        val divZero = row("5:0=", 30f, 87, x0 = assign.box()!!.right + 42f, y0 = 520f)
+        val multiLine = (assign + divZero).mapIndexed { i, s -> s.at(Place(born = 31_000L + i * 100L)) }
+        assertNull(
+            "x = 5; 5:0 не даёт ложного ответа 0",
+            xSums.read(multiLine.dropLast(2), setOf('x'), whole = true) { Count.answer("$it=") },
+        )
+
+        // Длинная наклонная строка (~8,5°) не обрезается: Sums.before собирает все штрихи до начала выражения.
+        val flat = row("123456789+123456789=", 30f, 88, x0 = 100f, y0 = 640f)
+        val rad = Math.toRadians(8.5).toFloat()
+        val slanted = flat.map { it.turned(Turn(1f, rad, 0f, 0f)) }
+        val slantedBody = slanted.dropLast(2)
+        val slantedMark = slanted.takeLast(2)
+        val gotSlanted = Sums.before(slantedMark, slanted)
+        assertEquals(
+            "длинная наклонная строка сохраняет все операнды",
+            slantedBody.map { it.id }.toSet(),
+            gotSlanted.map { it.id }.toSet(),
+        )
     }
 }

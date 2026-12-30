@@ -349,15 +349,20 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         return found
     }
 
-    /** Синтаксически верное выражение, у которого результат не определён (5/0, 5:0, √(-1)). */
+    /** Синтаксически верное выражение, у которого результат не определён (5/0, 5:0, √(-1), в том числе после «x = 5;»). */
     private fun isUndefinedMath(text: String, names: Set<Char>): Boolean {
-        val body = text.trim().trimEnd('=', '?', ' ').substringAfterLast('=').trim()
-        if (body.isEmpty() || ';' in body) return false
-        val nameSet = names.mapTo(HashSet()) { it.toString() }
+        var known: Map<String, Double> = emptyMap()
+        val tail = if (';' in text) {
+            known = Count.twins(Count.givens(text.substringBeforeLast(';')) ?: return false)
+            text.substringAfterLast(';')
+        } else text
+        val body = tail.trim().trimEnd('=', '?', ' ').substringAfterLast('=').trim()
+        if (body.isEmpty()) return false
+        val nameSet = names.mapTo(HashSet()) { it.toString() } + known.keys
         return try {
             val expr = Expr.parse(body, nameSet)
-            if (expr.names().isNotEmpty()) return false
-            val v = expr.value(emptyMap())
+            if (!expr.names().all { it in known }) return false
+            val v = expr.value(known)
             v.isNaN() || v.isInfinite()
         } catch (_: ExprError) {
             false
@@ -481,8 +486,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         fun before(mark: List<InkStroke>, all: List<InkStroke>, least: Float = 0f): List<InkStroke> {
             val sign = mark.map { it.tight }.reduce(Box::union)
             var high = max(max(sign.width, sign.height) * 1.2f, least)
-            val signMid = sign.cy
-            var middle = signMid
+            var middle = sign.cy
             var left = sign.left
             val out = HashSet<InkStroke>()
             val tall = ArrayList<Float>()
@@ -499,11 +503,17 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                     if (abs(b.cy - middle) > barBand || b.height > maxH) continue
                     out += s; left = min(left, b.left)
                     // Рост цифр (верхняя четверть высот, чтобы короткие штрихи плюса и четвёрки не занижали его)
-                    // и середину строки узнаём по ходу, не давая числителю утянуть середину далеко от «=».
+                    // и середину строки узнаём по ходу: следим за наклоном строки, но не даём числителю/знаменателю дроби сдвинуть середину.
                     if (!isRad && b.height > high * .5f) {
                         tall += b.height
                         high = tall.sorted()[tall.size * 3 / 4]
-                        middle = ((middle + b.cy) / 2).coerceIn(signMid - high * .55f, signMid + high * .55f)
+                        val stacked = out.any {
+                            it !== s && isFractionBar(it) && it.tight.width >= high * .68f &&
+                                b.cx in it.tight.left..it.tight.right && abs(b.cy - it.tight.cy) > high * .35f
+                        }
+                        if (!stacked && abs(b.cy - middle) <= high * .55f) {
+                            middle = (middle + b.cy) / 2
+                        }
                     }
                 }
             }

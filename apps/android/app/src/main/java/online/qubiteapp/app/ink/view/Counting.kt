@@ -51,7 +51,7 @@ class Counting(private val context: Context, private val view: InkView, private 
      * Что посчитано: на каком листе, когда написан знак «=», каким был пример ([look]) и что вышло. [uses] — чему были равны буквы,
      * если ответ от них зависит; null — неизвестно: ответ стоял на листе ещё до перезапуска.
      */
-    private class Done(val page: String, val mark: List<Long>, val body: Set<Long>, val text: String, val uses: Map<String, Double>?)
+    private class Done(val page: String, val mark: List<Long>, val body: Set<Long>, val area: Box?, val text: String, val uses: Map<String, Double>?)
     /** По чему видно, что штрихи те же. Время переживает перенос примера, а число точек меняется, когда от штриха отрезали ластиком. */
     private fun look(ink: List<InkStroke>): Set<Long> = ink.mapTo(HashSet()) { it.place.born * 4_096 + it.count % 4_096 }
     private val done = HashMap<UUID, Done>()
@@ -114,16 +114,20 @@ class Counting(private val context: Context, private val view: InkView, private 
         for (n in 1 until ink.size) {
             val mark = listOf(ink[n - 1], ink[n]); val key = key(mark)
             if (key !in shown) continue
-            val body = look(Sums.before(mark, ink)); val text = answers[key to body]
-            refused -= key; done[key] = Done(page.info.id, mark.map { it.place.born }, if (text == null && near != null && beside(mark, near)) emptySet() else body, text.orEmpty(), null)
+            val strokes = Sums.before(mark, ink); val body = look(strokes); val area = strokes.box(); val text = answers[key to body]
+            refused -= key; done[key] = Done(page.info.id, mark.map { it.place.born }, if (text == null && near != null && beside(mark, area, near)) emptySet() else body, area, text.orEmpty(), null)
         }
     }
 
-    /** [area] — в той же строке, что «=» [mark], и не правее него (включая числитель и знаменатель дроби). */
-    private fun beside(mark: List<InkStroke>, area: Box): Boolean {
+    /** [area] — в той же строке, что «=» [mark], или в границах тела примера (включая высокие вложенные дроби). */
+    private fun beside(mark: List<InkStroke>, bodyArea: Box?, area: Box): Boolean {
         val b = mark.box() ?: return false
         val reach = maxOf(b.width, b.height) * 4.5f
-        return area.left < b.right && area.bottom > b.top - reach && area.top < b.bottom + reach
+        if (area.left < b.right && area.bottom > b.top - reach && area.top < b.bottom + reach) return true
+        val body = bodyArea ?: return false
+        val pad = maxOf(b.width, b.height) * 2.5f
+        return area.left < body.right + pad && area.right > body.left - pad &&
+            area.bottom > body.top - pad && area.top < body.bottom + pad
     }
 
     /** Новый штрих лёг сразу справа от «=», где ответ ещё только считается. */
@@ -137,7 +141,7 @@ class Counting(private val context: Context, private val view: InkView, private 
         val ink = ink(page)
         for (one in done.values.toList()) {
             val mark = pick(ink, one.mark); val sign = mark.takeIf { it.size == 2 }?.box() ?: continue
-            val own = (areas == null || areas.any { beside(mark, it) }) && look(Sums.before(mark, ink)) != one.body
+            val own = (areas == null || areas.any { beside(mark, one.area, it) }) && look(Sums.before(mark, ink)) != one.body
             // Выше поправили то, откуда пример берёт значения букв: «x = 5» стало «x = 6».
             val given = one.uses?.isNotEmpty() != false && (areas == null || areas.any { it.top < sign.top })
             if (own || given) count(page, mark, EDIT_MS)
@@ -238,7 +242,7 @@ class Counting(private val context: Context, private val view: InkView, private 
     }
 
     private suspend fun put(page: DocPage, mark: List<InkStroke>, body: List<InkStroke>, answer: String, key: UUID, uses: Map<String, Double>) {
-        val was = done[key]; val now = Done(page.info.id, mark.map { it.place.born }, look(body), answer, uses)
+        val was = done[key]; val now = Done(page.info.id, mark.map { it.place.born }, look(body), body.box(), answer, uses)
         if (was?.text == answer) { done[key] = now; return }
         val sign = mark.box() ?: return; val line = body.map { it.tight }; val tallest = line.maxOf { it.height }
         val tall = line.filter { it.height > tallest * .4f }.sortedBy { it.left }; val high = tall.map { it.height }.sorted()[tall.size / 2]
