@@ -1,5 +1,5 @@
 import { Button, Switch } from '@qubite/ui';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import {
   androidApp,
   DEVICE_CHANGED,
@@ -9,6 +9,7 @@ import {
   type QubiteAndroid,
 } from '../android';
 import { SecHead } from '../parts';
+import { WhatsNewSheet } from './WhatsNewSheet';
 
 /** Разделы, которые можно вынести отдельным значком: те же, что в меню. */
 const SECTIONS = [
@@ -61,17 +62,25 @@ function AppVersion({
   app,
   now,
   full,
+  onChangelog,
 }: {
   app: QubiteAndroid;
   now: AppUpdate;
   /** Стоит сборка, которая читает чужие уведомления, и человек этим пользуется. */
   full: boolean;
+  onChangelog: () => void;
 }) {
   const busy = now.step === 'asking' || now.step === 'loading' || now.step === 'installing';
   return (
     <div className="set" data-obj="set-app">
       <span className="lbl" aria-live="polite">
-        Приложение Qubite<small>{whatNow(now)}</small>
+        <button type="button" className="set-ver-btn" onClick={onChangelog}>
+          <span className="set-ver-name">Приложение Qubite</span>
+          <small>
+            <span>{whatNow(now)}</span>
+            <span className="set-ver-link"> · что нового →</span>
+          </small>
+        </button>
         {/* До 0.2.50 кнопка на Xiaomi не срабатывает: там выручает обычное скачивание в браузере. */}
         {now.latest && now.ready === undefined && (
           <a className="set-file" href={apkOf(now.latest, full)} target="_blank" rel="noreferrer">
@@ -103,18 +112,34 @@ const copySummary = (copy?: PhoneCopyState): string => {
 };
 
 /** «Планшет» или «Телефон»: что умеет само приложение. В браузере и в старом приложении блока нет. */
-export function DeviceGroup() {
+export function DeviceGroup({
+  onOpenChangelog,
+}: {
+  onOpenChangelog?: () => void;
+} = {}) {
   const json = useSyncExternalStore(subscribe, snapshot);
+  const [localChangelog, setLocalChangelog] = useState(false);
   const app = androidApp();
   if (!app || !json) return null;
   const device = JSON.parse(json) as DeviceState;
   const { apps, allowed } = device.phone;
   const phone = Math.min(screen.width, screen.height) < 600;
+  const openChangelog = () => {
+    if (onOpenChangelog) onOpenChangelog();
+    else setLocalChangelog(true);
+  };
   return (
     <>
       <SecHead text={phone ? 'ТЕЛЕФОН' : 'ПЛАНШЕТ'} label={phone ? 'Телефон' : 'Планшет'} />
       <div className="group panel">
-        {device.app && <AppVersion app={app} now={device.app} full={apps > 0 && allowed} />}
+        {device.app && (
+          <AppVersion
+            app={app}
+            now={device.app}
+            full={apps > 0 && allowed}
+            onChangelog={openChangelog}
+          />
+        )}
         <div className="set" data-obj="set-notices">
           <span className="lbl">
             Уведомления Qubite<small>{NOTICES[device.notices]}</small>
@@ -191,6 +216,9 @@ export function DeviceGroup() {
           </div>
         )}
       </div>
+      {!onOpenChangelog && (
+        <WhatsNewSheet open={localChangelog} onClose={() => setLocalChangelog(false)} />
+      )}
     </>
   );
 }

@@ -35,6 +35,8 @@ export interface QubiteAndroid {
   closeHand?(): void;
   /** Прописи «Мой почерк». */
   openCopybook?(): void;
+  /** Открыть живую пробу обучения в Рисовании по ключу темы (например «ask», «pens», «sums»). */
+  openTour?(topic: string): void;
   /* С версии 0.5: настройки планшета. */
   /** Что включено на этом планшете: {@link DeviceState} строкой JSON. */
   device?(): string;

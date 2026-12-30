@@ -123,3 +123,31 @@ it('рабочий стол не принимает значки — кнопо�
   expect(screen.queryByText('Значки разделов')).toBeNull();
   expect(screen.getByText('приложений: 1')).toBeInTheDocument();
 });
+
+it('по нажатию на версию открывает «Что нового», показывает прошлые версии и даёт попробовать', () => {
+  const openTour = vi.fn();
+  const bridge = app({
+    notices: 'on',
+    phone: { apps: 0, allowed: false },
+    pins: false,
+    app: { version: '0.2.104', latest: null, step: 'quiet', part: 0, problem: null },
+  });
+  window.QubiteAndroid = { ...bridge, openTour } as unknown as QubiteAndroid;
+  show();
+
+  fireEvent.click(screen.getByRole('button', { name: /Приложение Qubite/ }));
+  expect(screen.getByRole('dialog', { name: 'Что нового в Qubite' })).toBeInTheDocument();
+  expect(screen.getByText(/Установлена версия/)).toBeInTheDocument();
+  // Текущая версия 0.9 раскрыта сразу
+  expect(screen.getByText('Нейт рисует прямо на листе')).toBeInTheDocument();
+  // Предыдущая 0.8.3 свернута — раскрываем по клику и пробуем
+  expect(screen.queryByText('Быстрый счёт на листе и палитра всегда на месте')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Версия 0\.8\.3/ }));
+  expect(screen.getByText('Быстрый счёт на листе и палитра всегда на месте')).toBeInTheDocument();
+
+  const sumsItem = screen
+    .getByText('Быстрый счёт на листе и палитра всегда на месте')
+    .closest('[data-feature="fast-math-palette"]') as HTMLElement;
+  fireEvent.click(sumsItem.querySelector('button')!);
+  expect(openTour).toHaveBeenCalledWith('sums');
+});
