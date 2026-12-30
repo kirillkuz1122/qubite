@@ -122,7 +122,7 @@ tap("Весь лист"); time.sleep(1)
 # 4. Лассо, меню, вопрос агенту
 tap("Лассо")
 pen([(cx - 560, cy - 330), (cx + 560, cy - 330), (cx + 560, cy + 10), (cx - 560, cy + 10), (cx - 560, cy - 320)]); time.sleep(1); shot("09-lasso"); alive("лассо")
-if tap("Спросить…"): time.sleep(1); shot("10-agent"); tap("Закрыть панель")
+if tap("Нейт") and tap("Спросить…"): time.sleep(1); shot("10-agent"); tap("Закрыть панель")
 tap("Удалить", 5); shot("11-udaleno"); tap("Отменить", 5); time.sleep(1); shot("12-otmena")
 
 # 5. Меню и выход: рисунок остался в библиотеке и после полного закрытия
