@@ -140,6 +140,10 @@ class SumsTest {
         assertEquals(2.0, reSolved["a"]!!, 1e-9)
         assertEquals(-0.4, reSolved["x"]!!, 1e-9)
         assertEquals("−0,4", Count.answer("a = 2; x = 1; 5x + a = 0; x ="))
+        // Явная левая часть (y = 3x) переопределяет y, не трогая параметр x справа.
+        val explicit = Count.facts("x = 2; y = 1; y = 3x")
+        assertEquals(2.0, explicit["x"]!!, 1e-9)
+        assertEquals(6.0, explicit["y"]!!, 1e-9)
         // Нелинейные уравнения (включая модуль и деление на неизвестную), формулы с двумя неизвестными и тождества не решаются как одно значение.
         assertNull(Count.solveOne("x² = 4"))
         assertNull(Count.solveOne("abs(x + 2) = 3"))

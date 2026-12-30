@@ -166,8 +166,11 @@ object Count {
             val sole = vars.singleOrNull() ?: return null
             return sole to acc.getValue(sole)
         }
-        // Выбираем, какую букву переопределяем: единственную, иначе стандартную неизвестную (x, y, z, t), иначе первую слева.
+        // Выбираем, какую букву переопределяем: единственную, иначе явную левую часть (y = 3x),
+        // иначе стандартную неизвестную (x, y, z, t), иначе первую слева.
+        val explicitLhs = (lhs as? Expr.Name)?.name?.takeIf { it !in rhs.names() }
         val target = vars.singleOrNull()
+            ?: explicitLhs
             ?: UNKNOWN_ORDER.firstOrNull { u -> vars.any { it.equals(u, ignoreCase = true) } }?.let { u -> vars.first { it.equals(u, ignoreCase = true) } }
             ?: lhs.names().firstOrNull()
             ?: vars.first()

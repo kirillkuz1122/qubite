@@ -314,7 +314,7 @@ class Counting(private val context: Context, private val view: InkView, private 
         // Принимаем и обычные числовые равенства («2 + 2 = 4»), чтобы они честно побеждали ложные «2 + z = 4».
         val read = MyHand.sumsNow(context).read(row, LETTERS, whole = true) { candidate ->
             Count.facts(candidate).takeIf { it.isNotEmpty() }?.entries?.joinToString()
-                ?: Count.hasEquationVars(candidate).takeIf { it }?.let { "var" }
+                ?: Count.hasEquationVars(candidate).takeIf { it }?.let { "var:$candidate" }
                 ?: Count.sense(candidate)?.let { "ok" }
         }
         read?.takeIf { it.sure > SURE && (Count.facts(it.text).isNotEmpty() || Count.hasEquationVars(it.text)) }?.text.orEmpty()
