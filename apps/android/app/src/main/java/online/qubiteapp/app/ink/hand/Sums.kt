@@ -688,11 +688,14 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             refH: Float,
         ): Pair<List<InkStroke>, List<InkStroke>> {
             val bb = bar.tight
-            val padX = max(refH * .35f, bb.width * .15f)
+            val padX = max(refH * .18f, bb.width * .1f)
             val aligned = pool.filter { s ->
                 val b = s.tight
-                b.cx in (bb.left - padX)..(bb.right + padX) &&
-                    min(b.right, bb.right + padX) > max(b.left, bb.left - padX)
+                // Штрих числителя или знаменателя должен реально перекрываться по X с самой дробной чертой,
+                // а не лежать целиком справа/слева от неё (как близкий «+» в «4/2 + 3»).
+                b.left < bb.right &&
+                    b.right > bb.left &&
+                    b.cx in (bb.left - padX)..(bb.right + padX)
             }
             val rawAbove = aligned.filter {
                 it.tight.cy < bb.cy &&

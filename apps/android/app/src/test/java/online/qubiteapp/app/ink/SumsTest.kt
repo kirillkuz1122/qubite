@@ -232,6 +232,13 @@ class SumsTest {
         val gotNest = Sums.before(nestEq, nestBody + nestEq)
         assertEquals("вложенная дробь собрана целиком", nestBody.map { it.id }.toSet(), gotNest.map { it.id }.toSet())
         assertEquals("(8/2)/2 = 2", "2", sums.read(gotNest) { Count.answer(it) }?.meaning)
+
+        // Близкий «+» сразу справа от дробной черты («4/2 + 3 = 5») не попадает в знаменатель.
+        val closeBarRight = topBody.box()!!.right
+        val closePlus3 = row("+3", 30f, 65, x0 = closeBarRight + 2f, y0 = 216f).mapIndexed { i, s -> s.at(Place(born = 71_000L + i * 100L)) }
+        val closeEq = row("=", 30f, 66, x0 = closePlus3.box()!!.right + 14f, y0 = 215f).mapIndexed { i, s -> s.at(Place(born = 73_000L + i * 100L)) }
+        val gotClosePlus = Sums.before(closeEq, topBody + closePlus3 + closeEq)
+        assertEquals("4/2 + 3 = 5", "5", sums.read(gotClosePlus) { Count.answer(it) }?.meaning)
     }
 
     /** Снимок владельца 30.12.2026: «5/0 =» и «5:0 =» не превращаются в «5/4 = 1,25», а «√((-1)²) = 1». */
