@@ -58,7 +58,7 @@ if [ ! -d "$SRC/.git" ] || [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true
 fi
 
 # Внутри tinyasr лежит edition = "2024", без внешних зависимостей.
-rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install
+# Выполняем rustup target add в том же каталоге $SRC, что и cargo build, чтобы совпал активный тулчейн.
 for abi in "${ABIS[@]}"; do
   case "$abi" in
     arm64-v8a)
@@ -75,10 +75,11 @@ for abi in "${ABIS[@]}"; do
       ;;
   esac
 
-  rustup target add "$TARGET"
   echo "tinyasr: собираю libtinyasr.a для $abi ($TARGET)..."
   (
     cd "$SRC"
+    rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install stable
+    rustup target add "$TARGET"
     CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android${API}-clang" \
     CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TOOLCHAIN/x86_64-linux-android${API}-clang" \
     CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$TOOLCHAIN/llvm-ar" \
