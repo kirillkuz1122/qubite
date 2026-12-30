@@ -82,6 +82,7 @@ import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.SITE
 import online.qubiteapp.app.copy.Copier
 import online.qubiteapp.app.copy.CopyActivity
+import online.qubiteapp.app.copy.CopyJobs
 import online.qubiteapp.app.dev.LabActivity
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { LiveService.state.collect { tellDevice() } }
         lifecycleScope.launch { Notices.changed.collect { tellDevice() } }
         lifecycleScope.launch { SiteCache.refresh(applicationContext) }
+        CopyJobs.resume(applicationContext)
         // Сеть вернулась — страница открывается сама, без кнопки «Повторить».
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(connection)
     }
@@ -441,6 +443,8 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun openLab() = ui { LabActivity.open(this@MainActivity) }
         /** Копия телефона на Диске: сколько скопировано, что и когда копировать. */
         @JavascriptInterface fun openCopy() = ui { startActivity(Intent(this@MainActivity, CopyActivity::class.java)) }
+        /** Выключить автоматическую копию новых фото и видео из раздела «Фото». */
+        @JavascriptInterface fun disableCopyAuto() = ui { CopyJobs.disableAuto(this@MainActivity); tellDevice() }
         @JavascriptInterface fun openPhoneInbox() = ui { startActivity(Intent(this@MainActivity, PhoneInboxActivity::class.java)) }
         @JavascriptInterface fun pinSection(path: String) = ui { Section.of(path)?.pin(this@MainActivity) }
         @JavascriptInterface fun pinWidget() = ui { NoteWidget.pin(this@MainActivity) }

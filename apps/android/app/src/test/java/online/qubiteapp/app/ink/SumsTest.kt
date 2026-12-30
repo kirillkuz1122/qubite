@@ -147,11 +147,11 @@ class SumsTest {
         val explicit = Count.facts("x = 2; y = 1; y = 3x")
         assertEquals(2.0, explicit["x"]!!, 1e-9)
         assertEquals(6.0, explicit["y"]!!, 1e-9)
-        // Нелинейные уравнения (включая модуль и деление на неизвестную), формулы с двумя неизвестными и тождества не решаются как одно значение.
+        // Нелинейные уравнения (включая модуль, неизвестную в дробном знаменателе, x²), формулы с двумя неизвестными и тождества не решаются как одно значение.
         assertNull(Count.solveOne("x² = 4"))
         assertNull(Count.solveOne("abs(x + 2) = 3"))
         assertNull(Count.solveOne("|x + 2| = 3"))
-        assertNull(Count.solveOne("1/x = 2"))
+        assertNull(Count.solveOne("1/(x + 1) = 2"))
         assertNull(Count.solveOne("y = x²"))
         assertNull(Count.solveOne("2x + 3 = 2x + 3"))
         assertNull(Count.solveOne("5 = 5"))
@@ -384,5 +384,47 @@ class SumsTest {
             slantedBody.map { it.id }.toSet(),
             gotSlanted.map { it.id }.toSet(),
         )
+    }
+
+    /** Снимок владельца 30.12.2026: «5/(2−2)» не даёт 0, «3:0» не определено, «0:3 = 0», вертикальная «9/3 = 3», «5/x = 2,5» → «x = 2». */
+    @Test fun realExamplesFromOwner() {
+        val slashHand = Hand("01234567890123456789,=+×−()/:".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
+        val sums = Sums(slashHand, emptyMap())
+
+        assertNull("5/(2−2)= не даёт ложного ответа", sums.read(row("5/(2−2)=", 30f, 201)) { Count.answer(it) })
+        assertEquals("0:3 = 0", "0", sums.read(row("0:3=", 30f, 202)) { Count.answer(it) }?.meaning)
+        assertNull("3:0 не определено", sums.read(row("3:0=", 30f, 203)) { Count.answer(it) })
+        assertNull("5/0 не определено", sums.read(row("5/0=", 30f, 204)) { Count.answer(it) })
+        assertEquals("0:3=", "0", Count.answer("0:3="))
+        assertNull("3:0=", Count.answer("3:0="))
+        assertNull("5/(2−2)=", Count.answer("5/(2−2)="))
+
+        // Вертикальная дробь «9/3 = 3».
+        fun bar(left: Float, right: Float, y: Float, born: Long): InkStroke {
+            val pts = FloatArray(12 * 4) { i ->
+                val k = i / 4
+                when (i % 4) {
+                    0 -> left + (right - left) * k / 11f
+                    1 -> y
+                    2 -> .5f
+                    else -> k * 8f
+                }
+            }
+            return InkStroke(PenKind.Pen, 0, 2f, pts).at(Place(born = born))
+        }
+        val numRow = row("9", 30f, 301, x0 = 150f, y0 = 190f).mapIndexed { i, s -> s.at(Place(born = 10_000L + i * 100L)) }
+        val denRow = row("3", 30f, 302, x0 = 150f, y0 = 242f).mapIndexed { i, s -> s.at(Place(born = 12_000L + i * 100L)) }
+        val barStroke = bar(144f, 186f, 200f, born = 11_000L)
+        val eq = row("=", 30f, 303, x0 = 198f, y0 = 215f).mapIndexed { i, s -> s.at(Place(born = 13_000L + i * 100L)) }
+        val body = numRow + barStroke + denRow
+        val got = Sums.before(eq, body + eq)
+        assertEquals("9/3 собрана целиком", body.map { it.id }.toSet(), got.map { it.id }.toSet())
+        assertEquals("вертикальная 9/3 = 3", "3", sums.read(got) { Count.answer(it) }?.meaning)
+
+        // Деление на неизвестную: «5/x = 2,5», а «x =» ниже даёт 2.
+        val chain = Count.facts("5/x = 2,5")
+        assertEquals(2.0, chain["x"]!!, 1e-9)
+        assertEquals("2", Count.answer("x =", chain))
+        assertEquals("0,5", Count.answer("x =", Count.facts("1/x = 2")))
     }
 }

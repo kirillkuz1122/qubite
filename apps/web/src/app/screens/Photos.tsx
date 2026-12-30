@@ -30,6 +30,8 @@ import {
   type PhotoFilter,
 } from '../photos/api';
 import { shotCount } from '../photos/model';
+import { PhotoCleanup } from '../photos/PhotoCleanup';
+import { PhotoBackup } from '../photos/PhotoBackup';
 import { PhotosGrid } from '../photos/PhotosGrid';
 import '../photos/photos.css';
 
@@ -163,6 +165,7 @@ function PhotosFeed({
     album: null,
   });
   const [pickForIds, setPickForIds] = useState<string[] | null>(null);
+  const [cleanup, setCleanup] = useState(false);
   const [deletingAlbum, setDeletingAlbum] = useState<PhotoAlbum | null>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
 
@@ -296,6 +299,11 @@ function PhotosFeed({
           <Segmented label="Разделы Фото" value={tab} onChange={switchTab} options={TABS} />
         </div>
         <div className="photos-actions">
+          {!inAlbumsList && items.some((item) => item.mime.startsWith('image/')) && (
+            <Button variant="outline" onClick={() => setCleanup(true)}>
+              Разобрать
+            </Button>
+          )}
           {inAlbumsList ? (
             <Button variant="fill" onClick={() => setAlbumSheet({ open: true, album: null })}>
               <DotIcon name="plus" size={16} />
@@ -311,6 +319,22 @@ function PhotosFeed({
       </div>
 
       <DriveUploads />
+      {cleanup && (
+        <PhotoCleanup
+          open
+          items={items}
+          onClose={() => setCleanup(false)}
+          onTrash={async (ids) => {
+            await driveActions.trash.mutateAsync(ids);
+            clearSelection();
+          }}
+          onRestore={async (ids) => {
+            await driveActions.restore.mutateAsync(ids);
+          }}
+        />
+      )}
+
+      {!albumId && tab !== 'albums' && <PhotoBackup />}
 
       {albumId && (
         <div className="photos-album-head" data-obj="photos-album-head">
@@ -328,6 +352,11 @@ function PhotosFeed({
           </div>
           {currentAlbum && (
             <div className="photos-actions">
+              {!inAlbumsList && items.some((item) => item.mime.startsWith('image/')) && (
+                <Button variant="outline" onClick={() => setCleanup(true)}>
+                  Разобрать
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -416,7 +445,7 @@ function PhotosFeed({
             albumId
               ? 'Выбери снимки в общей ленте и нажми «В альбом».'
               : activeFilter === 'all'
-                ? 'Загрузи снимки прямо сюда или включи копию телефона в Настройках — всё хранится на твоём Диске.'
+                ? 'Загрузи снимки прямо сюда или включи резервную копию с телефона — всё хранится на твоём Диске.'
                 : 'Попробуй другой фильтр или загрузи новые снимки.'
           }
         >

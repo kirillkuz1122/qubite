@@ -6490,7 +6490,11 @@ export interface components {
       | 'sheet'
       | 'erase'
       | 'code'
-      | 'look';
+      | 'look'
+      | 'color'
+      | 'tape'
+      | 'sticker'
+      | 'tool';
     InkAnswer: {
       answer: string;
       /**

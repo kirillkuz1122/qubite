@@ -490,6 +490,7 @@ impl<'g> InTurn<'g> {
 
 /// AI-шлюз. Один на процесс; провайдеры подключаются при запуске.
 pub struct Gateway {
+    search: Option<ds_free::DsFreeConfig>,
     pool: PgPool,
     config: AiConfig,
     timezone: RwLock<String>,
@@ -513,6 +514,7 @@ impl Gateway {
         let fingerprint_key =
             ring::hmac::Key::generate(ring::hmac::HMAC_SHA256, &rng).expect("случайный ключ");
         Self {
+            search: None,
             timezone: RwLock::new(config.timezone.clone()),
             pool,
             config,
@@ -523,6 +525,20 @@ impl Gateway {
             secrets: None,
             spare: None,
         }
+    }
+
+    pub fn with_web_search(mut self, config: ds_free::DsFreeConfig) -> Self {
+        self.search = Some(config);
+        self
+    }
+
+    /// Поиск только на настроенном шлюзе и только из уже авторизованного запроса.
+    pub async fn web_search(
+        &self,
+        _auth: &qubite_policy::Authorized<qubite_policy::UseAi>,
+        query: &str,
+    ) -> Option<String> {
+        ds_free::web_search(self.search.as_ref()?, query).await.ok()
     }
 
     /// Сколько шлюз ждёт ответа провайдера на один вызов. HTTP-запрос, который ждёт AI,

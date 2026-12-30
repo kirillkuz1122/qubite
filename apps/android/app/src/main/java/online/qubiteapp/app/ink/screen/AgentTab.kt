@@ -1,5 +1,9 @@
 package online.qubiteapp.app.ink.screen
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.agent.Agent
 import online.qubiteapp.app.ink.agent.Done
@@ -62,6 +67,8 @@ import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
+import online.qubiteapp.app.ink.lesson.TinyAsrEngine
+import online.qubiteapp.app.ink.lesson.TinyAsrModels
 import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ui.Atom
@@ -87,13 +94,28 @@ import online.qubiteapp.app.ui.sideways
 fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, sheet: Int, touches: () -> Boolean, look: () -> Offset?) {
     val c = LocalColors.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     var question by remember { mutableStateOf("") }
+    val voice = remember(context, scope) { VoiceInput(context, scope) { heard -> question = VoiceText.insert(question, heard).take(2_000) } }
+    var voiceSetup by remember { mutableStateOf(false) }
+    fun startVoice() { voiceSetup = false; if (!voice.recording) voice.start() }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) { if (TinyAsrEngine.available && TinyAsrModels.ready(context)) startVoice() else voiceSetup = true }
+        else voice.refuse("Нужен доступ к микрофону, чтобы записать голос")
+    }
+    fun toggleVoice() {
+        if (voice.recording) { voice.stop(); return }
+        voice.clearProblem()
+        if (!TinyAsrEngine.available) { voice.refuse("Распознавание речи недоступно в этой сборке"); return }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { mic.launch(Manifest.permission.RECORD_AUDIO); return }
+        if (!TinyAsrModels.ready(context)) { voiceSetup = true; return }
+        startVoice()
+    }
     var hand by remember { mutableStateOf<HandWriting?>(null) }; var cleared by remember { mutableIntStateOf(0) }
     val busy = agent.asked != null; val works = busy || agent.working != null; val blank = agent.turns.isEmpty() && !busy && agent.problem == null
     // Панель на виду — ответ уже не новость.
     LaunchedEffect(agent.fresh) { agent.fresh = false }
     LaunchedEffect(question.isNotEmpty() || hand != null) { agent.heard = question.isNotEmpty() || hand != null }
-    DisposableEffect(Unit) { onDispose { agent.heard = false } }
-    fun send() { scope.launch { hand?.settle(); val text = question.trim(); if (text.isEmpty()) return@launch; agent.ask(text); question = ""; hand?.reset(); cleared++ } }
+    DisposableEffect(Unit) { onDispose { voice.stop(); agent.heard = false } }
+    fun send() { if (voice.recording) voice.stop(); scope.launch { hand?.settle(); val text = question.trim(); if (text.isEmpty()) return@launch; agent.ask(text); question = ""; hand?.reset(); cleared++ } }
 
     if (blank) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Companion(Atom.Neit, agent.mood, 6.dp, busy = touches, look = look)
@@ -123,17 +145,22 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
     }
     val writing = hand
     if (writing != null) HandPanel(writing, { hand = null }, ::send, { hand = null }, Modifier.clip(RoundedCornerShape(12.dp)), cleared, narrow = true, text = question)
-    else Row(verticalAlignment = Alignment.CenterVertically) {
-        val open = { hand = HandWriting(context, scope) { question = it } }
-        QField(
-            question, { question = it.take(2_000) }, "Спроси Нейта",
-            // Коснулись поля пером — писать и дальше пером, а не искать буквы на клавиатуре.
-            Modifier.weight(1f).pointerInput(Unit) { awaitEachGesture { val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); if (down.type == PointerType.Stylus) { down.consume(); open() } } },
-            singleLine = false, action = ImeAction.Send, onAction = ::send,
-        )
-        IconButton(DotIcons.Ink, "Написать пером", open)
-        if (works && question.isBlank()) IconButton(DotIcons.Pause, "Остановить", agent::stop, tint = c.orangeInk)
-        else IconButton(DotIcons.Send, "Спросить", ::send, tint = if (question.isBlank()) null else c.orangeInk, enabled = question.isNotBlank())
+    else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (voiceSetup) VoiceSetupCard(ready = { voiceSetup = false; startVoice() }, close = { voiceSetup = false })
+        else VoiceStatus(voice)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val open = { hand = HandWriting(context, scope) { question = it } }
+            QField(
+                question, { question = it.take(2_000) }, "Спроси Нейта",
+                // Коснулись поля пером — писать и дальше пером, а не искать буквы на клавиатуре.
+                Modifier.weight(1f).pointerInput(Unit) { awaitEachGesture { val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); if (down.type == PointerType.Stylus) { down.consume(); open() } } },
+                singleLine = false, action = ImeAction.Send, onAction = ::send,
+            )
+            IconButton(DotIcons.Ink, "Написать пером", open)
+            IconButton(DotIcons.Mic, if (voice.recording) "Закончить голос" else "Сказать голосом", ::toggleVoice, chosen = voice.recording, tint = if (voice.recording) c.red else null)
+            if (works && question.isBlank()) IconButton(DotIcons.Pause, "Остановить", agent::stop, tint = c.orangeInk)
+            else IconButton(DotIcons.Send, "Спросить", ::send, tint = if (question.isBlank()) null else c.orangeInk, enabled = question.isNotBlank())
+        }
     }
 }
 

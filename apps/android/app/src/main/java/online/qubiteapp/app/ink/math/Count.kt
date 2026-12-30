@@ -38,9 +38,11 @@ object Count {
     }
 
     /**
-     * Линейное уравнение с одной неизвестной («5x + 2 = 0» → x = −0,4, «2x + 6 = 14» → x = 4).
-     * Линейность проверяется структурно по дереву [Expr], поэтому нелинейные выражения вроде `abs(x + 2) = 3`
-     * или `x² = 4` не возвращают один корень как однозначное значение.
+     * Линейное уравнение с одной неизвестной («5x + 2 = 0» → x = −0,4, «2x + 6 = 14» → x = 4),
+     * в том числе с неизвестной под дробной чертой в числителе-одночлене («5/x = 2,5» → x = 2,
+     * «1/x = 2» → x = 0,5). Линейность проверяется структурно по дереву [Expr], поэтому нелинейные
+     * выражения вроде `abs(x + 2) = 3`, `x² = 4` или с неизвестной в более сложном знаменателе
+     * не возвращают один корень как однозначное значение.
      */
     fun solveOne(text: String, known: Map<String, Double> = emptyMap()): Pair<String, Double>? {
         val clean = normalizeVars(text.trim().trimEnd('.', ',', ';'))
@@ -52,15 +54,43 @@ object Count {
             val rhs = Expr.parse(sides[1], known.keys)
             val unknown = (lhs.names() + rhs.names()).distinct().filter { it !in known }
             val v = unknown.singleOrNull() ?: return null
-            val (a1, b1) = linearForm(lhs, v, known) ?: return null
-            val (a2, b2) = linearForm(rhs, v, known) ?: return null
-            val a = a1 - a2
-            val b = b1 - b2
-            if (!a.isFinite() || !b.isFinite() || abs(a) < 1e-12) return null
-            val root = round(-b / a)
+            val linearL = linearForm(lhs, v, known)
+            val linearR = linearForm(rhs, v, known)
+            val root: Double = if (linearL != null && linearR != null) {
+                val (a1, b1) = linearL
+                val (a2, b2) = linearR
+                val a = a1 - a2
+                val b = b1 - b2
+                if (!a.isFinite() || !b.isFinite() || abs(a) < 1e-12) return null
+                round(-b / a)
+            } else {
+                // Знаменатель — сама неизвестная: (a·v + b)/v = a + b/v. Такое уравнение сводится
+                // к линейному только без квадратичного члена; x² = 4 и 1/x = 2x так не выдать.
+                val left = linearL?.let { (a, b) -> Triple(b, a, 0.0) }
+                    ?: reciprocalSide(lhs, v, known)?.let { (a, b) -> Triple(a, 0.0, b) } ?: return null
+                val right = linearR?.let { (a, b) -> Triple(b, a, 0.0) }
+                    ?: reciprocalSide(rhs, v, known)?.let { (a, b) -> Triple(a, 0.0, b) } ?: return null
+                val (cl, ll, rl) = left
+                val (cr, lr, rr) = right
+                val quad = ll - lr
+                val constant = cl - cr
+                val reciprocal = rl - rr
+                if (!quad.isFinite() || !constant.isFinite() || !reciprocal.isFinite()) return null
+                if (abs(quad) > 1e-12 || abs(constant) < 1e-12) return null
+                val reciprocalRoot = round(-reciprocal / constant)
+                // Ноль не подходит: на нём делили в исходном уравнении.
+                if (!reciprocalRoot.isFinite() || reciprocalRoot == 0.0) return null
+                reciprocalRoot
+            }
             if (!root.isFinite()) return null
             v to if (root == 0.0) 0.0 else root
         } catch (_: ExprError) { null }
+    }
+
+    /** Выражение вида `(a·v + b)/v` при неизвестной ровно в знаменателе: возвращает `a` и `b`. */
+    private fun reciprocalSide(expr: Expr, v: String, known: Map<String, Double>): Pair<Double, Double>? {
+        if (expr !is Expr.Op || expr.sign != '/' || expr.b !is Expr.Name || (expr.b as Expr.Name).name != v) return null
+        return linearForm(expr.a, v, known)
     }
 
     /** Точное разложение [expr] в вид `a·v + b`; null — выражение нелинейно по [v] или не определено. */
