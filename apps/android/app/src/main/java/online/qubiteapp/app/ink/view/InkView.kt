@@ -913,8 +913,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             }
             MotionEvent.ACTION_MOVE -> if (act != Act.None) follow(e) else if (panning) pan(e)
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
-                // Отмена подряд идёт, пока держат все пальцы: убрали один — хватит.
-                removeCallbacks(rapid)
                 if (e.getPointerId(i) == pointer) {
                     if (isPen(e, i)) { proximity.touched(e.eventTime); fingerHold.pen(e.eventTime) }
                     release()
@@ -1011,8 +1009,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 // Первые два пальца могли успеть сдвинуть лист: вернуть.
                 if (!trio.on) { trio.start(careful = near); if (together) { scale = home[0]; tx = home[1]; ty = home[2]; tapMoved = false } }
                 fingersIgnored = false; panning = true; ruling = false; tapFingers = maxOf(tapFingers, e.pointerCount)
-                removeCallbacks(press); removeCallbacks(rapid); dropSwipe(0f); scroller.forceFinished(true)
-                again = 0; postDelayed(rapid, PRESS_MS)
+                removeCallbacks(press); dropSwipe(0f); scroller.forceFinished(true)
                 aim(e); trio.move(e.pointerCount, focusX, focusY, span); calm()
                 return
             }
@@ -1036,7 +1033,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         } else {
             if (byFinger && act != Act.None) abort()
             dropSwipe(0f)
-            again = 0; postDelayed(rapid, PRESS_MS)
         }
         scroller.forceFinished(true)
         panning = true
@@ -1188,22 +1184,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     }
     private var heldFinger = MotionEvent.INVALID_POINTER_ID
 
-    /** Два пальца задержали — отменяется шаг за шагом, всё быстрее; три — возвращается. То же, что их касание, только подряд. */
-    private val rapid: Runnable = object : Runnable {
-        override fun run() {
-            if (tapFingers !in 2..3) return
-            val deed = if (tapFingers == 2) settings.twoFingers else settings.threeFingers
-            if (!panning || tapMoved && again == 0 || abs(trio.pull) > Trio.SEEN || ruling || loupe || doc.closed || deed != Deed.Undo && deed != Deed.Redo) return
-            if (if (deed == Deed.Undo) !doc.canUndo else !doc.canRedo) return
-            if (again == 0) { againX = focusX; againY = focusY } else if (hypot(focusX - againX, focusY - againY) > slop) return
-            tapMoved = true; again++; perform(deed)
-            postDelayed(this, (RAPID_MS - again * 12).coerceAtLeast(RAPID_MS / 3))
-        }
-    }
-    private var again = 0; private var againX = 0f; private var againY = 0f
-
     private fun fingersUp(e: MotionEvent) {
-        removeCallbacks(press); removeCallbacks(rapid)
+        removeCallbacks(press)
         if (!panning) return
         panning = false
         if (swipe == Swipe.Yes) { velocity?.computeCurrentVelocity(1000); dropSwipe(velocity?.xVelocity ?: 0f); return }
@@ -1246,7 +1228,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     override fun performClick(): Boolean { super.performClick(); return true }
     private fun buzz() = performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
 
-    private fun stopFingers() { removeCallbacks(press); removeCallbacks(rapid); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
+    private fun stopFingers() { removeCallbacks(press); dropSwipe(0f); panning = false; tapMoved = true; scroller.forceFinished(true); calm(); settle() }
 
     // ------------------------------------------------------------ линейка и симметрия
 
@@ -1684,7 +1666,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             is Tape -> return hit.color
             else -> {}
         }
-        val dot = painter.picture(page.info, content, page.picture, doc.canvas, 3, Box(px - r / 2, py - r / 2, px + r / 2, py + r / 2))
+        val dot = painter.picture(page.info, content, page.picture, doc.canvas, 3, Box(px - r / 2, py - r / 2, px + r / 2, py + r / 2), dark = settings.darkPaper)
         return dot.getPixel(dot.width / 2, dot.height / 2).also { dot.recycle() } or (0xFF shl 24)
     }
 
@@ -2024,8 +2006,6 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         const val PRESS_MS = 480L
         /** Инструмент на время нужен быстрее, а ладонь за это время обычно уже сдвинется. */
         const val LEND_MS = 380L
-        /** Как часто отменяется, пока пальцы держат; потом втрое быстрее. */
-        const val RAPID_MS = 240L
         /** Кнопку пера нажали и отпустили быстрее этого — щелчок. */
         const val CLICK_MS = 600L
         /** С какого расстояния притягивает, dp. */

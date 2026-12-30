@@ -360,12 +360,12 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         }
     }
 
-    /** Картинка листа шириной [pixels]; у черновика — всё нарисованное с полями. Всегда на светлой бумаге. */
-    fun picture(info: PageInfo, content: Content, background: Bitmap?, canvasKind: Boolean, pixels: Int, only: Box? = null): Bitmap {
+    /** Картинка листа шириной [pixels]; у черновика — всё нарисованное с полями. [dark] — тёмная бумага (для пипетки). */
+    fun picture(info: PageInfo, content: Content, background: Bitmap?, canvasKind: Boolean, pixels: Int, only: Box? = null, dark: Boolean = false): Bitmap {
         val area = only ?: if (canvasKind) (content.items.box() ?: Box(0f, 0f, 600f, 400f)).grown(40f) else Box(0f, 0f, info.width, info.height)
         val scale = minOf(pixels / area.width, 3f, MAX_SIDE / area.height, MAX_SIDE / area.width)
         val bitmap = Bitmap.createBitmap((area.width * scale).toInt().coerceAtLeast(1), (area.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        page(Canvas(bitmap), PageShot(info, content, background, dark = false), scale, -area.left * scale, -area.top * scale, area, edges = !canvasKind)
+        page(Canvas(bitmap), PageShot(info, content, background, dark = dark), scale, -area.left * scale, -area.top * scale, area, edges = !canvasKind)
         return bitmap
     }
 

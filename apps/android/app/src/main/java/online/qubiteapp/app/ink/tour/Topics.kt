@@ -110,7 +110,7 @@ object Topics {
                 Step("Нажмите на кисть, а в окошке — на «Стабилизация»", { if (pop() == Pop.Steady) null else if (settings.fullBar) "Стабилизация" else if (pop() == Pop.Tool) "Стабилизация: ${settings.steady.shown()}" else settings.pen.title }) { pop() == Pop.Steady }, Step("Подвиньте ползунок и проведите длинную волну") { fresh.isNotEmpty() }))),
             Topic("colors", DotIcons.Palette, "Цвета и палитры", "Проведите по ряду цветов вбок — сменится палитра: Qubite, Школа, Яркая, Мягкая и ваша. Значок рядом — любой цвет и недавние.", Scenes.colors, Task(listOf(
                 Step("Проведите по ряду цветов вбок", { COLORS.takeIf { !turned } }) { turned }, Step("Нажмите на цвет и нарисуйте что-нибудь") { fresh.isNotEmpty() }))),
-            Topic("undo", DotIcons.Undo, "Отменить и вернуть", "Коснитесь листа двумя пальцами — последнее отменится, тремя — вернётся; задержите их — пойдёт шаг за шагом. То же делают стрелки справа вверху.", Scenes.undo, Task(listOf(
+            Topic("undo", DotIcons.Undo, "Отменить и вернуть", "Коснитесь листа двумя пальцами — последнее отменится, тремя — вернётся. То же делают стрелки справа вверху.", Scenes.undo, Task(listOf(
                 Step("Подчеркните слово") { fresh.isNotEmpty() }, Step("Коснитесь листа двумя пальцами разом", { "Отменить" }) { doc.canRedo }, Step("А теперь тремя", { "Вернуть" }) { !doc.canRedo && fresh.isNotEmpty() })) { word("формула") }),
         )),
         Chapter("Исправлять", listOf(
