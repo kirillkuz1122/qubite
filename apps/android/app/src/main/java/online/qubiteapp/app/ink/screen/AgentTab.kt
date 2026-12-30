@@ -67,8 +67,6 @@ import online.qubiteapp.app.ink.agent.Pace
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.hand.HandPanel
 import online.qubiteapp.app.ink.hand.HandWriting
-import online.qubiteapp.app.ink.lesson.TinyAsrEngine
-import online.qubiteapp.app.ink.lesson.TinyAsrModels
 import online.qubiteapp.app.ink.math.readable
 import online.qubiteapp.app.ink.view.Cut
 import online.qubiteapp.app.ui.Atom
@@ -91,22 +89,19 @@ import online.qubiteapp.app.ui.sideways
  * сейчас перо: туда он и смотрит, а пока оно пишет ([touches]), замирает.
  */
 @Composable
-fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, sheet: Int, touches: () -> Boolean, look: () -> Offset?) {
+fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, sheet: Int, touches: () -> Boolean, look: () -> Offset?, cutSheet: Int = 0, canUndo: Boolean = false, onUndo: () -> Unit = {}) {
     val c = LocalColors.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     var question by remember { mutableStateOf("") }
     val voice = remember(context, scope) { VoiceInput(context, scope) { heard -> question = VoiceText.insert(question, heard).take(2_000) } }
-    var voiceSetup by remember { mutableStateOf(false) }
-    fun startVoice() { voiceSetup = false; if (!voice.recording) voice.start() }
+    fun startVoice() { if (!voice.recording && !voice.busy) voice.start() }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) { if (TinyAsrEngine.available && TinyAsrModels.ready(context)) startVoice() else voiceSetup = true }
-        else voice.refuse("Нужен доступ к микрофону, чтобы записать голос")
+        if (granted) startVoice() else voice.refuse("Нужен доступ к микрофону, чтобы записать голос")
     }
     fun toggleVoice() {
         if (voice.recording) { voice.stop(); return }
+        if (voice.busy) return
         voice.clearProblem()
-        if (!TinyAsrEngine.available) { voice.refuse("Распознавание речи недоступно в этой сборке"); return }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { mic.launch(Manifest.permission.RECORD_AUDIO); return }
-        if (!TinyAsrModels.ready(context)) { voiceSetup = true; return }
         startVoice()
     }
     var hand by remember { mutableStateOf<HandWriting?>(null) }; var cleared by remember { mutableIntStateOf(0) }
@@ -127,11 +122,11 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
             Companion(Atom.Neit, agent.mood, 2.6.dp, busy = touches, look = look)
             Column(Modifier.weight(1f)) {
                 QText("Нейт", QText.window, c.ink)
-                QText(status(agent, sheet), QText.small, c.mute, maxLines = 2)
+                QText(status(agent, sheet, cutSheet), QText.small, c.mute, maxLines = 2)
             }
             if (!busy) IconButton(DotIcons.Trash, "Начать разговор заново", agent::forget, tint = c.dim)
         }
-        Talk(agent, Modifier.weight(1f))
+        Talk(agent, canUndo, onUndo, Modifier.weight(1f))
         if (!busy) Row(Modifier.sideways(), Arrangement.spacedBy(8.dp)) { Asks(agent, first, onFirst, fresh = false) }
     }
 
@@ -139,15 +134,14 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             val frame = RoundedCornerShape(8.dp)
             Image(cut.picture.asImageBitmap(), "Обведённое", Modifier.heightIn(max = 56.dp).widthIn(max = 160.dp).clip(frame).border(1.dp, c.line2, frame), contentScale = ContentScale.Fit)
-            QText("Говорим про обведённое", QText.small, c.mute, Modifier.weight(1f))
+            QText(if (cutSheet > 0) "Говорим про обведённое · лист $cutSheet" else "Говорим про обведённое", QText.small, c.mute, Modifier.weight(1f))
             IconButton(DotIcons.Close, "Говорить про всю тетрадь", { agent.cut = null }, tint = c.dim)
         }
     }
     val writing = hand
     if (writing != null) HandPanel(writing, { hand = null }, ::send, { hand = null }, Modifier.clip(RoundedCornerShape(12.dp)), cleared, narrow = true, text = question)
     else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (voiceSetup) VoiceSetupCard(ready = { voiceSetup = false; startVoice() }, close = { voiceSetup = false })
-        else VoiceStatus(voice)
+        VoiceStatus(voice)
         Row(verticalAlignment = Alignment.CenterVertically) {
             val open = { hand = HandWriting(context, scope) { question = it } }
             QField(
@@ -155,6 +149,7 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
                 // Коснулись поля пером — писать и дальше пером, а не искать буквы на клавиатуре.
                 Modifier.weight(1f).pointerInput(Unit) { awaitEachGesture { val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); if (down.type == PointerType.Stylus) { down.consume(); open() } } },
                 singleLine = false, action = ImeAction.Send, onAction = ::send,
+                stylusFallback = false,
             )
             IconButton(DotIcons.Ink, "Написать пером", open)
             IconButton(DotIcons.Mic, if (voice.recording) "Закончить голос" else "Сказать голосом", ::toggleVoice, chosen = voice.recording, tint = if (voice.recording) c.red else null)
@@ -167,11 +162,11 @@ fun ColumnScope.AgentTab(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, she
 /** Просьба кнопки «Нарисуй»: чем показать лучше — рисунком, схемой, таблицей, — решает он. */
 private const val SHOW = "Нарисуй это на листе, чтобы было наглядно"
 
-private fun status(agent: Agent, sheet: Int) = when {
+private fun status(agent: Agent, sheet: Int, cutSheet: Int = 0) = when {
     agent.asked != null -> if (agent.words.isEmpty()) "${agent.doing}…" else "Отвечает"
     agent.mood == Mood.Listen -> "Слушает"
     agent.working != null -> "Работает на листе. Коснись рисунка — появится сразу"
-    agent.cut != null -> "Смотрит на обведённое"
+    agent.cut != null -> if (cutSheet > 0) "Смотрит на обведённое · лист $cutSheet" else "Смотрит на обведённое"
     sheet > 0 -> "Знает всю тетрадь, смотрит на лист $sheet"
     else -> "Знает весь черновик"
 }
@@ -200,7 +195,7 @@ private fun Asks(agent: Agent, first: Cut?, onFirst: (Cut?) -> Unit, fresh: Bool
 }
 
 @Composable
-private fun Talk(agent: Agent, modifier: Modifier) {
+private fun Talk(agent: Agent, canUndo: Boolean, onUndo: () -> Unit, modifier: Modifier) {
     val c = LocalColors.current; val scroll = rememberScrollState()
     // Конец разговора виден сам, пока человек не отлистал вверх.
     var stick by remember { mutableStateOf(true) }
@@ -216,6 +211,9 @@ private fun Talk(agent: Agent, modifier: Modifier) {
             }
             for (one in turn.did) Work(one, agent)
             if (n == agent.turns.lastIndex) agent.working?.takeIf { it.isNotEmpty() }?.let { Work(DotIcons.Ink, it, going = true) }
+            if (n == agent.turns.lastIndex && agent.asked == null && agent.working == null && turn.did.any { it.ok } && canUndo) Row {
+                QButton("Откатить последнее", onUndo, kind = ButtonKind.Quiet)
+            }
             if (n == agent.turns.lastIndex && agent.asked == null && agent.working == null && turn.answer.isNotEmpty() && turn.did.isEmpty()) Row {
                 QButton("На лист", { agent.print(turn.answer) }, kind = ButtonKind.Quiet)
                 QButton("Почерком", { agent.write(turn.answer) }, kind = ButtonKind.Quiet)

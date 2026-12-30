@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -80,6 +82,8 @@ import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.agent.Agent
 import online.qubiteapp.app.ink.agent.Want
 import online.qubiteapp.app.ink.engine.Brushes
+import online.qubiteapp.app.ink.hand.HandPanel
+import online.qubiteapp.app.ink.hand.HandWriting
 import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.lesson.Lessons
@@ -143,6 +147,8 @@ import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.Keep
 import online.qubiteapp.app.ui.LocalColors
+import online.qubiteapp.app.ui.LocalStylusWrite
+import online.qubiteapp.app.ui.StylusRequest
 import online.qubiteapp.app.ui.LocalGuide
 import online.qubiteapp.app.ui.LocalMenus
 import online.qubiteapp.app.ui.Many
@@ -253,6 +259,26 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     // Клавиатура сама за своим полем не уходит и закрывала бы пол-листа: окошко сменилось или взялись за лист — её нет.
     val keys = LocalSoftwareKeyboardController.current; val focus = LocalFocusManager.current
     fun hush() { focus.clearFocus(); keys?.hide() }
+    var stylusReq by remember { mutableStateOf<StylusRequest?>(null) }
+    var stylusText by remember { mutableStateOf("") }
+    var stylusHand by remember { mutableStateOf<HandWriting?>(null) }
+    var stylusCleared by remember { mutableIntStateOf(0) }
+    fun openStylus(req: StylusRequest) {
+        hush()
+        stylusReq = req
+        stylusText = req.text
+        stylusHand = HandWriting(activity, scope) { next -> stylusText = next; req.onApply(next) }
+    }
+    fun closeStylus() {
+        val req = stylusReq
+        scope.launch {
+            stylusHand?.settle()
+            if (req != null) req.onApply(stylusText)
+            stylusHand = null
+            stylusReq = null
+            stylusCleared++
+        }
+    }
     LaunchedEffect(pop, window, typing, side.right.goal) { if (window == null && typing == null) hush() }
     val counting = remember(view) { Counting(activity, view, settings, activity.lifecycleScope) }
     LaunchedEffect(view) {
@@ -322,27 +348,34 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         val one = drop?.takeIf { it.color == color } ?: Pour(color).also { drop = it; pop = null }
         one.at = at; one.says = view.pours(at.x, at.y)
     }
+    CompositionLocalProvider(LocalStylusWrite provides ::openStylus) {
     Guided(coach?.point, menus, Modifier.fillMaxSize().background(c.bg2)) {
         val wide = maxWidth >= 900.dp
+        val lessonOpen = (talk && player?.lesson != null) || (liveTalk && recording != null)
         // На телефоне панель закрывает лист, а смотреть, как он рисует, надо на листе.
         agent.onWork = { if (!wide) side.close() }
         val screenWidth = maxWidth; val screenHeight = maxHeight
         AndroidView({ view }, Modifier.fillMaxSize())
-        // Лист отъезжает от боковой панели вместе с ней; на телефоне она закрывает лист целиком — двигать незачем.
-        if (wide && !doc.canvas) LaunchedEffect(side) { snapshotFlow { side.right.at }.collect { view.rightInset = it.coerceIn(0f, 1f) * (side.right.size + with(density) { 16.dp.toPx() }) } }
+        // Лист и верхний ряд отъезжают от любой открытой правой панели, включая расшифровку урока.
+        if (wide && !doc.canvas) LaunchedEffect(side, lessonOpen) {
+            snapshotFlow { if (lessonOpen) 1f else side.right.at.coerceIn(0f, 1f) }.collect {
+                view.rightInset = it * (side.right.size + with(density) { 16.dp.toPx() })
+            }
+        }
 
         // Место, которое на планшете заняла правая панель: верхний ряд и номер листа отъезжают вместе с листом.
         val beside = Modifier.layout { measurable, limits ->
-            val cut = if (wide) (side.right.at.coerceIn(0f, 1f) * (side.right.size + 8.dp.toPx())).roundToInt().coerceIn(0, limits.maxWidth / 2) else 0
+            val cutAt = if (lessonOpen) 1f else side.right.at.coerceIn(0f, 1f)
+            val cut = if (wide) (cutAt * (side.right.size + 8.dp.toPx())).roundToInt().coerceIn(0, limits.maxWidth / 2) else 0
             val shown = measurable.measure(limits.copy(minWidth = minOf(limits.minWidth, limits.maxWidth - cut), maxWidth = limits.maxWidth - cut))
             layout(shown.width + cut, shown.height) { shown.place(0, 0) }
         }
-        val opened = wide && side.right.goal == 1f
+        val opened = wide && (side.right.goal == 1f || lessonOpen)
         val yields by animateFloatAsState(if (under) .12f else 1f, Motion.sheet, label = "under"); val yielding = Modifier.graphicsLayer { alpha = yields.coerceIn(0f, 1f) }
 
         // --- верх: назад и название, инструменты, отмена ---
         Shown(!bare, From.Top, yielding) {
-            TopRow(Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.safeDrawingPadding().then(beside).padding(8.dp), {
+            TopRow(Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.systemBarsPadding().displayCutoutPadding().then(beside).padding(8.dp), {
                 FloatingPanel {
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(DotIcons.Back, "К рисункам", { activity.finish() })
@@ -457,7 +490,25 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             }
         }
 
-        Keep(near) { at -> Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }) { near = null } } }
+        Keep(near) { at ->
+            if (settings.radialMenu) {
+                RadialMenu(
+                    center = at,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    settings = settings,
+                    canvas = doc.canvas,
+                    picker = picker,
+                    onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) },
+                    onOpenColors = { openPop(Pop.Colors) },
+                    onOpenNate = { side.show(SideTab.Agent) },
+                    onSwitchFlat = { settings.radialMenu = false },
+                    done = { near = null },
+                )
+            } else {
+                Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }) { near = null } }
+            }
+        }
 
         // Проба ведёт снизу, а где низ занят — под верхним рядом.
         if (coach != null) Box(Modifier.align(if (wide && !loupe) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().then(beside).safeDrawingPadding().padding(8.dp).padding(top = if (wide && !loupe) 0.dp else 64.dp), contentAlignment = Alignment.Center) {
@@ -488,7 +539,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         Drawer(side.right, From.Right, veiled = !wide) {
             SideTabs(tabs, side.tab, { side.tab = it }, { side.right.to(0f) }) { tab ->
                 when (tab) {
-                    SideTab.Agent -> AgentTab(agent, first, { first = it; if (it != null) say("Теперь обведите второе решение и нажмите «Сравнить с первым»") }, if (doc.canvas) 0 else page + 1, { view.touched }, look)
+                    SideTab.Agent -> {
+                        val cutSheet = agent.cut?.page?.let { p -> doc.pages.indexOf(p) + 1 }?.takeIf { it > 0 && !doc.canvas } ?: 0
+                        AgentTab(agent, first, { first = it; if (it != null) say("Теперь обведите второе решение и нажмите «Сравнить с первым»") }, if (doc.canvas) 0 else page + 1, { view.touched }, look, cutSheet = cutSheet, canUndo = doc.canUndo, onUndo = { view.finish(); view.select(null); doc.undo() })
+                    }
                     SideTab.Pages -> PagesTab(doc, view, store, page, { if (!wide) side.right.to(0f) }, { said = it }) { window = Window.Pages }
                     SideTab.Layers -> doc.pages.getOrNull(page)?.let { LayersTab(doc, view, it, selection != null) }
                     SideTab.Talk -> CommentsTab(activity.comments, activity.live, doc, view, access >= Access.Comment, access == Access.Owner, comment) { comment = it }
@@ -528,6 +582,20 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 is Window.Saved -> Sheet("Рисунок в библиотеке", close, wide) { SavedDrawing(open.page, close) }
             }
         }
+        val writing = stylusHand
+        if (writing != null) Bar(Modifier.widthIn(max = 760.dp).navigationBarsPadding().padding(8.dp)) {
+            HandPanel(
+                writing = writing,
+                onKeyboard = { stylusHand = null; stylusReq = null },
+                onSend = ::closeStylus,
+                onClose = { stylusHand = null; stylusReq = null },
+                cleared = stylusCleared,
+                narrow = true,
+                text = stylusText,
+                sendLabel = "Готово",
+            )
+        }
+    }
     }
 }
 

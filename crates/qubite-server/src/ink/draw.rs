@@ -6,7 +6,7 @@
 //! наклонной плоскости, и кот). Нет входа или кончился лимит — рисует модель по умолчанию.
 
 use axum::response::sse::Event;
-use qubite_ai::{AiError, AiRequest, Untrusted};
+use qubite_ai::{AiError, AiRequest, Image, Untrusted};
 use qubite_policy::{Authorized, UseAi};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -53,10 +53,21 @@ pub(super) async fn draw(
     talk: Uuid,
     n: usize,
     (title, brief, question): (&str, &str, &str),
+    images: &[Image],
     events: &mpsc::UnboundedSender<Event>,
 ) {
     let _ = events.send(event("draw", &json!({ "n": n, "title": title })));
-    let error = match paint(state, auth, talk, n, (title, brief, question), events).await {
+    let error = match paint(
+        state,
+        auth,
+        talk,
+        n,
+        (title, brief, question),
+        images,
+        events,
+    )
+    .await
+    {
         Ok(()) => None,
         Err(error) => {
             tracing::warn!(%error, "Нейт не нарисовал");
@@ -72,6 +83,7 @@ async fn paint(
     talk: Uuid,
     n: usize,
     (title, brief, question): (&str, &str, &str),
+    images: &[Image],
     events: &mpsc::UnboundedSender<Event>,
 ) -> Result<(), AiError> {
     let usual = state.ai.model_for("default").await?;
@@ -98,7 +110,7 @@ async fn paint(
             quick: true,
         };
         let (delta, mut parts) = mpsc::unbounded_channel::<String>();
-        let work = state.ai.look_stream(auth, request, &[], delta);
+        let work = state.ai.look_stream(auth, request, images, delta);
         tokio::pin!(work);
         let mut begun = false;
         let reply = loop {

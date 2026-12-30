@@ -281,9 +281,9 @@ class LessonService : Service() {
                 }
             }
             val liveSaid = part.builder.segments()
-            val liveDone = part.asrComplete.get()
             checkpointFile(part.file).delete()
-            keep(app, part.notebook, part.file, part.startMs, marks, liveSaid, liveDone)
+            // Живой текст TinyASR сохраняем как черновик, а чистую расшифровку и пересказ всегда делает бесплатный ds-free.
+            keep(app, part.notebook, part.file, part.startMs, marks, liveSaid, liveDone = false)
         }
     }
 

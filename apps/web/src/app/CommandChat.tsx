@@ -116,7 +116,7 @@ export function CommandChat({
                   </Button>
                 )}
                 <Button variant="quiet" disabled={busy} onClick={() => onCorrect(turn, 'thought')}>
-                  Это мысль
+                  Неверно? → мысль
                 </Button>
               </div>
             </div>

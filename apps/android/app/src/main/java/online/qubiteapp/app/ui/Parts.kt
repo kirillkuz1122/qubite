@@ -77,10 +77,14 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -214,16 +218,37 @@ fun FloatingPanel(modifier: Modifier = Modifier, content: @Composable BoxScope.(
     Box(modifier.clip(shape).background(c.panel).border(1.dp, c.line, shape).pointerInput(Unit) { detectTapGestures { } }, content = content)
 }
 
+/** Запрос на рукописный ввод пером для любого [QField]. */
+class StylusRequest(val label: String, val text: String, val onApply: (String) -> Unit)
+val LocalStylusWrite = staticCompositionLocalOf<((StylusRequest) -> Unit)?>(defaultFactory = { null })
+
 @Composable
 fun QField(
     value: String, onValue: (String) -> Unit, label: String, modifier: Modifier = Modifier,
     singleLine: Boolean = true, action: ImeAction = ImeAction.Done, onAction: () -> Unit = {},
+    stylusFallback: Boolean = true,
 ) {
     val c = LocalColors.current
+    val stylusWrite = if (stylusFallback) LocalStylusWrite.current else null
+    val currentText by rememberUpdatedState(value)
+    val currentOnValue by rememberUpdatedState(onValue)
     val shape = RoundedCornerShape(12.dp); val touch = remember { MutableInteractionSource() }; val focused by touch.collectIsFocusedAsState()
+    val stylusMod = if (stylusWrite != null) {
+        Modifier.pointerInput(stylusWrite, label) {
+            awaitPointerEventScope {
+                while (true) {
+                    val down = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull() ?: continue
+                    if (down.pressed && !down.previousPressed && down.type == PointerType.Stylus) {
+                        down.consume()
+                        stylusWrite(StylusRequest(label, currentText) { currentOnValue(it) })
+                    }
+                }
+            }
+        }
+    } else Modifier
     BasicTextField(
         value, onValue,
-        modifier.heightIn(min = 44.dp).clip(shape).background(c.bg2).border(1.dp, if (focused) c.orange else c.line2, shape)
+        modifier.then(stylusMod).heightIn(min = 44.dp).clip(shape).background(c.bg2).border(1.dp, if (focused) c.orange else c.line2, shape)
             .semantics { contentDescription = label }, interactionSource = touch,
         textStyle = QText.body.copy(color = c.ink), singleLine = singleLine, maxLines = if (singleLine) 1 else 5,
         cursorBrush = SolidColor(c.orange),
