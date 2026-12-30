@@ -491,8 +491,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             }
         }
 
-        Keep(near) { at ->
-            if (settings.radialMenu) {
+        if (settings.radialMenu) {
+            near?.let { at ->
                 RadialMenu(
                     center = at,
                     screenWidth = screenWidth,
@@ -506,9 +506,9 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                     onSwitchFlat = { settings.radialMenu = false },
                     done = { near = null },
                 )
-            } else {
-                Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }) { near = null } }
             }
+        } else {
+            Keep(near) { at -> Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }) { near = null } } }
         }
 
         // Проба ведёт снизу, а где низ занят — под верхним рядом.
