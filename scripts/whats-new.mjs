@@ -5,6 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import process from 'node:process';
 
 const run = process.argv[2] || '0';
 const out = process.argv[3] || '';

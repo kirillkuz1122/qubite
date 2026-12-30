@@ -109,9 +109,12 @@ a {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   margin: 0 -8px;
   padding: 0 8px 8px;
+}
+.side-scroll::-webkit-scrollbar {
+  display: none;
 }
 .side-logo .q-dot {
   width: 8px;

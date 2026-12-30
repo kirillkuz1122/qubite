@@ -165,10 +165,8 @@ function ServerGroup({ onOpenChangelog }: { onOpenChangelog: () => void }) {
   );
 }
 
-/** Знакомство ещё раз; владельцу — весь первый вход, как у нового человека. */
+/** Список изменений в Qubite. */
 function TourGroup({ onOpenChangelog }: { onOpenChangelog: () => void }) {
-  const shell = useShell();
-  const me = useMe().data;
   return (
     <>
       <SecHead text="КАК ЭТО РАБОТАЕТ" label="Как это работает" />
@@ -182,40 +180,54 @@ function TourGroup({ onOpenChangelog }: { onOpenChangelog: () => void }) {
             Открыть
           </Button>
         </div>
-        <div className="set" data-obj="set-tour">
-          <span className="lbl">
-            {shell.wide ? 'Где что лежит' : 'Жесты'}
-            <small>
-              {shell.wide
-                ? 'Элик пройдёт с тобой по разделам'
-                : 'Элик покажет, как всё открывать одним движением'}
-            </small>
-          </span>
-          <Button size="sm" onClick={shell.tour}>
-            Показать
-          </Button>
-        </div>
-        {me?.is_owner && (
-          <div className="set" data-obj="set-first-visit">
-            <span className="lbl">
-              Первый вход
-              <small>
-                для разработки: откроется Главная, будто ты только что зарегистрировался
-              </small>
-            </span>
-            <Button
-              size="sm"
-              onClick={() => {
-                forgetTour(me.id);
-                shell.go('home');
-              }}
-            >
-              Пройти
-            </Button>
-          </div>
-        )}
       </div>
     </>
+  );
+}
+
+/** Пункты для проверки интерфейса и разработки — свёрнуты, чтобы не мешать обычным настройкам. */
+function DevGroup() {
+  const shell = useShell();
+  const me = useMe().data;
+  return (
+    <details className="group panel set-dev">
+      <summary className="set" style={{ cursor: 'pointer', listStyle: 'none' }}>
+        <span className="lbl">
+          Для разработки
+          <small>обучение, повторный показ разделов и первый вход</small>
+        </span>
+      </summary>
+      <div className="set" data-obj="set-tour">
+        <span className="lbl">
+          {shell.wide ? 'Где что лежит' : 'Жесты'}
+          <small>
+            {shell.wide
+              ? 'Элик пройдёт с тобой по разделам'
+              : 'Элик покажет, как всё открывать одним движением'}
+          </small>
+        </span>
+        <Button size="sm" onClick={shell.tour}>
+          Показать
+        </Button>
+      </div>
+      {me?.is_owner && (
+        <div className="set" data-obj="set-first-visit">
+          <span className="lbl">
+            Первый вход
+            <small>откроется Главная, будто ты только что зарегистрировался</small>
+          </span>
+          <Button
+            size="sm"
+            onClick={() => {
+              forgetTour(me.id);
+              shell.go('home');
+            }}
+          >
+            Пройти
+          </Button>
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -392,6 +404,7 @@ function SettingsHome() {
         </div>
       </div>
       <ServerGroup onOpenChangelog={openChangelog} />
+      <DevGroup />
       <WhatsNewSheet open={changelogOpen} onClose={() => setChangelogOpen(false)} />
       <p className="foot">
         Тестовые данные · сбрасываются при перезагрузке · <Link to="/">лендинг →</Link> ·{' '}

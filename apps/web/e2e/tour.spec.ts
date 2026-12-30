@@ -80,6 +80,7 @@ test.describe('телефон', { tag: '@gestures-touch' }, () => {
     await page.goto('/settings');
     await page.waitForTimeout(1_600);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.locator('details.set-dev > summary').tap();
     await page.getByRole('button', { name: 'Показать', exact: true }).tap();
     await hello(page).getByRole('button', { name: 'Показать' }).tap();
     await expect(card(page, 'Док')).toBeVisible();
