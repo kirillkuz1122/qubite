@@ -28,10 +28,10 @@ object Seek {
             cost = next; from = start
         }
         val most = if (key.size < 5) 0 else key.size / 4
-        val end = (1 until cost.size).filter { cost[it] <= most && from[it] < it }.minByOrNull { cost[it] * 4 + if (whole(lines[row[from[it]]].text, at[from[it]], at[it - 1]) || row[from[it]] != row[it - 1]) 0 else 3 } ?: return emptyList()
+        val end = (1 until cost.size).filter { cost[it] <= most && from[it] < it }.minByOrNull { cost[it] * 4 + if (whole(lines, row[from[it]], at[from[it]], row[it - 1], at[it - 1])) 0 else 3 } ?: return emptyList()
         val first = from[end]; val last = end - 1
         // Одна-две буквы посреди чужого слова — не то, что искали.
-        if (key.size < 5 && !whole(lines[row[first]].text, at[first], at[last])) return emptyList()
+        if (key.size < 5 && !whole(lines, row[first], at[first], row[last], at[last])) return emptyList()
         return (row[first]..row[last]).mapNotNull { n ->
             val text = lines[n].text; val b = lines[n].box; if (text.isBlank()) return@mapNotNull null
             var a = if (n == row[first]) at[first] else 0; var z = if (n == row[last]) at[last] else text.lastIndex
@@ -43,8 +43,11 @@ object Seek {
         }
     }
 
-    /** С [a] по [z] в строке — целые слова. */
-    private fun whole(text: String, a: Int, z: Int) = (a == 0 || !text[a - 1].isLetterOrDigit()) && (z == text.lastIndex || !text[z + 1].isLetterOrDigit())
+    /** От [a] в строке [rowA] до [z] в строке [rowZ] — целые слова (без обрыва посреди слова). */
+    private fun whole(lines: List<Said>, rowA: Int, a: Int, rowZ: Int, z: Int): Boolean {
+        val first = lines[rowA].text; val last = lines[rowZ].text
+        return (a == 0 || !first[a - 1].isLetterOrDigit()) && (z == last.lastIndex || !last[z + 1].isLetterOrDigit())
+    }
 
     /** Знак, каким его сравниваем; null — не в счёт. */
     private fun plain(c: Char): Char? {

@@ -23,4 +23,17 @@ class SeekTest {
     @Test fun misreadLettersDoNotMatter() { assertEquals(listOf(1), rows("Сила упрутости пропорцональна")); assertEquals(listOf(4), rows("Задача 5: x=3см")) }
 
     @Test fun strangeWordsAreNotFound() { for (phrase in listOf("Закон Ома", "ma", "x", "", "напряжённость электрического поля", "ил")) assertEquals(phrase, emptyList<Int>(), rows(phrase)) }
+
+    /** Перенос с короткой строки на более длинную не падает и находит обе строки. */
+    @Test fun crossLineShortToLongDoesNotCrash() {
+        val lines = listOf(
+            Said("Закон", Box(100f, 100f, 150f, 140f)),
+            Said("сохранения энергии", Box(100f, 160f, 280f, 200f)),
+        )
+        val boxes = Seek.find("Закон сохранения энергии", lines)
+        assertEquals(2, boxes.size)
+        // Короткая фраза (< 5 знаков) обрывается посреди слова на второй строке — не ложное срабатывание.
+        val partial = listOf(Said("а", Box(0f, 0f, 20f, 20f)), Said("бвгд", Box(0f, 30f, 80f, 50f)))
+        assertEquals(emptyList<Box>(), Seek.find("а б", partial))
+    }
 }

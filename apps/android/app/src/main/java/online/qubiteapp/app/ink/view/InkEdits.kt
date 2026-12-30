@@ -377,7 +377,7 @@ fun InkView.writeByHand(notes: List<Note>, hand: Hand, look: Scribe.Look, seed: 
     val first = pageAt(width / 2f, (height + topInset) / 2f)?.takeIf { it.content != null } ?: doc.pages.firstOrNull { it.content != null } ?: return
     if (!writable(first)) return
     select(null); stage.open()
-    try { handwritten(first, first.items.box()?.bottom, notes, hand, look, seed, System.currentTimeMillis()) } finally { stage.end() }
+    try { handwritten(first, if (doc.canvas) null else first.items.box()?.bottom, notes, hand, look, seed, System.currentTimeMillis()) } finally { stage.end() }
 }
 
 /** Где кончилось письмо: лист, место на нём и время последней линии. */
@@ -391,7 +391,11 @@ internal fun InkView.handwritten(first: DocPage, used: Float?, notes: List<Note>
         // По линейке — на каждой строке, по клетке — через клетку; крупному почерку нужно больше.
         var step = when (page.info.paper) { Paper.Lines -> rule; Paper.Blank -> look.height * 2.7f; else -> rule * 2 }
         while (step < look.height * 1.9f) step += rule
-        if (doc.canvas) { val x = ux(page, width * .12f); val y = uy(page, topInset + (height - topInset) * .2f); return Pages.Place(x, x + minOf(width / scale * .76f, 900f), Math.round(y / rule) * rule.toFloat(), Float.MAX_VALUE, step) }
+        if (doc.canvas) {
+            val x = ux(page, width * .12f)
+            val y = top?.plus(look.height * 1.5f) ?: uy(page, topInset + (height - topInset) * .2f)
+            return Pages.Place(x, x + minOf(width / scale * .76f, 900f), Math.ceil(y / rule.toDouble()).toFloat() * rule, Float.MAX_VALUE, step)
+        }
         val (left, right) = band(page); val low = page.info.height - 40f
         val from = maxOf(top ?: 0f, if (page.info.paper == Paper.Lines) rule * 2 else 46f)
         return Pages.Place(left, right, Math.ceil((from + look.height * 1.5f) / rule.toDouble()).toFloat() * rule - rule * .12f, low, step)
