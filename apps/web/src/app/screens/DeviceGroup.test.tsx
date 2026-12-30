@@ -141,13 +141,13 @@ it('по нажатию на версию открывает «Что новог
   // Текущая версия 0.9 раскрыта сразу
   expect(screen.getByText('Нейт рисует прямо на листе')).toBeInTheDocument();
   // Предыдущая 0.8.3 свернута — раскрываем по клику и пробуем
-  expect(screen.queryByText('Временный ластик по зажатию пальца')).toBeNull();
+  expect(screen.queryByText('Быстрый счёт на листе и палитра всегда на месте')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Версия 0\.8\.3/ }));
-  expect(screen.getByText('Временный ластик по зажатию пальца')).toBeInTheDocument();
+  expect(screen.getByText('Быстрый счёт на листе и палитра всегда на месте')).toBeInTheDocument();
 
-  const holdItem = screen
-    .getByText('Временный ластик по зажатию пальца')
-    .closest('[data-feature="hold-eraser"]') as HTMLElement;
-  fireEvent.click(holdItem.querySelector('button')!);
-  expect(openTour).toHaveBeenCalledWith('pick');
+  const sumsItem = screen
+    .getByText('Быстрый счёт на листе и палитра всегда на месте')
+    .closest('[data-feature="fast-math-palette"]') as HTMLElement;
+  fireEvent.click(sumsItem.querySelector('button')!);
+  expect(openTour).toHaveBeenCalledWith('sums');
 });

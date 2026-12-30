@@ -140,7 +140,7 @@ export const RELEASES: ReleaseNote[] = [
           'Зажмите палец на листе, пока рисуете — включится ластик; убрали палец и перо — снова вернулась ручка. Настраивается в «Кнопка пера и жесты».',
         place: 'Рисование',
         platform: 'android',
-        tryIt: { kind: 'android-tour', topic: 'pick', label: 'Попробовать' },
+        tryIt: { kind: 'android-drawing', label: 'Открыть Рисование' },
       },
       {
         id: 'clean-more-menu',

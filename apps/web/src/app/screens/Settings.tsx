@@ -18,7 +18,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../api';
 import { builtLine, rollbackLine, updatedLine, versionLine } from '../../deploy-view';
-import type { AppUpdate } from '../android';
 import { useShell } from '../context';
 import { HELPERS } from '../data';
 import { SecHead } from '../parts';
@@ -263,11 +262,7 @@ function SettingsHome() {
   const { state, dispatch } = useStore();
   const shell = useShell();
   const [changelogOpen, setChangelogOpen] = useState(false);
-  const [changelogApp, setChangelogApp] = useState<AppUpdate | undefined>(undefined);
-  const openChangelog = (appUpdate?: AppUpdate) => {
-    setChangelogApp(appUpdate);
-    setChangelogOpen(true);
-  };
+  const openChangelog = () => setChangelogOpen(true);
   return (
     <>
       <SecHead text="ВИД" label="Вид" />
@@ -379,7 +374,7 @@ function SettingsHome() {
         ))}
       </div>
 
-      <TourGroup onOpenChangelog={() => openChangelog()} />
+      <TourGroup onOpenChangelog={openChangelog} />
       <VoiceSettings />
       <DeviceGroup onOpenChangelog={openChangelog} />
 
@@ -399,13 +394,8 @@ function SettingsHome() {
           <span className="later">скоро</span>
         </div>
       </div>
-      <ServerGroup onOpenChangelog={() => openChangelog()} />
-      <WhatsNewSheet
-        open={changelogOpen}
-        onClose={() => setChangelogOpen(false)}
-        installedVersion={changelogApp?.version}
-        appUpdate={changelogApp}
-      />
+      <ServerGroup onOpenChangelog={openChangelog} />
+      <WhatsNewSheet open={changelogOpen} onClose={() => setChangelogOpen(false)} />
       <p className="foot">
         Тестовые данные · сбрасываются при перезагрузке · <Link to="/">лендинг →</Link> ·{' '}
         <Link to="/design">дизайн-система →</Link>

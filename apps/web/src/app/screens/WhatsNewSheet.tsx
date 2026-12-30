@@ -1,6 +1,6 @@
 import { Button, DotIcon, Presence, Sheet } from '@qubite/ui';
-import { useContext, useState } from 'react';
-import { androidApp, type AppUpdate } from '../android';
+import { useContext, useState, useSyncExternalStore } from 'react';
+import { androidApp, DEVICE_CHANGED, type AppUpdate, type DeviceState } from '../android';
 import { ShellCtx } from '../context';
 import {
   RELEASES,
@@ -10,6 +10,40 @@ import {
   type ReleaseBadge,
   type TryAction,
 } from '../whats-new';
+
+const subscribeDevice = (changed: () => void) => {
+  window.addEventListener(DEVICE_CHANGED, changed);
+  return () => window.removeEventListener(DEVICE_CHANGED, changed);
+};
+const snapshotDevice = () => androidApp()?.device?.() ?? '';
+
+function liveAppUpdate(): AppUpdate | undefined {
+  const raw = snapshotDevice();
+  if (!raw) return undefined;
+  try {
+    return (JSON.parse(raw) as DeviceState).app;
+  } catch {
+    return undefined;
+  }
+}
+
+function updateStatusText(now: AppUpdate): string {
+  if (now.problem) return now.problem;
+  switch (now.step) {
+    case 'asking':
+      return 'ищу новую версию…';
+    case 'loading':
+      return `скачиваю ${now.latest ?? ''}: ${Math.round(now.part * 100)}%`;
+    case 'installing':
+      return `ставлю ${now.latest ?? ''}: Qubite закроется на несколько секунд`;
+    case 'found':
+      return now.latest ? `вышла ${now.latest}` : '';
+    case 'fresh':
+      return 'новее нет';
+    default:
+      return '';
+  }
+}
 
 const BADGE_TEXT: Record<ReleaseBadge, { app: string; web: string; tone: string }> = {
   current: { app: 'Установлена', web: 'Актуальная', tone: 'good' },
@@ -21,23 +55,14 @@ const BADGE_TEXT: Record<ReleaseBadge, { app: string; web: string; tone: string 
  * Окно «Что нового в Qubite»: понятный список изменений по текущей и прошлым версиям.
  * На любое новшество можно нажать — и сразу открыть раздел или запустить пробу на листе.
  */
-export function WhatsNewSheet({
-  open,
-  onClose,
-  installedVersion,
-  appUpdate,
-}: {
-  open: boolean;
-  onClose: () => void;
-  /** Версия Android-приложения (например «0.2.104»); в браузере не задана. */
-  installedVersion?: string | undefined;
-  /** Состояние обновления Android-приложения — если вышла новая версия, можно обновиться прямо здесь. */
-  appUpdate?: AppUpdate | undefined;
-}) {
+export function WhatsNewSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const shell = useContext(ShellCtx);
   const app = androidApp();
   const inAndroid = Boolean(app);
-  const version = installedVersion ?? appUpdate?.version ?? app?.version?.();
+  // Живая подписка на состояние обновления Android: прогресс, кнопка и ошибки обновляются прямо в открытом окне.
+  useSyncExternalStore(subscribeDevice, snapshotDevice);
+  const appUpdate = liveAppUpdate();
+  const version = appUpdate?.version ?? app?.version?.();
   const statuses = releaseStatuses(RELEASES, version);
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
 
@@ -67,22 +92,23 @@ export function WhatsNewSheet({
     runTryAction(action, { shell, app });
   };
 
-  const canInstall =
-    Boolean(appUpdate?.latest) &&
-    appUpdate?.step !== 'asking' &&
-    appUpdate?.step !== 'loading' &&
-    appUpdate?.step !== 'installing';
+  const busy =
+    appUpdate?.step === 'asking' ||
+    appUpdate?.step === 'loading' ||
+    appUpdate?.step === 'installing';
+  const canInstall = Boolean(appUpdate?.latest) && !busy;
+  const extraStatus = appUpdate ? updateStatusText(appUpdate) : '';
 
   return (
     <Sheet open={open} onClose={closeSheet} title="Что нового в Qubite" className="wn-sheet">
       <div className="wn-wrap" data-obj="whats-new">
         {version && (
-          <div className="wn-head">
+          <div className="wn-head" aria-live="polite">
             <span className="wn-head-text">
               <span className="wn-dot wn-dot-good" aria-hidden="true" />
               <span>
                 Установлена версия <strong>{version}</strong>
-                {appUpdate?.latest ? ` · вышла ${appUpdate.latest}` : ''}
+                {extraStatus ? ` · ${extraStatus}` : ''}
               </span>
             </span>
             {canInstall && app?.installUpdate && (

@@ -115,7 +115,7 @@ const copySummary = (copy?: PhoneCopyState): string => {
 export function DeviceGroup({
   onOpenChangelog,
 }: {
-  onOpenChangelog?: (appUpdate?: AppUpdate) => void;
+  onOpenChangelog?: () => void;
 } = {}) {
   const json = useSyncExternalStore(subscribe, snapshot);
   const [localChangelog, setLocalChangelog] = useState(false);
@@ -125,7 +125,7 @@ export function DeviceGroup({
   const { apps, allowed } = device.phone;
   const phone = Math.min(screen.width, screen.height) < 600;
   const openChangelog = () => {
-    if (onOpenChangelog) onOpenChangelog(device.app);
+    if (onOpenChangelog) onOpenChangelog();
     else setLocalChangelog(true);
   };
   return (
@@ -217,12 +217,7 @@ export function DeviceGroup({
         )}
       </div>
       {!onOpenChangelog && (
-        <WhatsNewSheet
-          open={localChangelog}
-          onClose={() => setLocalChangelog(false)}
-          installedVersion={device.app?.version}
-          appUpdate={device.app}
-        />
+        <WhatsNewSheet open={localChangelog} onClose={() => setLocalChangelog(false)} />
       )}
     </>
   );

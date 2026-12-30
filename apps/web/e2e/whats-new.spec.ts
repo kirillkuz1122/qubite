@@ -45,13 +45,13 @@ test('история версий в Настройках: текущая, пр�
 
   // Раскрываем предыдущую версию 0.8.3 и нажимаем «Попробовать»
   await dialog.getByRole('button', { name: /Версия 0\.8\.3/ }).click();
-  const holdFeature = dialog.locator('[data-feature="hold-eraser"]');
-  await expect(holdFeature).toBeVisible();
-  await holdFeature.getByRole('button', { name: 'Попробовать' }).click();
+  const sumsFeature = dialog.locator('[data-feature="fast-math-palette"]');
+  await expect(sumsFeature).toBeVisible();
+  await sumsFeature.getByRole('button', { name: 'Попробовать' }).click();
 
   await expect(dialog).toBeHidden();
   const tried = await page.evaluate(() => (window as unknown as { __tried?: string[] }).__tried);
-  expect(tried).toEqual(['tour:pick']);
+  expect(tried).toEqual(['tour:sums']);
 
   // Без горизонтальной прокрутки на 360px
   const overflow = await page.evaluate(
