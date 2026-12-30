@@ -2,7 +2,8 @@
 import type { CompanionKind, IconName } from '@qubite/ui';
 import { SECTIONS as BASE, type SectionId } from './data';
 
-export type ShellSectionId = SectionId | 'calendar' | 'drive' | 'english' | 'ink' | 'pult';
+export type ShellSectionId =
+  SectionId | 'calendar' | 'drive' | 'english' | 'ink' | 'photos' | 'pult';
 
 export interface ShellSection {
   id: ShellSectionId;
@@ -41,6 +42,15 @@ const DRIVE: ShellSection = {
   icon: 'drive',
   who: 'neit',
 };
+/* «Фото» (Этап 4, D-1253): лента снимков и альбомы поверх Диска */
+const PHOTOS: ShellSection = {
+  id: 'photos',
+  path: '/photos',
+  name: 'Фото',
+  title: 'ФОТО',
+  icon: 'image',
+  who: 'neit',
+};
 /* «Английский» — отдельный модуль, а не вкладка Агента (DS-013, находка 22, D-914) */
 const ENGLISH: ShellSection = {
   id: 'english',
@@ -63,7 +73,7 @@ const PULT: ShellSection = {
 /** Кто стоит следом за основным разделом. */
 const AFTER: Partial<Record<SectionId, ShellSection[]>> = {
   planner: [CALENDAR],
-  docs: [INK, DRIVE, ENGLISH],
+  docs: [INK, DRIVE, PHOTOS, ENGLISH],
 };
 
 export const SECTIONS: ShellSection[] = [

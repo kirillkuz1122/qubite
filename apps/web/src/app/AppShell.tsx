@@ -71,6 +71,7 @@ import { DriveScreen } from './screens/Drive';
 import { HomeScreen } from './screens/Home';
 import { InboxScreen } from './screens/Inbox';
 import { InkScreen } from './screens/Ink';
+import { PhotosScreen } from './screens/Photos';
 import { PlannerScreen } from './screens/Planner';
 import { SettingsScreen } from './screens/Settings';
 import { TodayScreen } from './screens/Today';
@@ -98,6 +99,7 @@ const SCREENS: Record<ShellSectionId, () => ReactNode> = {
   agent: () => <AgentScreen />,
   docs: () => <DocsScreen />,
   drive: () => <DriveScreen />,
+  photos: () => <PhotosScreen />,
   ink: () => <InkScreen />,
   settings: () => <SettingsScreen />,
 };
@@ -184,6 +186,8 @@ function subtitle(
       return 'тетради и черновики с планшета';
     case 'drive':
       return 'файлы, папки и ссылки на них';
+    case 'photos':
+      return 'лента снимков, видео и альбомы поверх Диска';
     case 'settings':
       return 'вид, помощники, голос и аккаунт';
     case 'pult':

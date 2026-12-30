@@ -466,6 +466,13 @@ impl AppState {
         drive::links::shared_picture,
         drive::links::shared_light,
         drive::links::shared_archive,
+        drive::photos::timeline,
+        drive::photos::albums_list,
+        drive::photos::album_create,
+        drive::photos::album_patch,
+        drive::photos::album_delete,
+        drive::photos::album_add,
+        drive::photos::album_remove,
         ink::list,
         ink::create,
         ink::get,
@@ -847,6 +854,13 @@ impl AppState {
         drive::links::DriveLinks,
         drive::links::DriveOpen,
         drive::links::DriveShared,
+        drive::photos::PhotoFilter,
+        drive::photos::PhotoTimeline,
+        drive::photos::PhotoAlbum,
+        drive::photos::PhotoAlbums,
+        drive::photos::PhotoAlbumNew,
+        drive::photos::PhotoAlbumPatch,
+        drive::photos::PhotoAlbumIds,
         ink::InkList,
         ink::InkItem,
         ink::InkCover,
@@ -1505,6 +1519,23 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
         .route(
             "/api/drive-link/{token}/archive",
             get(drive::links::shared_archive),
+        )
+        .route("/api/v1/photos/timeline", get(drive::photos::timeline))
+        .route(
+            "/api/v1/photos/albums",
+            get(drive::photos::albums_list).post(drive::photos::album_create),
+        )
+        .route(
+            "/api/v1/photos/albums/{id}",
+            patch(drive::photos::album_patch).delete(drive::photos::album_delete),
+        )
+        .route(
+            "/api/v1/photos/albums/{id}/items",
+            post(drive::photos::album_add),
+        )
+        .route(
+            "/api/v1/photos/albums/{id}/remove",
+            post(drive::photos::album_remove),
         )
         .route("/api/v1/shelf/{section}", get(shelf::get).put(shelf::put))
         .route("/api/v1/ink", get(ink::list).post(ink::create))
