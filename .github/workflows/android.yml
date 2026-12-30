@@ -22,14 +22,14 @@ concurrency:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [apk, checks]
     # PR из чужой копии ключа подписи не получает: собирать нечем.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      QUBITE_KEYSTORE: release.jks
-      QUBITE_KEY_ALIAS: qubite
-      QUBITE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     defaults:
       run:
         working-directory: apps/android
@@ -46,6 +46,7 @@ jobs:
           key: gradle-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/**/*.gradle.kts', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
       - name: Ключ подписи
+        if: matrix.target == 'apk'
         env:
           KEY: ${{ secrets.ANDROID_KEYSTORE }}
         run: printf '%s' "$KEY" | base64 -d > release.jks
@@ -56,17 +57,23 @@ jobs:
       - name: Нативный движок речи (TinyASR)
         run: bash native/tinyasr/build-android.sh arm64-v8a x86_64
       - name: Тесты
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        if: matrix.target == 'checks'
+        run: ./gradlew --daemon :app:testDebugUnitTest
       - name: APK
+        if: matrix.target == 'apk'
+        env:
+          QUBITE_KEYSTORE: release.jks
+          QUBITE_KEY_ALIAS: qubite
+          QUBITE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/apk"
           for abi in arm64-v8a x86_64; do
-            ./gradlew --no-daemon :app:assembleRelease -Pabi=$abi -PversionCode=${{ github.run_number }} -PversionName=0.2.${{ github.run_number }}
+            ./gradlew --daemon :app:assembleRelease -Pabi=$abi -PversionCode=${{ github.run_number }} -PversionName=0.2.${{ github.run_number }}
             cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/qubite-0.2.${{ github.run_number }}-$abi.apk"
           done
           # Полная сборка ещё и читает уведомления планшета; её ставит само приложение.
-          ./gradlew --no-daemon :app:assembleRelease -Pnotices -Pabi=arm64-v8a -PversionCode=${{ github.run_number }} -PversionName=0.2.${{ github.run_number }}
+          ./gradlew --daemon :app:assembleRelease -Pnotices -Pabi=arm64-v8a -PversionCode=${{ github.run_number }} -PversionName=0.2.${{ github.run_number }}
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/qubite-0.2.${{ github.run_number }}-arm64-v8a-full.apk"
           ls -l "$RUNNER_TEMP/apk"
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -77,34 +84,39 @@ jobs:
           listed "$RUNNER_TEMP/apk/qubite-0.2.${{ github.run_number }}-arm64-v8a-full.apk"
       # Проверка холста изнутри: щипки, плитки, скорость кадра (InkViewTest).
       - name: APK для проверки
+        if: matrix.target == 'checks'
         run: |
-          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -Pabi=x86_64
+          ./gradlew --daemon :app:assembleDebug :app:assembleDebugAndroidTest -Pabi=x86_64
           mkdir -p "$RUNNER_TEMP/checks"
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/checks/"
           # Та же сборка, но новее: на неё приложение обновляет себя само (ci/update.py).
-          ./gradlew --no-daemon :app:assembleDebug -Pabi=x86_64 -PversionCode=2 -PversionName=0.1.2
+          ./gradlew --daemon :app:assembleDebug -Pabi=x86_64 -PversionCode=2 -PversionName=0.1.2
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/checks/app-debug-next.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: checks
-          path: ${{ runner.temp }}/checks/*.apk
-          retention-days: 3
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: apk
-          path: ${{ runner.temp }}/apk/*.apk
-          retention-days: 14
+          name: ${{ matrix.target }}
+          path: ${{ runner.temp }}/${{ matrix.target }}/*.apk
+          if-no-files-found: error
+          retention-days: ${{ matrix.target == 'checks' && 3 || 14 }}
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: android-reports
+          name: android-reports-${{ matrix.target }}
           path: apps/android/app/build/reports
           retention-days: 5
 
   tablet:
-    name: планшет в эмуляторе
-    # На обычных PR оставляем unit-тесты и сборку APK (~9 мин); эмулятор (~31 мин) идёт
-    # на push в main, вручную и на PR с меткой `android-emulator`. В release по-прежнему обязателен.
+    name: планшет — ${{ matrix.suite }}
+    # Каждый набор получает чистый эмулятор. Релиз ждёт все части матрицы.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: canvas-1, artifact: checks, script: 'canvas.py checks 0 3' }
+          - { suite: canvas-2, artifact: checks, script: 'canvas.py checks 1 3' }
+          - { suite: canvas-3, artifact: checks, script: 'canvas.py checks 2 3' }
+          - { suite: update, artifact: checks, script: 'update.py checks' }
+          - { suite: interface, artifact: apk, script: 'tablet.py apk/*x86_64.apk' }
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'android-emulator')
     needs: build
     runs-on: ubuntu-latest
@@ -112,9 +124,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@v4
-        with: { name: apk, path: apk }
-      - uses: actions/download-artifact@v4
-        with: { name: checks, path: checks }
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
       - name: Ускорение эмулятора
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -128,14 +140,11 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: |
-            python3 apps/android/ci/canvas.py checks
-            python3 apps/android/ci/update.py checks
-            python3 apps/android/ci/tablet.py apk/*x86_64.apk
+          script: python3 apps/android/ci/${{ matrix.script }}
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: tablet
+          name: tablet-${{ matrix.suite }}
           path: shots
           retention-days: 14
 
