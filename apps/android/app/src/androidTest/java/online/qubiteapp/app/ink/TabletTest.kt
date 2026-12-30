@@ -212,6 +212,14 @@ abstract class TabletTest {
             touch(MotionEvent.ACTION_DOWN, two.take(1), MotionEvent.TOOL_TYPE_FINGER); touch(MotionEvent.ACTION_POINTER_DOWN, two, MotionEvent.TOOL_TYPE_FINGER, 1)
             touch(MotionEvent.ACTION_CANCEL, two, MotionEvent.TOOL_TYPE_FINGER); pause(700)
         }
+        /** Касание из потока интерфейса, когда нужно проверить результат до следующего кадра. */
+        fun tapInFrame(editor: EditorActivity, x: Float, y: Float) {
+            clock += 1_000
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val e = event(action, listOf(x to y), MotionEvent.TOOL_TYPE_FINGER)
+                try { editor.view.dispatchTouchEvent(e) } finally { e.recycle() }
+            }
+        }
         /** Палец коснулся и отпустил; [hold] — подержать, мс. */
         fun tap(x: Float, y: Float, hold: Long = 0) {
             clock += 1_000
