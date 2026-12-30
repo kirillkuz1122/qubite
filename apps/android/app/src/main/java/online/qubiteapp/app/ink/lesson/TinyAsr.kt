@@ -72,17 +72,17 @@ class AsrTranscriptBuilder {
     private var sessionBase = 0
     /** Смещение времени текущей сессии от начала записи, мс. */
     private var offsetMs = 0L
-    var partial: String = ""; private set
+    @Volatile var partial: String = ""; private set
 
     /** Начать новую сессию на отметке [atMs] (например, при переключении RU ↔ EN посреди урока). */
-    fun beginSession(atMs: Long) {
+    @Synchronized fun beginSession(atMs: Long) {
         sessionBase = committed.size
         offsetMs = atMs.coerceAtLeast(0L)
         partial = ""
     }
 
     /** Применить JSON-массив событий от `tinyasr_session_push` / `tinyasr_session_finish`. Возвращает true, если текст изменился. */
-    fun applyEvents(json: String?): Boolean {
+    @Synchronized fun applyEvents(json: String?): Boolean {
         if (json.isNullOrBlank()) return false
         val arr = try { JSONArray(json) } catch (_: JSONException) { return false }
         var changed = false
@@ -119,7 +119,7 @@ class AsrTranscriptBuilder {
     }
 
     /** Применить JSON-массив слов от `tinyasr_file_next`. */
-    fun applyFileWords(json: String?): Boolean {
+    @Synchronized fun applyFileWords(json: String?): Boolean {
         if (json.isNullOrBlank()) return false
         val arr = try { JSONArray(json) } catch (_: JSONException) { return false }
         val words = parseWords(arr, offsetMs)
@@ -129,9 +129,9 @@ class AsrTranscriptBuilder {
     }
 
     /** Текущие завершённые реплики, разбитые на удобные абзацы/фразы с таймкодами. */
-    fun segments(): List<Lesson.Said> = toSegments(committed)
+    @Synchronized fun segments(): List<Lesson.Said> = toSegments(committed)
 
-    fun isEmpty(): Boolean = committed.isEmpty() && partial.isBlank()
+    @Synchronized fun isEmpty(): Boolean = committed.isEmpty() && partial.isBlank()
 
     companion object {
         private const val PAUSE_SPLIT_MS = 2_500L

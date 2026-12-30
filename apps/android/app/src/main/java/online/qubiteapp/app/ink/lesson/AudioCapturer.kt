@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AudioCapturer(
     private val outFile: File,
     private val maxDurationMs: Long,
-    private val onPcm: (FloatArray) -> Unit,
+    private val onPcm: (FloatArray, Long) -> Unit,
     private val onMaxDuration: () -> Unit,
     private val onError: (String) -> Unit,
 ) {
@@ -115,8 +115,9 @@ class AudioCapturer(
                     }
                     continue
                 }
+                val chunkStartMs = totalSamples * 1_000L / SAMPLE_RATE
                 val floats = FloatArray(read) { i -> pcm[i] / 32768f }
-                onPcm(floats)
+                onPcm(floats, chunkStartMs)
 
                 feedEncoder(codec, info, stream, pcm, read, totalSamples, eos = false)
                 drainEncoder(codec, info, stream, wait = false)

@@ -27,9 +27,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -40,7 +42,6 @@ import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.sync.InkSync
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -61,14 +62,23 @@ class LessonService : Service() {
         val liveAsr: Boolean = false,
     )
 
-    private var capturer: AudioCapturer? = null
-    private var file: File? = null
-    private var asrChannel: Channel<FloatArray>? = null
-    private var asrJob: Job? = null
-    private var asrBuilder: AsrTranscriptBuilder? = null
-    private val pcmDropped = AtomicBoolean(false)
-    private val asrComplete = AtomicBoolean(false)
-    private val asrReload = AtomicBoolean(false)
+    private class PcmChunk(val samples: FloatArray, val startMs: Long)
+
+    /** Все ресурсы одной активной части записи, изолированные от предыдущей/следующей при ротации через 90 минут. */
+    private class ActivePart(
+        val notebook: String,
+        val startMs: Long,
+        val file: File,
+        val capturer: AudioCapturer,
+        val channel: Channel<PcmChunk>,
+        val builder: AsrTranscriptBuilder,
+        val pcmDropped: AtomicBoolean,
+        val asrComplete: AtomicBoolean,
+        val reloadAsr: AtomicBoolean,
+        var job: Job? = null,
+    )
+
+    private var active: ActivePart? = null
     @Volatile private var wantedLang: String = "ru"
     private val main = Handler(Looper.getMainLooper())
 
@@ -79,44 +89,48 @@ class LessonService : Service() {
             START -> start(intent.getStringExtra(NOTEBOOK).orEmpty())
             MARK -> mark(this)
             LANG -> switchLanguage(intent.getStringExtra(EXTRA_LANG).orEmpty())
-            RELOAD_ASR -> asrReload.set(true)
+            RELOAD_ASR -> active?.reloadAsr?.set(true)
             STOP -> finish()
-            else -> if (capturer == null) stopSelf()
+            else -> if (active == null) stopSelf()
         }
         return START_NOT_STICKY
     }
 
     private fun start(notebook: String) {
-        if (capturer != null) return
+        if (active != null) return
         ServiceCompat.startForeground(this, NOTE, note(notebook), if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
         val ts = System.currentTimeMillis()
         val out = File(InkStore.of(this).files(notebook).apply { mkdirs() }, "$TEMP$ts.aac")
         val lang = TinyAsrModels.language(this)
         wantedLang = lang
-        val channel = Channel<FloatArray>(capacity = 64)
+        val channel = Channel<PcmChunk>(capacity = 64)
         val builder = AsrTranscriptBuilder()
-        pcmDropped.set(false)
-        asrComplete.set(false)
-        asrReload.set(false)
+        val dropped = AtomicBoolean(false)
+        val complete = AtomicBoolean(false)
+        val reload = AtomicBoolean(false)
 
+        lateinit var part: ActivePart
         val made = AudioCapturer(
             outFile = out,
             maxDurationMs = PART_MS.toLong(),
-            onPcm = { chunk ->
-                if (!channel.trySend(chunk).isSuccess) pcmDropped.set(true)
+            onPcm = { samples, chunkStartMs ->
+                if (!channel.trySend(PcmChunk(samples, chunkStartMs)).isSuccess) dropped.set(true)
             },
-            onMaxDuration = { main.post { next() } },
-            onError = { msg -> main.post { problem.value = msg } },
+            onMaxDuration = { main.post { if (active === part) next() } },
+            onError = { msg ->
+                main.post {
+                    problem.value = msg
+                    if (active === part) finish()
+                }
+            },
         )
+        part = ActivePart(notebook, ts, out, made, channel, builder, dropped, complete, reload)
         try {
             made.start()
-            capturer = made
-            file = out
-            asrChannel = channel
-            asrBuilder = builder
+            active = part
             current.value = Recording(notebook, ts, lang = lang, liveAsr = TinyAsrEngine.available && TinyAsrModels.ready(this))
             problem.value = null
-            asrJob = startLiveAsr(notebook, ts, out, channel, builder)
+            part.job = startLiveAsr(part)
         } catch (error: Exception) {
             Log.e("QubiteLesson", "запись не началась", error)
             channel.close()
@@ -131,14 +145,14 @@ class LessonService : Service() {
         val clean = if (lang == "en") "en" else "ru"
         TinyAsrModels.setLanguage(this, clean)
         wantedLang = clean
-        asrReload.set(true)
-        current.value = current.value?.copy(lang = clean)
+        active?.reloadAsr?.set(true)
+        current.update { it?.copy(lang = clean) }
     }
 
-    private fun startLiveAsr(notebook: String, startMs: Long, audioFile: File, channel: Channel<FloatArray>, builder: AsrTranscriptBuilder): Job {
+    private fun startLiveAsr(part: ActivePart): Job {
         val app = application as QubiteApp
-        val checkpoint = checkpointFile(audioFile)
-        val book = InkStore.of(this)[notebook]
+        val checkpoint = checkpointFile(part.file)
+        val book = InkStore.of(this)[part.notebook]
         val contextTitle = listOfNotNull(book?.title?.takeIf { it.isNotBlank() }, book?.folder?.takeIf { it.isNotBlank() }).joinToString(" · ")
         return app.scope.launch(Dispatchers.Default) {
             var session: TinyAsrEngine.Session? = null
@@ -153,14 +167,17 @@ class LessonService : Service() {
                 val nowMs = System.currentTimeMillis()
                 if (!force && nowMs - lastUiMs < 200L) return
                 lastUiMs = nowMs
-                val segs = builder.segments()
-                val partial = builder.partial
-                current.value = current.value?.takeIf { it.notebook == notebook && it.start == startMs }?.copy(
-                    said = segs,
-                    partial = partial,
-                    lang = wantedLang,
-                    liveAsr = session != null,
-                )
+                val segs = part.builder.segments()
+                val partial = part.builder.partial
+                val isLive = session != null
+                // Атомарно обновляем только свою часть записи: новая часть после ротации через 90 мин никогда не затрётся.
+                current.update { cur ->
+                    if (cur != null && cur.notebook == part.notebook && cur.start == part.startMs) {
+                        cur.copy(said = segs, partial = partial, lang = wantedLang, liveAsr = isLive)
+                    } else {
+                        cur
+                    }
+                }
             }
 
             fun saveCheckpoint(segs: List<Lesson.Said>) {
@@ -175,7 +192,7 @@ class LessonService : Service() {
                 if (!TinyAsrEngine.available || !TinyAsrModels.ready(app)) return null
                 return try {
                     val lang = wantedLang
-                    builder.beginSession(offsetMs)
+                    part.builder.beginSession(offsetMs)
                     TinyAsrEngine.openSession(app, lang, title = contextTitle, lowCpu = true).also {
                         sessionLang = lang
                     }
@@ -191,39 +208,40 @@ class LessonService : Service() {
                 startedFromBeginning = session != null
                 publish(force = true)
 
-                for (pcm in channel) {
-                    // Модель докачалась или пользователь переключил язык посреди урока.
-                    if (asrReload.getAndSet(false) || (session != null && sessionLang != wantedLang) || (session == null && !failed && TinyAsrEngine.available && TinyAsrModels.ready(app))) {
+                for (chunk in part.channel) {
+                    // Модель докачалась или пользователь переключил язык посреди урока:
+                    // смещение берём строго по позиции аудио этого PCM-буфера, без дрейфа системных часов.
+                    if (part.reloadAsr.getAndSet(false) || (session != null && sessionLang != wantedLang) || (session == null && !failed && TinyAsrEngine.available && TinyAsrModels.ready(app))) {
                         session?.let { old ->
-                            try { builder.applyEvents(old.finish()) } catch (_: Exception) {}
+                            try { part.builder.applyEvents(old.finish()) } catch (_: Exception) {}
                             old.close()
                         }
-                        session = openSessionNow((System.currentTimeMillis() - startMs).coerceAtLeast(0L))
+                        session = openSessionNow(chunk.startMs)
                         if (session != null && pushedBeforeSession) startedFromBeginning = false
                         publish(force = true)
                     }
-                    val active = session
-                    if (active == null) {
+                    val activeSession = session
+                    if (activeSession == null) {
                         pushedBeforeSession = true
                         continue
                     }
-                    val events = active.push(pcm, pcm.size)
-                    if (builder.applyEvents(events)) {
+                    val events = activeSession.push(chunk.samples, chunk.samples.size)
+                    if (part.builder.applyEvents(events)) {
                         val hasCommit = events != null && events.contains("\"commit\"")
                         publish(force = hasCommit)
                         if (hasCommit && ++commitsSinceSave >= 4) {
                             commitsSinceSave = 0
-                            saveCheckpoint(builder.segments())
+                            saveCheckpoint(part.builder.segments())
                         }
                     }
                 }
                 // Канал закрыт (запись остановлена): финализируем вторым проходом с абзацами.
-                session?.let { active ->
-                    val tail = active.finish()
-                    builder.applyEvents(tail)
-                    val segs = builder.segments()
+                session?.let { activeSession ->
+                    val tail = activeSession.finish()
+                    part.builder.applyEvents(tail)
+                    val segs = part.builder.segments()
                     if (segs.isNotEmpty()) saveCheckpoint(segs)
-                    asrComplete.set(startedFromBeginning && !pcmDropped.get() && !failed)
+                    part.asrComplete.set(startedFromBeginning && !part.pcmDropped.get() && !failed)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -236,38 +254,37 @@ class LessonService : Service() {
         }
     }
 
-    private fun next() { val notebook = current.value?.notebook ?: return; close(); start(notebook) }
+    private fun next() { val notebook = active?.notebook ?: return; close(); start(notebook) }
     private fun finish() { close(); ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
 
     /** Закончить запись и сохранить её уроком вместе с уже готовой живой расшифровкой. */
     private fun close() {
-        val now = current.value
-        val source = file
-        val cap = capturer
-        val chan = asrChannel
-        val job = asrJob
-        val builder = asrBuilder
-        capturer = null; file = null; asrChannel = null; asrJob = null; asrBuilder = null
-        current.value = null
-        if (now != null && source != null) {
-            val app = application as QubiteApp
-            app.scope.launch {
-                withContext(Dispatchers.IO) { cap?.stop() }
-                chan?.close()
-                if (job != null) withTimeoutOrNull(8_000L) { job.join() }
-                val liveSaid = builder?.segments().orEmpty()
-                val liveDone = asrComplete.get()
-                checkpointFile(source).delete()
-                keep(app, now.notebook, source, now.start, now.marks, liveSaid, liveDone)
+        val part = active ?: return
+        val marks = current.value?.takeIf { it.notebook == part.notebook && it.start == part.startMs }?.marks.orEmpty()
+        active = null
+        current.update { cur -> if (cur != null && cur.notebook == part.notebook && cur.start == part.startMs) null else cur }
+
+        val app = application as QubiteApp
+        app.scope.launch {
+            withContext(Dispatchers.IO) { part.capturer.stop() }
+            part.channel.close()
+            val job = part.job
+            if (job != null) {
+                val finished = withTimeoutOrNull(8_000L) { job.join(); true } == true
+                if (!finished) {
+                    part.asrComplete.set(false)
+                    job.cancelAndJoin()
+                }
             }
-        } else {
-            cap?.stop()
-            chan?.close()
+            val liveSaid = part.builder.segments()
+            val liveDone = part.asrComplete.get()
+            checkpointFile(part.file).delete()
+            keep(app, part.notebook, part.file, part.startMs, marks, liveSaid, liveDone)
         }
     }
 
     /** Приложение смахнули — урок всё равно сохраняется. */
-    override fun onDestroy() { if (capturer != null) finish(); super.onDestroy() }
+    override fun onDestroy() { if (active != null) finish(); super.onDestroy() }
 
     private fun note(notebook: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)
@@ -312,8 +329,7 @@ class LessonService : Service() {
             if (current.value != null) context.startService(Intent(context, LessonService::class.java).setAction(RELOAD_ASR))
         }
         fun mark(context: Context) {
-            val now = current.value ?: return
-            current.value = now.copy(marks = now.marks + Lesson.Mark(System.currentTimeMillis() - now.start, page))
+            current.update { now -> now?.copy(marks = now.marks + Lesson.Mark(System.currentTimeMillis() - now.start, page)) }
         }
         /** Идущая прямо сейчас запись в этой тетради — чтобы Нейт понимал живой урок. */
         fun liveFor(notebook: String): Recording? = current.value?.takeIf { it.notebook == notebook }

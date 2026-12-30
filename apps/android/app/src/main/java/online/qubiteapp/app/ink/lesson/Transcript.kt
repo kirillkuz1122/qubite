@@ -123,9 +123,12 @@ object Transcript {
         val api = Api(context)
         var lesson = from
         val piece = File(context.cacheDir, "piece-${lesson.id}.m4a")
-        val said = lesson.said.toMutableList()
+        // Продолжаем с середины только если прошлый раз уже шёл серверный разбор (remoteOffsetMs > 0);
+        // иначе (например, после неполной живой расшифровки с произвольными таймкодами фраз) разбираем файл целиком с нуля.
+        val startAt = lesson.remoteOffsetMs.coerceAtLeast(0L)
+        val said = if (startAt > 0L) lesson.said.toMutableList() else ArrayList()
+        var at = startAt
         try {
-            var at = said.lastOrNull()?.let { it.at + PIECE_MS } ?: 0L
             while (at < lesson.length) {
                 progress.value = Progress(lesson.id, at / lesson.length.toFloat())
                 val length = Sound.copy(sound, piece, at * 1_000, minOf(at + PIECE_MS, lesson.length) * 1_000)
@@ -133,12 +136,12 @@ object Transcript {
                 val text = api.send("POST", "/api/v1/ink/listen", body, slow = true).getString("text").trim()
                 said += Lesson.Said(at, text)
                 at += PIECE_MS
-                if (said.size % 8 == 0) { lesson = Lessons.save(store, notebook, lesson.copy(said = said.toList())); LessonService.changed.value++ }
+                if (said.size % 8 == 0) { lesson = Lessons.save(store, notebook, lesson.copy(said = said.toList(), remoteOffsetMs = at)); LessonService.changed.value++ }
             }
         } finally {
             piece.delete()
         }
-        lesson = Lessons.save(store, notebook, lesson.copy(said = said.toList(), transcribed = true))
+        lesson = Lessons.save(store, notebook, lesson.copy(said = said.toList(), transcribed = true, remoteOffsetMs = at))
         LessonService.changed.value++
         return lesson
     }

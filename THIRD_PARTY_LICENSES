@@ -1,0 +1,24 @@
+# Сторонний код и модели в репозитории Qubite (D-840)
+#
+# Зависимости Rust и npm дополнительно проверяются автоматически (`cargo-deny`, `pnpm check:licenses`)
+# и выгружаются в `THIRD_PARTY_LICENSES.{rust,npm}.txt` при сборке релиза (`scripts/gen-licenses.sh`).
+# Полные тексты лицензий Android-приложения также вшиты в `apps/android/app/src/main/assets/licenses.txt`.
+
+- TinyASR (нативный движок распознавания речи + модели `en-ru-uk`, `silero_vad`, `tinypar`)
+  Copyright Telegram / dkaraush (https://github.com/dkaraush/tinyasr, https://huggingface.co/TelegramMessenger/TinyASR)
+  Лицензия: Apache-2.0
+  Где используется: `apps/android/native/tinyasr/` (JNI-мост и скрипт сборки), `apps/android/.../ink/lesson/TinyAsr.kt`
+
+- Folio (кисти, распознавание фигур и жестов пера, выбор быстрого слоя, близость стилуса)
+  Copyright Allient (https://github.com/allient/folio)
+  Лицензия: Apache-2.0
+  Где используется: `apps/android/.../ink/engine/*`
+
+- Russian Handwritings Tracked (формы рукописных букв для обучения почерку)
+  Copyright Dmitry Iatsenko, Konstantin Smirnov (https://doi.org/10.17632/3h6h5d7xg2.2)
+  Лицензия: CC-BY-4.0
+  Где используется: `apps/android/app/src/main/assets/letters.bin`, `assets/sample.qhnd`
+
+- Шрифты Fira Code, Tiny5, Caveat, Pacifico, Rubik
+  Лицензия: SIL OFL 1.1
+  Где используется: `apps/android/app/src/main/assets/`

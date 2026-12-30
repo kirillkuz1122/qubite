@@ -7,7 +7,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 ANDROID_DIR="$(cd "$ROOT/../.." && pwd)"
 OUT_BASE="$ANDROID_DIR/app/src/main/jniLibs"
-WORK="$ROOT/.build"
+# Вне git-репозитория, чтобы Cargo не подхватывал корневой Cargo.toml Qubite как workspace.
+WORK="${RUNNER_TEMP:-/tmp}/qubite-tinyasr-build"
 TINYASR_REPO="https://github.com/dkaraush/tinyasr.git"
 TINYASR_COMMIT="c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
 API=29

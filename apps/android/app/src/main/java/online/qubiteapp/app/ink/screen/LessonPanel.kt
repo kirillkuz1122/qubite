@@ -168,8 +168,9 @@ fun RecordingBar(activity: EditorActivity, liveOpen: Boolean, onLiveToggle: () -
 
 /** Живая расшифровка прямо во время записи урока: текст бежит в реальном времени и сразу виден Нейту. */
 @Composable
-fun BoxScope.LiveLessonPanel(activity: EditorActivity, recording: LessonService.Recording, wide: Boolean, onAskNate: () -> Unit, close: () -> Unit) {
+fun BoxScope.LiveLessonPanel(activity: EditorActivity, wide: Boolean, onAskNate: () -> Unit, close: () -> Unit) {
     val c = LocalColors.current
+    val recording = LessonService.recording.collectAsState().value ?: return
     val modelStatus by TinyAsrModels.status.collectAsState()
     LaunchedEffect(Unit) { TinyAsrModels.refresh(activity) }
 

@@ -20,6 +20,8 @@ data class Lesson(
     val marks: List<Mark> = emptyList(), val said: List<Said> = emptyList(), val summary: Summary? = null,
     /** Звук уже полностью расшифрован (на устройстве через TinyASR или на сервере). */
     val transcribed: Boolean = false,
+    /** Сколько миллисекунд уже пройдено серверной расшифровкой кусками (для надёжного продолжения без пропусков). */
+    val remoteOffsetMs: Long = 0L,
 ) {
     /** Важный момент: [page] — на каком листе писали. */
     data class Mark(val at: Long, val page: String)
@@ -32,6 +34,7 @@ data class Lesson(
     fun toJson(): JSONObject = JSONObject().put("kind", KIND).put("lesson", id).put("rev", rev).put("sound", sound).put("start", start).put("length", length).put("title", title)
         .put("marks", JSONArray(marks.map { JSONObject().put("at", it.at).put("page", it.page) })).put("said", JSONArray(said.map { JSONObject().put("at", it.at).put("text", it.text) }))
         .put("done", transcribed)
+        .put("remote_at", remoteOffsetMs)
         .put("summary", summary?.let { s -> JSONObject().put("main", JSONArray(s.main)).put("terms", JSONArray(s.terms.map { JSONArray(listOf(it.first, it.second)) })).put("homework", s.homework).put("questions", JSONArray(s.questions)) } ?: JSONObject.NULL)
 
     companion object {
@@ -40,12 +43,15 @@ data class Lesson(
             if (o.optString("kind") != KIND) return null
             val length = o.getLong("length")
             val said = o.optJSONArray("said")?.objects().orEmpty().map { Said(it.getLong("at"), it.optString("text")) }
-            val done = if (o.has("done")) o.optBoolean("done") else length > 0 && said.size * 40_000L >= length
+            val legacyChunked = said.isNotEmpty() && said.withIndex().all { (i, s) -> s.at == i * 40_000L }
+            val done = if (o.has("done")) o.optBoolean("done") else length > 0 && legacyChunked && said.size * 40_000L >= length
+            val remoteAt = if (o.has("remote_at")) o.optLong("remote_at", 0L).coerceAtLeast(0L) else if (legacyChunked) said.size * 40_000L else 0L
             return Lesson(
                 o.getString("lesson"), o.getInt("rev"), o.getString("sound"), o.getLong("start"), length, o.optString("title"),
                 o.optJSONArray("marks")?.objects().orEmpty().map { Mark(it.getLong("at"), it.optString("page")) }, said,
                 o.optJSONObject("summary")?.let { s -> Summary(s.getJSONArray("main").strings(), s.getJSONArray("terms").let { a -> List(a.length()) { i -> a.getJSONArray(i).let { it.getString(0) to it.getString(1) } } }, s.optString("homework"), s.getJSONArray("questions").strings()) },
                 transcribed = done,
+                remoteOffsetMs = remoteAt,
             )
         }
     }

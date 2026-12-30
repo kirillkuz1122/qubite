@@ -429,8 +429,9 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         }
 
         // --- справа: текст урока, живая расшифровка или панель с вкладками ---
-        Keep(recording?.takeIf { liveTalk }) { rec ->
-            LiveLessonPanel(activity, rec, wide, onAskNate = { liveTalk = false; side.show(SideTab.Agent) }) { liveTalk = false }
+        // Стабильный ключ (тетрадь + время старта): обновления partial/commit не пересоздают панель и не сбрасывают прокрутку.
+        Keep(recording?.takeIf { liveTalk }?.let { it.notebook to it.start }) {
+            LiveLessonPanel(activity, wide, onAskNate = { liveTalk = false; side.show(SideTab.Agent) }) { liveTalk = false }
         }
         Keep(player?.takeIf { talk && it.lesson != null }) { on ->
             // Описание могло дополниться, пока слушают: расшифровка идёт рядом.

@@ -5,7 +5,6 @@ import online.qubiteapp.app.ink.lesson.AsrTranscriptBuilder
 import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.lesson.Sound
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,13 +78,22 @@ class TinyAsrTest {
         val fresh = Lesson("id1", 1, "a.m4a", 1_000L, 60_000L, "Урок", said = listOf(Lesson.Said(500L, "Привет")), transcribed = true)
         val parsed = Lesson.of(fresh.toJson())!!
         assertTrue(parsed.transcribed)
+        assertEquals(0L, parsed.remoteOffsetMs)
 
-        // Старый JSON без поля "done": короткий текст для 2-минутного урока считается недорасшифрованным.
-        val legacyPartial = JSONObject(fresh.toJson().toString()).apply { remove("done"); put("length", 120_000L) }
-        assertFalse(Lesson.of(legacyPartial)!!.transcribed)
+        // Неполная живая расшифровка (отметка фразы 5 с, не кратна 40 с): серверный fallback начнёт с 0, не пропустив речь.
+        val partialLive = Lesson("id2", 1, "b.m4a", 1_000L, 30_000L, "Урок", said = listOf(Lesson.Said(5_000L, "Начало")), transcribed = false)
+        val parsedLive = Lesson.of(partialLive.toJson())!!
+        assertFalse(parsedLive.transcribed)
+        assertEquals(0L, parsedLive.remoteOffsetMs)
+
+        // Старый JSON с 40-секундными серверными кусками (без done и remote_at): короткий — не готов, но помнит границу 40 с.
+        val legacyPartial = Lesson("id3", 1, "c.m4a", 1_000L, 120_000L, "Урок", said = listOf(Lesson.Said(0L, "Кусок 1"))).toJson().apply { remove("done"); remove("remote_at") }
+        val p1 = Lesson.of(legacyPartial)!!
+        assertFalse(p1.transcribed)
+        assertEquals(40_000L, p1.remoteOffsetMs)
 
         // Старый JSON с 1 куском на 30-секундный урок считается готовым.
-        val legacyDone = JSONObject(fresh.toJson().toString()).apply { remove("done"); put("length", 30_000L) }
+        val legacyDone = Lesson("id4", 1, "d.m4a", 1_000L, 30_000L, "Урок", said = listOf(Lesson.Said(0L, "Кусок 1"))).toJson().apply { remove("done"); remove("remote_at") }
         assertTrue(Lesson.of(legacyDone)!!.transcribed)
     }
 
