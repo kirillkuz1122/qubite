@@ -18,17 +18,26 @@ fn new_sha() -> Sha256 {
     Sha256(bytes)
 }
 
-async fn insert_media(
-    db: &Database,
-    owner: Uuid,
+struct Media<'a> {
     parent: Option<Uuid>,
-    name: &str,
-    mime: &str,
+    name: &'a str,
+    mime: &'a str,
     taken_at: Option<OffsetDateTime>,
     modified_at: OffsetDateTime,
     starred: bool,
     small_ready: bool,
-) -> Uuid {
+}
+
+async fn insert_media(db: &Database, owner: Uuid, media: Media<'_>) -> Uuid {
+    let Media {
+        parent,
+        name,
+        mime,
+        taken_at,
+        modified_at,
+        starred,
+        small_ready,
+    } = media;
     let sha = new_sha();
     sqlx::query(
         "INSERT INTO drive_blobs (sha256, size, look, small, width, height, taken_at, lat, lon) \
@@ -101,74 +110,86 @@ async fn timeline_filters_sorting_and_no_gps_leak() {
     let cam_newest = insert_media(
         &db,
         owner_id,
-        None,
-        "IMG_2026.jpg",
-        "image/jpeg",
-        Some(t4),
-        t1,
-        true,
-        true,
+        Media {
+            parent: None,
+            name: "IMG_2026.jpg",
+            mime: "image/jpeg",
+            taken_at: Some(t4),
+            modified_at: t1,
+            starred: true,
+            small_ready: true,
+        },
     )
     .await;
     let screen_by_name = insert_media(
         &db,
         owner_id,
-        None,
-        "Screenshot_20261229.png",
-        "image/png",
-        None,
-        t3,
-        false,
-        true,
+        Media {
+            parent: None,
+            name: "Screenshot_20261229.png",
+            mime: "image/png",
+            taken_at: None,
+            modified_at: t3,
+            starred: false,
+            small_ready: true,
+        },
     )
     .await;
     let screen_by_folder = insert_media(
         &db,
         owner_id,
-        Some(screenshots_dir),
-        "pic_01.png",
-        "image/png",
-        None,
-        t2,
-        false,
-        true,
+        Media {
+            parent: Some(screenshots_dir),
+            name: "pic_01.png",
+            mime: "image/png",
+            taken_at: None,
+            modified_at: t2,
+            starred: false,
+            small_ready: true,
+        },
     )
     .await;
     let video_clip = insert_media(
         &db,
         owner_id,
-        None,
-        "VID_001.mp4",
-        "video/mp4",
-        Some(t1),
-        t1,
-        false,
-        false,
+        Media {
+            parent: None,
+            name: "VID_001.mp4",
+            mime: "video/mp4",
+            taken_at: Some(t1),
+            modified_at: t1,
+            starred: false,
+            small_ready: false,
+        },
     )
     .await;
     // PDF и удалённое фото в ленту не попадают.
     let _pdf = insert_media(
         &db,
         owner_id,
-        None,
-        "report.pdf",
-        "application/pdf",
-        None,
-        t4,
-        true,
-        true,
+        Media {
+            parent: None,
+            name: "report.pdf",
+            mime: "application/pdf",
+            taken_at: None,
+            modified_at: t4,
+            starred: true,
+            small_ready: true,
+        },
     )
     .await;
     let trashed = insert_media(
         &db,
         owner_id,
-        None,
-        "old.jpg",
-        "image/jpeg",
-        Some(t4),
-        t4,
-        true,
-        true,
+        Media {
+            parent: None,
+            name: "old.jpg",
+            mime: "image/jpeg",
+            taken_at: Some(t4),
+            modified_at: t4,
+            starred: true,
+            small_ready: true,
+        },
     )
     .await;
     sqlx::query("UPDATE drive_items SET trashed_at = now(), trashed_with = id WHERE id = $1")
@@ -284,37 +305,43 @@ async fn albums_crud_and_owner_isolation() {
     let p1 = insert_media(
         &db,
         alice_id,
-        None,
-        "a1.jpg",
-        "image/jpeg",
-        Some(t1),
-        t1,
-        false,
-        true,
+        Media {
+            parent: None,
+            name: "a1.jpg",
+            mime: "image/jpeg",
+            taken_at: Some(t1),
+            modified_at: t1,
+            starred: false,
+            small_ready: true,
+        },
     )
     .await;
     let p2 = insert_media(
         &db,
         alice_id,
-        None,
-        "a2.jpg",
-        "image/jpeg",
-        Some(t2),
-        t2,
-        false,
-        true,
+        Media {
+            parent: None,
+            name: "a2.jpg",
+            mime: "image/jpeg",
+            taken_at: Some(t2),
+            modified_at: t2,
+            starred: false,
+            small_ready: true,
+        },
     )
     .await;
     let bob_photo = insert_media(
         &db,
         bob_id,
-        None,
-        "b1.jpg",
-        "image/jpeg",
-        Some(t2),
-        t2,
-        false,
-        true,
+        Media {
+            parent: None,
+            name: "b1.jpg",
+            mime: "image/jpeg",
+            taken_at: Some(t2),
+            modified_at: t2,
+            starred: false,
+            small_ready: true,
+        },
     )
     .await;
 
