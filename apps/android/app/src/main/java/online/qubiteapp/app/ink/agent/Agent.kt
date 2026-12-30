@@ -14,6 +14,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -108,8 +109,8 @@ class Agent(private val context: Context, private val store: InkStore, private v
     private val api = Api(context)
     private val artist = Artist(context, view, settings)
     private var job: Job? = null
-    /** Дела на листе; ответ словами уже сказан. */
-    private var works: Job? = null
+    /** Дела на листе (активное и ждущие в очереди); отмена останавливает всю цепочку. */
+    private val workChain = ArrayList<Job>()
     private var feeling: Job? = null
     private val file = File(checkNotNull(store.files(doc.id).parentFile), "talk.json")
 
@@ -142,9 +143,10 @@ class Agent(private val context: Context, private val store: InkStore, private v
     private fun add(turn: Turn) { turns += turn; fresh = true; save() }
     /** Настроение держится недолго. */
     private fun feel(mood: Mood) { felt = mood; feeling?.cancel(); feeling = scope.launch { delay(FEEL_MS); felt = Mood.Idle } }
-    /** Остановить ответ, а если он уже сказан — дела на листе. */
-    fun stop() { if (asked != null) job?.cancel() else works?.cancel() }
-    fun forget() { job?.cancel(); works?.cancel(); turns.clear(); problem = null; save() }
+    /** Остановить ответ, а если он уже сказан — все активные и запланированные дела на листе. */
+    fun stop() { if (asked != null) job?.cancel() else cancelWorks() }
+    fun forget() { job?.cancel(); cancelWorks(); turns.clear(); problem = null; save() }
+    private fun cancelWorks() { val all = workChain.toList(); workChain.clear(); for (one in all) one.cancel() }
 
     /** Прошлые реплики; служебные строки он видит, чтобы и дальше передавал поручения сам и помнил, что уже сделал. */
     private fun history() = JSONArray(turns.takeLast(8).map { turn ->
@@ -225,11 +227,13 @@ class Agent(private val context: Context, private val store: InkStore, private v
      * раз, но не больше [ROUNDS]. Сколько бы кругов ни было, для человека это один шаг отмены.
      */
     private fun work(key: UUID, ask: Ask, first: Talk, reply: Reply) {
-        val before = works
-        works = scope.launch {
-            var talk = first; val stage = view.stage; var stopped = true
+        val before = workChain.lastOrNull()
+        lateinit var currentWork: Job
+        currentWork = scope.launch(start = CoroutineStart.LAZY) {
+            var talk = first; val stage = view.stage; var stopped = true; var started = false
             try {
                 before?.join()
+                started = true
                 working = ""; onWork(); stage.open()
                 try {
                     artist.begin(ask.cut); var now = reply; val steps = ArrayList<Step>()
@@ -248,8 +252,14 @@ class Agent(private val context: Context, private val store: InkStore, private v
                 // Перо ещё доводит последние линии.
                 while (stage.busy) delay(120)
                 fresh = true; if (turns.firstOrNull { it.key == key }?.did.orEmpty().any { it.ok }) feel(Mood.Happy)
-            } finally { talk.close(); working = null }
+            } finally {
+                talk.close()
+                workChain.remove(currentWork)
+                if (started && workChain.isEmpty()) working = null
+            }
         }
+        workChain += currentWork
+        currentWork.start()
     }
     /** Продолжение оборвалось; начатое остаётся. */
     private fun broke(key: UUID, error: Exception) {

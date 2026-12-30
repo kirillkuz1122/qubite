@@ -84,20 +84,41 @@
   // Чего у рисунка нет: сеть и таймеры.
   ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'setTimeout', 'setInterval', 'open', 'postMessage'].forEach(function (name) { if (name in g) g[name] = undefined; });
 
+  var held = '';
+  function exec(src) {
+    // Имена должны дожить до следующей строки: const и let внутри eval этого не умеют.
+    var code = src.replace(/(^|[;\n]\s*)(?:const|let)(\s+[[{A-Za-z_$])/g, '$1var$2');
+    try { (0, eval)(code); return ''; } catch (e) { return String(e).slice(0, 120); }
+  }
   /** Следующая строка программы; null — конец. Ответ — JSON: фигуры и, если не вышло, ошибка. */
   g.feed = function (line) {
-    var error = '';
-    if (line !== null) part += (part ? '\n' : '') + line;
-    if (part.trim()) {
-      var whole = true;
-      try { new Function(part); } catch { whole = line === null; }
-      if (whole) {
-        // Имена должны дожить до следующей строки: const и let внутри eval этого не умеют.
-        var code = part.replace(/(^|[;\n]\s*)(?:const|let)(\s+[[{A-Za-z_$])/g, '$1var$2'); part = '';
-        try { (0, eval)(code); } catch (e) { error = String(e).slice(0, 120); }
+    var error = '', eof = line === null, consumed = false;
+    if (held) {
+      if (eof) {
+        error = exec(held); held = '';
+      } else if (!line.trim()) {
+        consumed = true;
+      } else if (/^\s*(?:else\b|catch\b|finally\b|while\s*\()/.test(line)) {
+        part = held + '\n' + line; held = ''; consumed = true;
+      } else {
+        error = exec(held); held = '';
       }
     }
-    var made = out; out = []; return JSON.stringify({ made: made, error: error, wait: part.length > 0 });
+    if (!eof && !consumed) part += (part ? '\n' : '') + line;
+    if (part.trim()) {
+      var whole = true;
+      try { new Function(part); } catch { whole = eof; }
+      if (whole) {
+        // Многострочные if/try/do могут продолжиться else/catch/finally/while на следующей строке: придержим на 1 строку.
+        if (!eof && /(?:^|[\s;{}])(?:if|try|do)\b/.test(part)) {
+          held = part; part = '';
+        } else {
+          var err = exec(part); part = '';
+          if (err && !error) error = err;
+        }
+      }
+    }
+    var made = out; out = []; return JSON.stringify({ made: made, error: error, wait: part.length > 0 || held.length > 0 });
   };
 
   /** Посчитать: программа целиком. Ответ — напечатанное, а если ничего не печатала — значение последней строки. */
