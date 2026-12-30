@@ -266,6 +266,33 @@ function LookLock() {
   );
 }
 
+function SettingsJump() {
+  const sections = [
+    { label: 'Вид', match: ['Вид'] },
+    { label: 'Движение', match: ['Движение'] },
+    { label: 'Помощники', match: ['Помощники'] },
+    { label: 'Новое', match: ['Как это работает'] },
+    { label: 'Голос', match: ['Голосовой ввод'] },
+    { label: 'Устройство', match: ['Телефон', 'Планшет'] },
+    { label: 'Аккаунт', match: ['Аккаунт'] },
+    { label: 'Сервер', match: ['Сервер'] },
+  ];
+  const jump = (match: string[]) => {
+    const headings = Array.from(document.querySelectorAll('.sec-h h2'));
+    const target = headings.find((h) => match.includes(h.textContent?.trim() ?? ''));
+    target?.closest('.sec-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  return (
+    <nav className="q-chips" aria-label="Разделы настроек" style={{ marginBottom: 12 }}>
+      {sections.map((s) => (
+        <Button key={s.label} size="sm" variant="quiet" onClick={() => jump(s.match)}>
+          {s.label}
+        </Button>
+      ))}
+    </nav>
+  );
+}
+
 function SettingsHome() {
   const { look, set } = useLook();
   const { state, dispatch } = useStore();
@@ -274,6 +301,7 @@ function SettingsHome() {
   const openChangelog = () => setChangelogOpen(true);
   return (
     <>
+      <SettingsJump />
       <SecHead text="ВИД" label="Вид" />
       <div className="group panel">
         <div className="set" data-obj="set-theme">
