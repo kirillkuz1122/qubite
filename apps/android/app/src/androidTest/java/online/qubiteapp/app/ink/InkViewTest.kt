@@ -365,10 +365,12 @@ class InkViewTest : TabletTest() {
 
     /** Палитра у пера: выбрали — ушла, коснулись листа — ушла, а линия пишется. */
     @Test fun paletteOpensAtThePen() = open(emptyList()) {
-        hover(width * .5f, height * .6f); shot("t22-pero-visit"); on { it.view.perform(Deed.Near) }
+        hover(width * .5f, height * .6f); shot("t22-pero-visit")
+        // Снимок на эмуляторе бывает дольше GAZE_MS. Открываем палитру при свежем наведении.
+        hover(width * .5f, height * .6f, Deed.Near)
         until("палитра у пера") { count("Лассо") > 1 }; shot("t22-palitra")
         press("Маркер", top = true); assertEquals(PenKind.Highlighter, settings.pen); until("выбрали — ушла") { count("Лассо") == 1 }
-        hover(width * .5f, height * .6f); on { it.view.perform(Deed.Near) }; until("снова здесь") { count("Лассо") > 1 }
+        hover(width * .5f, height * .6f, Deed.Near); until("снова здесь") { count("Лассо") > 1 }
         pen(line(width * .3f, height * .7f, width * .6f, height * .7f)); assertEquals("линия не потеряна", 1, items.size); until("коснулись листа — ушла") { count("Лассо") == 1 }
     }
 

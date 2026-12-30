@@ -186,12 +186,16 @@ abstract class TabletTest {
             tools.waitForIdleSync()
         }
         /** Перо висит над экраном, не касаясь. */
-        fun hover(x: Float, y: Float) {
+        fun hover(x: Float, y: Float, deed: Deed? = null) {
             clock = maxOf(clock + 8, SystemClock.uptimeMillis())
             val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }); val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y })
             val e = MotionEvent.obtain(clock, clock, MotionEvent.ACTION_HOVER_MOVE, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
-            on { it.view.onHoverEvent(e) }
-            e.recycle()
+            try {
+                on { editor ->
+                    editor.view.onHoverEvent(e)
+                    if (deed != null) editor.view.perform(deed)
+                }
+            } finally { e.recycle() }
         }
         /** Несколько пальцев вокруг точки: размах меняется от [from] до [to]. [after] — сколько прошло после пера: ладонь сразу за ним не считается пальцем. Вся пачка разом, как в [pen]: на медленном эмуляторе паузы между событиями срывали быстрый щипок. */
         fun fingers(count: Int, cx: Float, cy: Float, from: Float, to: Float, after: Long = 1_000) {
