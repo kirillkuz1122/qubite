@@ -109,7 +109,7 @@ class AudioCapturer(
             while (running.get()) {
                 val read = rec.read(pcm, 0, pcm.size)
                 if (read <= 0) {
-                    if (read == AudioRecord.ERROR_INVALID_OPERATION || read == AudioRecord.ERROR_BAD_VALUE) {
+                    if (read < 0) {
                         if (running.get()) onError("Микрофон прервал запись")
                         break
                     }

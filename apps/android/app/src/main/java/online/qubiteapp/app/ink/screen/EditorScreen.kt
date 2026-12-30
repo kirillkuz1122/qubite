@@ -392,9 +392,9 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 }
             }
         }
-        RecordingBar(activity, liveTalk, { liveTalk = !liveTalk; if (liveTalk) side.right.to(0f) }, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(8.dp).padding(bottom = lift))
+        RecordingBar(activity, liveTalk, { liveTalk = !liveTalk; if (liveTalk) { talk = false; side.right.to(0f) } }, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(8.dp).padding(bottom = lift))
         Keep(player) { on ->
-            Bar(Modifier.widthIn(max = 820.dp).navigationBarsPadding().padding(8.dp)) { PlayerBar(on, view, talk, { talk = !talk; if (talk) side.right.to(0f) }) { player = null } }
+            Bar(Modifier.widthIn(max = 820.dp).navigationBarsPadding().padding(8.dp)) { PlayerBar(on, view, talk, { talk = !talk; if (talk) { liveTalk = false; side.right.to(0f) } }) { player = null } }
         }
         Keep(loupe) { (doc.pages.getOrNull(page) ?: doc.pages.firstOrNull())?.let { at -> Bar { LoupePanel(view, doc, settings, at) { loupe = false } } } }
 
