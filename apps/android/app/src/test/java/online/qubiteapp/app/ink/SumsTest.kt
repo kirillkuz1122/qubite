@@ -189,6 +189,29 @@ class SumsTest {
         val gotDense = Sums.before(denseMark, denseAbove + denseMid + denseBelow)
         assertEquals("вычитание между плотными строками остаётся собой", denseMid.dropLast(2).map { it.id }.toSet(), gotDense.map { it.id }.toSet())
         assertEquals("12 − 5 = 7", "7", sums.read(gotDense) { Count.answer(it) }?.meaning)
+
+        // Близкая посторонняя строка прямо над числителем настоящей дроби не цепляется к числителю.
+        val foreignOver = row("77", 30f, 48, x0 = 158f, y0 = 140f).mapIndexed { i, s -> s.at(Place(born = 500L + i * 50L)) }
+        val gotNear = Sums.before(topEq, foreignOver + topBody + topEq)
+        assertEquals("соседняя строка над числителем не попадает в дробь", topBody.map { it.id }.toSet(), gotNear.map { it.id }.toSet())
+        assertEquals("4/2 = 2 с соседней строкой выше", "2", sums.read(gotNear) { Count.answer(it) }?.meaning)
+
+        // Отрицательный знаменатель: дробная черта шириной ~48 px перед «−2» не принимается за «=».
+        val negNum = row("4", 30f, 49, x0 = 169f, y0 = 560f).mapIndexed { i, s -> s.at(Place(born = 31_000L + i * 100L)) }
+        val negBar = bar(154f, 202f, 576f, born = 32_000L)
+        val negDen = row("−2", 30f, 50, x0 = 158f, y0 = 618f).mapIndexed { i, s -> s.at(Place(born = 32_500L + i * 100L)) }
+        val negEq = row("=", 30f, 51, x0 = 218f, y0 = 590f).mapIndexed { i, s -> s.at(Place(born = 34_000L + i * 100L)) }
+        val negBody = negNum + negBar + negDen
+        val gotNeg = Sums.before(negEq, negBody + negEq)
+        assertEquals("4/(−2) = −2", "−2", sums.read(gotNeg) { Count.answer(it) }?.meaning)
+
+        // Деление на ноль в числителе вертикальной дроби «(5:0)/2 =» не подменяется на «(5:4)/2 = 0,625».
+        val zNum = row("5:0", 30f, 52, x0 = 148f, y0 = 700f).mapIndexed { i, s -> s.at(Place(born = 41_000L + i * 100L)) }
+        val zBar = bar(142f, 204f, 714f, born = 42_000L)
+        val zDen = row("2", 30f, 53, x0 = 165f, y0 = 758f).mapIndexed { i, s -> s.at(Place(born = 43_000L + i * 100L)) }
+        val zEq = row("=", 30f, 54, x0 = 218f, y0 = 728f).mapIndexed { i, s -> s.at(Place(born = 44_000L + i * 100L)) }
+        val gotZero = Sums.before(zEq, zNum + zBar + zDen + zEq)
+        assertNull("(5:0)/2 не даёт ответа", sums.read(gotZero) { Count.answer(it) })
     }
 
     /** Снимок владельца 30.12.2026: «5/0 =» и «5:0 =» не превращаются в «5/4 = 1,25», а «√((-1)²) = 1». */
@@ -245,5 +268,13 @@ class SumsTest {
         val eqSq = row("=", 30f, 83, x0 = innerSq.box()!!.right + 20f, y0 = 420f).mapIndexed { i, s -> s.at(Place(born = 15_000L + i * 100L)) }
         val gotSq = Sums.before(eqSq, listOf(radSq) + innerSq + eqSq)
         assertEquals("√((-1)²) = 1", "1", sums.read(gotSq) { Count.answer(it) }?.meaning)
+
+        // Оператор «+» вплотную справа от крыши корня остаётся снаружи: «√(16) + 4 = 8».
+        val roofEnd = inner16.box()!!.right + 4f
+        val radClose = radical(left = 128f, right = roofEnd, top = 262f, bottom = 304f, born = 21_000L)
+        val plus4 = row("+4", 30f, 84, x0 = roofEnd + 2f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 23_000L + i * 100L)) }
+        val eqPlus = row("=", 30f, 85, x0 = plus4.box()!!.right + 16f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 25_000L + i * 100L)) }
+        val gotPlus = Sums.before(eqPlus, listOf(radClose) + inner16 + plus4 + eqPlus)
+        assertEquals("√(16) + 4 = 8", "8", sums.read(gotPlus) { Count.answer(it) }?.meaning)
     }
 }

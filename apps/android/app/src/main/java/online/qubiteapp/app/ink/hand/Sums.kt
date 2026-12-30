@@ -104,14 +104,11 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         fun validPart(text: String): Boolean {
             val t = text.trim()
             if (t.isEmpty() || '=' in t || ';' in t) return false
+            // Сохраняем синтаксически верные, но неопределённые части («5:0» в числителе), чтобы
+            // inspectInner увидел их как лучшее прочтение и не подменил на ложное «5:4».
             return try {
-                val e = Expr.parse(t, nameSet)
-                if (e.names().isEmpty()) {
-                    val v = e.value(emptyMap())
-                    !v.isNaN() && !v.isInfinite()
-                } else {
-                    true
-                }
+                Expr.parse(t, nameSet)
+                true
             } catch (_: ExprError) {
                 false
             }
@@ -252,12 +249,49 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
      */
     private fun extractContainers(strokes: List<InkStroke>): List<Container> {
         if (strokes.size < 2) return emptyList()
-        val eqStrokes = HashSet<InkStroke>()
-        for (i in 1 until strokes.size) {
-            if (equals(strokes[i - 1], strokes[i])) { eqStrokes += strokes[i - 1]; eqStrokes += strokes[i] }
-        }
         val heights = strokes.map { it.tight.height }.filter { it > 0f }.sorted()
         val refH = heights.getOrNull(heights.size / 2)?.coerceAtLeast(1f) ?: return emptyList()
+        val eqStrokes = HashSet<InkStroke>()
+        for (i in 1 until strokes.size) {
+            val a = strokes[i - 1]; val b = strokes[i]
+            if (!equals(a, b)) continue
+            // Дробная черта и минус отрицательного числителя/знаменателя («4/(−2)», «(−4)/2») — не знак «=».
+            val upper = if (a.tight.cy < b.tight.cy) a else b
+            val lower = if (upper === a) b else a
+            val ub = upper.tight; val lb = lower.tight
+            val upperHasAbove = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.cy < ub.cy &&
+                    s.tight.bottom <= ub.bottom + refH * .35f &&
+                    s.tight.bottom >= ub.top - refH * 1.1f &&
+                    s.tight.cx in (ub.left - refH * .3f)..(ub.right + refH * .3f)
+            }
+            val lowerHasSibling = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.height > refH * .4f &&
+                    abs(s.tight.cy - lb.cy) < refH * .5f &&
+                    s.tight.cx in (ub.left - refH * .3f)..(ub.right + refH * .3f) &&
+                    (s.tight.left > lb.right - refH * .2f || s.tight.right < lb.left + refH * .2f)
+            }
+            val lowerHasBelow = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.cy > lb.cy &&
+                    s.tight.top >= lb.top - refH * .35f &&
+                    s.tight.top <= lb.bottom + refH * 1.1f &&
+                    s.tight.cx in (lb.left - refH * .3f)..(lb.right + refH * .3f)
+            }
+            val upperHasSibling = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.height > refH * .4f &&
+                    abs(s.tight.cy - ub.cy) < refH * .5f &&
+                    s.tight.cx in (lb.left - refH * .3f)..(lb.right + refH * .3f) &&
+                    (s.tight.left > ub.right - refH * .2f || s.tight.right < ub.left + refH * .2f)
+            }
+            val isFracBarPair =
+                upperHasAbove && (lowerHasSibling || ub.width > lb.width * 1.6f) ||
+                    lowerHasBelow && (upperHasSibling || lb.width > ub.width * 1.6f)
+            if (!isFracBarPair) { eqStrokes += a; eqStrokes += b }
+        }
 
         val candidates = ArrayList<Pair<Float, () -> Container?>>()
 
@@ -567,7 +601,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             return Triple(peakX, b.top, endX)
         }
 
-        /** Штрихи, лежащие под горизонтальной крышей корня [rad]. */
+        /** Штрихи, лежащие под горизонтальной крышей корня [rad]. Операторы справа от крыши не захватываем. */
         private fun radicalInside(
             rad: InkStroke,
             roof: Triple<Float, Float, Float>,
@@ -575,11 +609,12 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         ): List<InkStroke> {
             val (peakX, roofTop, roofRight) = roof
             val rb = rad.tight
-            val padRight = rb.height * .35f
+            val padRight = rb.height * .18f
             return pool.filter { s ->
                 if (s === rad) return@filter false
                 val b = s.tight
-                b.cx in (peakX - rb.height * .1f)..(roofRight + padRight) &&
+                b.left < roofRight &&
+                    b.cx in (peakX - rb.height * .1f)..(roofRight + padRight) &&
                     b.bottom >= roofTop &&
                     b.top <= rb.bottom + rb.height * .25f &&
                     b.cy in (roofTop - rb.height * .25f)..(rb.bottom + rb.height * .35f)
@@ -662,30 +697,55 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             if (rawAbove.isEmpty() || rawBelow.isEmpty()) return emptyList<InkStroke>() to emptyList()
 
             val firstReach = max(refH * .75f, min(bb.width * .45f, refH * 1.05f))
+            val tightGap = refH * .25f
+            fun attachable(cand: InkStroke, existing: List<InkStroke>, goingUp: Boolean): Boolean {
+                val cb = cand.tight
+                for (prev in existing) {
+                    val pb = prev.tight
+                    val horizNear = cb.left <= pb.right + refH * .45f && cb.right >= pb.left - refH * .45f
+                    if (horizNear) {
+                        val gap = if (goingUp) pb.top - cb.bottom else cb.top - pb.bottom
+                        if (gap <= tightGap) return true
+                    }
+                    // Вложенная дробная черта внутри числителя или знаменателя тянет свой числитель/знаменатель.
+                    if (isFractionBar(prev) && pb.width >= refH * .68f) {
+                        val subPad = max(refH * .35f, pb.width * .15f)
+                        if (cb.cx in (pb.left - subPad)..(pb.right + subPad)) {
+                            val subReach = max(refH * .75f, min(pb.width * .45f, refH * 1.05f))
+                            val ok = if (goingUp) cb.bottom >= pb.top - subReach else cb.top <= pb.bottom + subReach
+                            if (ok) return true
+                        }
+                    }
+                }
+                return false
+            }
+
             val above = ArrayList<InkStroke>()
             val aboveUsed = HashSet<InkStroke>()
-            var topEdge = bb.top
+            for (s in rawAbove) {
+                if (s.tight.bottom >= bb.top - firstReach) { aboveUsed += s; above += s }
+            }
             var added = true
             while (added) {
                 added = false
-                val reach = if (above.isEmpty()) firstReach else max(refH * .85f, above.maxOf { it.tight.height } * .85f)
                 for (s in rawAbove) {
-                    if (s !in aboveUsed && s.tight.bottom >= topEdge - reach) {
-                        aboveUsed += s; above += s; topEdge = min(topEdge, s.tight.top); added = true
+                    if (s !in aboveUsed && attachable(s, above, goingUp = true)) {
+                        aboveUsed += s; above += s; added = true
                     }
                 }
             }
 
             val below = ArrayList<InkStroke>()
             val belowUsed = HashSet<InkStroke>()
-            var botEdge = bb.bottom
+            for (s in rawBelow) {
+                if (s.tight.top <= bb.bottom + firstReach) { belowUsed += s; below += s }
+            }
             added = true
             while (added) {
                 added = false
-                val reach = if (below.isEmpty()) firstReach else max(refH * .85f, below.maxOf { it.tight.height } * .85f)
                 for (s in rawBelow) {
-                    if (s !in belowUsed && s.tight.top <= botEdge + reach) {
-                        belowUsed += s; below += s; botEdge = max(botEdge, s.tight.bottom); added = true
+                    if (s !in belowUsed && attachable(s, below, goingUp = false)) {
+                        belowUsed += s; below += s; added = true
                     }
                 }
             }
