@@ -529,7 +529,7 @@ mod image_tests {
     fn cfg() -> DsFreeConfig {
         DsFreeConfig {
             base_url: "http://127.0.0.1:4000/v1".into(),
-            api_key: Secret::new("test-key".into()),
+            api_key: Secret::new("test-key"),
             patience: Duration::from_secs(10),
         }
     }
