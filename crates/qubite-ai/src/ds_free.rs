@@ -237,3 +237,196 @@ impl VoiceProvider for DsFree {
         })
     }
 }
+
+// ---------------------------------------------------------------- веб-поиск
+
+/// Эндпоинт веб-поиска шлюза ds-free (`POST /v1/search/multitool-search`);
+/// `/v1` уже есть в `base_url`.
+const SEARCH_PATH: &str = "search/multitool-search";
+/// Топ-5: столько результатов просим у сервиса и столько же отдаём.
+const MAX_RESULTS: usize = 5;
+/// Длиннее запрос не отправляем — отказ до выхода в сеть.
+const MAX_QUERY_CHARS: usize = 500;
+/// Дольше этого поиск не ждём, даже если настроек терпения больше: шлюз сам
+/// отпускает поиск через минуту.
+const SEARCH_TIMEOUT_CAP: Duration = Duration::from_secs(60);
+/// Потолок тела ответа: мусор вместо JSON не должен качать память.
+const MAX_SEARCH_BODY_BYTES: usize = 1_000_000;
+/// Заголовок и выдержку обрезаем, чтобы не тащить страницы целиком.
+const MAX_TITLE_CHARS: usize = 200;
+const MAX_EXCERPT_CHARS: usize = 400;
+/// Что сказать, когда поиск не дал ни одного годного результата.
+const NO_RESULTS: &str = "Ничего не найдено.";
+
+#[derive(Debug, Deserialize)]
+struct SearchReply {
+    results: Vec<SearchItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchItem {
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    highlights: Vec<String>,
+}
+
+/// Веб-поиск через шлюз ds-free: топ-5 результатов — заголовки, URL http(s)
+/// и выдержки — одним текстом.
+///
+/// Ключ уходит только на `config.base_url` и только Bearer-заголовком, как у
+/// chat; перенаправления не выполняются. Запрос длиннее [`MAX_QUERY_CHARS`]
+/// или пустой отклоняется до отправки. Ждём не дольше `config.patience` и не
+/// дольше [`SEARCH_TIMEOUT_CAP`]; тело ответа читаем не больше
+/// [`MAX_SEARCH_BODY_BYTES`].
+pub async fn web_search(config: &DsFreeConfig, query: &str) -> Result<String, ProviderError> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Err(ProviderError::Refused("пустой запрос поиска".into()));
+    }
+    if query.chars().count() > MAX_QUERY_CHARS {
+        return Err(ProviderError::Refused(format!(
+            "запрос поиска длиннее {MAX_QUERY_CHARS} знаков"
+        )));
+    }
+    let wait = config.patience.min(SEARCH_TIMEOUT_CAP);
+    match tokio::time::timeout(wait, search(config, query)).await {
+        Ok(reply) => reply,
+        Err(_) => Err(ProviderError::Silent(format!(
+            "ds-free молчит дольше {} с",
+            wait.as_secs()
+        ))),
+    }
+}
+
+async fn search(config: &DsFreeConfig, query: &str) -> Result<String, ProviderError> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    // Сервис стоит рядом: прокси сервера (`HTTPS_PROXY`) здесь лишний.
+    // Перенаправления не выполняем: ключ не должен уйти на чужой адрес.
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(5))
+        .user_agent(concat!("qubite/", env!("CARGO_PKG_VERSION")))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| ProviderError::Refused(format!("HTTP-клиент не создан: {error}")))?;
+    let body = serde_json::json!({
+        "query": query,
+        "numResults": MAX_RESULTS,
+    });
+    let response = client
+        .post(format!(
+            "{}/{SEARCH_PATH}",
+            config.base_url.trim_end_matches('/')
+        ))
+        .bearer_auth(config.api_key.expose())
+        .json(&body)
+        .send()
+        .await
+        .map_err(broken)?;
+    let status = response.status().as_u16();
+    let bytes = read_limited(response, MAX_SEARCH_BODY_BYTES).await?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    if (300..=399).contains(&status) {
+        return Err(ProviderError::Refused(
+            "ds-free перенаправил запрос поиска".into(),
+        ));
+    }
+    if !(200..=299).contains(&status) {
+        return Err(refused(status, &text));
+    }
+    let reply: SearchReply = serde_json::from_str(&text)
+        .map_err(|error| ProviderError::NotSent(format!("ответ не прочитан: {error}")))?;
+    Ok(render(&reply.results))
+}
+
+/// Прочитать тело ответа с потолком: длинное не дочитываем.
+async fn read_limited(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, ProviderError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        return Err(ProviderError::Unknown(
+            "ответ поиска слишком большой".into(),
+        ));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        ProviderError::Unknown(format!("ответ не дочитан: {}", without_url(&error)))
+    })? {
+        let left = limit.saturating_sub(bytes.len());
+        if chunk.len() > left {
+            return Err(ProviderError::Unknown(
+                "ответ поиска слишком большой".into(),
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+/// Только http(s): `javascript:`, `file:` и прочие схемы в ответ не попадают.
+fn http_url(raw: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return None;
+    }
+    Some(parsed.to_string())
+}
+
+/// Обрезать строку до `max` знаков; если длиннее — пометить многоточием.
+fn clipped(text: &str, max: usize) -> String {
+    let text = text.trim();
+    let mut out: String = text.chars().take(max).collect();
+    if text.chars().count() > max {
+        out.push('…');
+    }
+    out
+}
+
+/// Выдержка: сначала highlights, если их нет — текст страницы.
+fn excerpt(item: &SearchItem) -> String {
+    let highlights: Vec<&str> = item
+        .highlights
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect();
+    if highlights.is_empty() {
+        item.text.as_deref().unwrap_or("").trim().to_owned()
+    } else {
+        highlights.join(" … ")
+    }
+}
+
+fn render(results: &[SearchItem]) -> String {
+    let mut blocks: Vec<String> = Vec::new();
+    for item in results {
+        let Some(url) = item.url.as_deref().and_then(http_url) else {
+            continue;
+        };
+        if blocks.len() == MAX_RESULTS {
+            break;
+        }
+        let title = clipped(item.title.as_deref().unwrap_or(""), MAX_TITLE_CHARS);
+        let title = if title.is_empty() { url.clone() } else { title };
+        let excerpt = clipped(&excerpt(item), MAX_EXCERPT_CHARS);
+        let mut block = format!("{}. {}\n   {}", blocks.len() + 1, title, url);
+        if !excerpt.is_empty() {
+            block.push_str(&format!("\n   {excerpt}"));
+        }
+        blocks.push(block);
+    }
+    if blocks.is_empty() {
+        NO_RESULTS.into()
+    } else {
+        blocks.join("\n\n")
+    }
+}

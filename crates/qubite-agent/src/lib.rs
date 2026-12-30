@@ -28,6 +28,7 @@ pub mod english;
 pub mod files;
 pub mod free;
 pub mod ink;
+pub mod lookup;
 pub mod memory;
 pub mod opportunities;
 pub mod proactive;

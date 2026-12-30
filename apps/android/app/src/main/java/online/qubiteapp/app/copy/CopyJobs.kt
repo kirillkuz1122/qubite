@@ -80,19 +80,40 @@ object CopyJobs {
         watch(app)
     }
 
+    /** Включить или выключить автоматическую копию новых фото и видео. */
+    fun setAuto(context: Context, on: Boolean) {
+        val app = context.applicationContext
+        CopySettings(app).auto = on
+        watch(app)
+    }
+
+    /** Выключить автоматическую копию из сайта. Идущее по кнопке «Скопировать» не трогаем. */
+    fun disableAuto(context: Context) = setAuto(context, false)
+
+    /** Вернуть фоновую работу после запуска приложения, если человек её уже включал. Уже стоящие задания не сбрасываем. */
+    fun resume(context: Context) {
+        val app = context.applicationContext; val settings = CopySettings(app)
+        if (!settings.auto) return
+        val work = WorkManager.getInstance(app)
+        work.enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.KEEP, periodic(settings))
+        work.enqueueUniqueWork(FRESH, ExistingWorkPolicy.KEEP, fresh(settings))
+    }
+
     // Своё пространство: номера заданий не столкнутся с теми, что раздаёт WorkManager.
     @RequiresApi(34) private fun jobs(context: Context) = context.getSystemService(JobScheduler::class.java).forNamespace("copy")
     private fun network(settings: CopySettings) = if (settings.mobile) NetworkType.CONNECTED else NetworkType.UNMETERED
+    private fun constraints(settings: CopySettings) = Constraints.Builder().setRequiredNetworkType(network(settings)).setRequiresBatteryNotLow(true).setRequiresCharging(settings.charging)
+    private fun periodic(settings: CopySettings) = PeriodicWorkRequestBuilder<CopyWorker>(6, TimeUnit.HOURS).setInitialDelay(6, TimeUnit.HOURS).setConstraints(constraints(settings).build()).build()
+    private fun fresh(settings: CopySettings) = OneTimeWorkRequestBuilder<CopyWorker>().setInputData(workDataOf("fresh" to true))
+        .setConstraints(constraints(settings).addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
+            .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true).setTriggerContentUpdateDelay(1, TimeUnit.MINUTES).setTriggerContentMaxDelay(10, TimeUnit.MINUTES).build()).build()
 
     /** Завести заново или снять то, что копирует само; идущее прямо сейчас обрывается. [inside] — зовёт сама фоновая работа: следующую ставим после неё, а не вместо. */
     fun watch(context: Context, inside: Boolean = false) {
         val app = context.applicationContext; val settings = CopySettings(app); val work = WorkManager.getInstance(app)
         if (!settings.auto) { work.cancelUniqueWork(DAILY); work.cancelUniqueWork(FRESH); return }
-        fun rules() = Constraints.Builder().setRequiredNetworkType(network(settings)).setRequiresBatteryNotLow(true).setRequiresCharging(settings.charging)
-        if (!inside) work.enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, PeriodicWorkRequestBuilder<CopyWorker>(6, TimeUnit.HOURS).setInitialDelay(6, TimeUnit.HOURS).setConstraints(rules().build()).build())
-        val shots = rules().addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true).addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
-            .setTriggerContentUpdateDelay(1, TimeUnit.MINUTES).setTriggerContentMaxDelay(10, TimeUnit.MINUTES).build()
-        work.enqueueUniqueWork(FRESH, if (inside) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<CopyWorker>().setInputData(workDataOf("fresh" to true)).setConstraints(shots).build())
+        if (!inside) work.enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, periodic(settings))
+        work.enqueueUniqueWork(FRESH, if (inside) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, fresh(settings))
     }
 }
 

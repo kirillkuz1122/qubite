@@ -408,3 +408,214 @@ async fn gateway_retries_then_asks_the_spare_and_hears_speech() {
     db.close().await;
     test_db.drop_db().await;
 }
+
+// ---------------------------------------------------------------- веб-поиск
+
+fn search_config(base_url: String) -> DsFreeConfig {
+    DsFreeConfig {
+        base_url,
+        api_key: Secret::new(KEY),
+        patience: Duration::from_secs(5),
+    }
+}
+
+fn result(url: &str, title: &str, text: &str, highlights: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+        "id": "item",
+        "url": url,
+        "title": title,
+        "text": text,
+        "highlights": highlights,
+        "publishedDate": null,
+    })
+}
+
+fn search_reply(results: Vec<serde_json::Value>) -> String {
+    serde_json::json!({
+        "requestId": "req-1",
+        "resolvedSearchType": "auto",
+        "searchTime": 0.4,
+        "results": results,
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn web_search_asks_with_bearer_and_formats_results() {
+    let reply = search_reply(vec![
+        result(
+            "https://example.com/page",
+            "Заголовок страницы",
+            "Текст страницы",
+            &["Первая выдержка", "Вторая"],
+        ),
+        result(
+            "https://another.dev/article",
+            "Другой заголовок",
+            "Другой текст",
+            &[],
+        ),
+    ]);
+    let fake = FakeHttp::start([], Action::Respond(200, reply)).await;
+    let text = ds_free::web_search(&search_config(fake.base_url()), "  магазин молока  ")
+        .await
+        .unwrap();
+    let sent = &fake.received()[0];
+    assert_eq!(sent.line, "POST /api/v1/search/multitool-search HTTP/1.1");
+    assert_eq!(
+        sent.header("authorization"),
+        Some(&*format!("Bearer {KEY}"))
+    );
+    let body: serde_json::Value = serde_json::from_str(&sent.body).unwrap();
+    assert_eq!(body["query"], "магазин молока");
+    assert_eq!(body["numResults"], 5);
+    assert!(text.contains("1. Заголовок страницы"), "{text}");
+    assert!(text.contains("https://example.com/page"), "{text}");
+    assert!(
+        text.contains("Первая выдержка … Вторая"),
+        "выдержки из highlights: {text}"
+    );
+    assert!(text.contains("2. Другой заголовок"), "{text}");
+    assert!(
+        text.contains("Другой текст") && !text.contains("Текст страницы"),
+        "без highlights берётся text: {text}"
+    );
+}
+
+#[tokio::test]
+async fn web_search_keeps_top_five_and_only_http_links() {
+    let mut results = vec![
+        result("javascript:alert(1)", "Плохая ссылка", "скрипт", &[]),
+        result("file:///etc/passwd", "Файл", "файл", &[]),
+        result("ftp://example.com/file", "ФТП", "файл", &[]),
+    ];
+    for index in 0..7 {
+        results.push(result(
+            &format!("https://example.com/{index}"),
+            &format!("Заголовок {index}"),
+            &format!("Текст {index}"),
+            &[],
+        ));
+    }
+    let fake = FakeHttp::start([], Action::Respond(200, search_reply(results))).await;
+    let text = ds_free::web_search(&search_config(fake.base_url()), "вопрос")
+        .await
+        .unwrap();
+    assert!(text.contains("1. Заголовок 0"), "{text}");
+    assert!(text.contains("5. Заголовок 4"), "{text}");
+    assert!(!text.contains("Заголовок 5"), "не больше пяти: {text}");
+    assert!(
+        !text.contains("Плохая ссылка") && !text.contains("javascript:"),
+        "{text}"
+    );
+    assert!(!text.contains("Файл") && !text.contains("ФТП"), "{text}");
+    assert_eq!(text.split("\n\n").count(), 5, "{text}");
+}
+
+#[tokio::test]
+async fn web_search_says_when_nothing_usable_was_found() {
+    let reply = search_reply(vec![
+        result("javascript:alert(1)", "XSS", "", &[]),
+        result("", "Пустая ссылка", "", &[]),
+    ]);
+    let fake = FakeHttp::start([], Action::Respond(200, reply)).await;
+    let text = ds_free::web_search(&search_config(fake.base_url()), "вопрос")
+        .await
+        .unwrap();
+    assert_eq!(text, "Ничего не найдено.");
+}
+
+#[tokio::test]
+async fn web_search_rejects_bad_queries_before_asking() {
+    let fake = FakeHttp::start([], Action::Respond(200, "{}".into())).await;
+    let config = search_config(fake.base_url());
+    for bad in ["   ".to_string(), "а".repeat(501)] {
+        let error = ds_free::web_search(&config, &bad).await.unwrap_err();
+        assert!(matches!(error, ProviderError::Refused(_)), "{error}");
+    }
+    assert!(fake.received().is_empty(), "запрос в сеть не ушёл");
+}
+
+#[tokio::test]
+async fn web_search_does_not_follow_redirects() {
+    let fake = FakeHttp::start(
+        [],
+        Action::Reply(
+            302,
+            vec![("location", "/api/v1/search/multitool-search".into())],
+            String::new(),
+        ),
+    )
+    .await;
+    let error = ds_free::web_search(&search_config(fake.base_url()), "вопрос")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ProviderError::Refused(_)), "{error}");
+    assert_eq!(fake.received().len(), 1, "перенаправление не выполняем");
+}
+
+#[tokio::test]
+async fn web_search_maps_service_errors_and_broken_connections() {
+    let bad_key = FakeHttp::start(
+        [],
+        Action::Respond(401, r#"{"error":{"message":"bad key"}}"#.into()),
+    )
+    .await;
+    let error = ds_free::web_search(&search_config(bad_key.base_url()), "вопрос")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ProviderError::Refused(_)), "{error}");
+    assert!(error.to_string().contains("bad key"), "{error}");
+
+    let busy = FakeHttp::start([], Action::Respond(500, "{}".into())).await;
+    let error = ds_free::web_search(&search_config(busy.base_url()), "вопрос")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ProviderError::NotSent(_)), "{error}");
+
+    let garbage = FakeHttp::start([], Action::Respond(200, "не json".into())).await;
+    let error = ds_free::web_search(&search_config(garbage.base_url()), "вопрос")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ProviderError::NotSent(_)), "{error}");
+
+    let error = ds_free::web_search(&search_config(fake_http::closed_port_url().await), "вопрос")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ProviderError::NotSent(_)), "{error}");
+}
+
+#[tokio::test]
+async fn web_search_gives_up_after_the_timeout() {
+    let fake = FakeHttp::start([], Action::Hang).await;
+    let mut config = search_config(fake.base_url());
+    config.patience = Duration::from_millis(100);
+    let error = ds_free::web_search(&config, "вопрос").await.unwrap_err();
+    assert!(matches!(error, ProviderError::Silent(_)), "{error}");
+}
+
+#[tokio::test]
+async fn web_search_refuses_a_huge_body() {
+    let fake = FakeHttp::start([], Action::Respond(200, "x".repeat(1_100_000))).await;
+    let error = ds_free::web_search(&search_config(fake.base_url()), "вопрос")
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ProviderError::Unknown(_)), "{error}");
+    assert!(error.to_string().contains("слишком большой"), "{error}");
+}
+
+#[tokio::test]
+async fn web_search_clips_long_title_and_excerpt() {
+    let title = "т".repeat(300);
+    let text = "в".repeat(600);
+    let reply = search_reply(vec![result("https://example.com/long", &title, &text, &[])]);
+    let fake = FakeHttp::start([], Action::Respond(200, reply)).await;
+    let out = ds_free::web_search(&search_config(fake.base_url()), "вопрос")
+        .await
+        .unwrap();
+    assert!(out.contains("т".repeat(200).as_str()), "{out}");
+    assert!(!out.contains("т".repeat(201).as_str()), "{out}");
+    assert!(out.contains("в".repeat(400).as_str()), "{out}");
+    assert!(!out.contains("в".repeat(401).as_str()), "{out}");
+    assert!(out.contains("…"), "{out}");
+}

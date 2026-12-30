@@ -22,6 +22,7 @@ import android.widget.OverScroller
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.view.WindowInsetsCompat
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
@@ -109,9 +110,45 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     internal val painter = PagePainter(doc::file)
     var pdf: PdfPages? = null
         set(value) { field = value; invalidate() }
-    /** Сколько места сверху занимают панели, px: первый лист начинается под ними. */
-    var topInset = 0
-        set(value) { if (field != value) { field = value; fitted = false; invalidate() } }
+    private var rawTop = 0
+    private var panelTop = 0
+    /** Пока человек сам не двигал лист и не выбирал другой — смена панели просто переставляет вид под неё. */
+    private var pristine = true
+    /** Сколько места сверху занимают панели, px: первый лист начинается под ними. Клавиатура сюда не входит. */
+    var topInset: Int
+        get() = panelTop
+        set(value) {
+            rawTop = value
+            syncTop()
+            // Раскладка и WindowInsets приходят в одном кадре: свериться ещё раз, когда они точно обновлены.
+            post { syncTop() }
+        }
+
+    /** На сколько клавиатура поднимает нижний отступ верхнего ряда: это не верхняя панель и вид она не двигает. */
+    private fun keyboardLift(): Int {
+        val insets = rootWindowInsets ?: return 0
+        val bars = WindowInsetsCompat.toWindowInsetsCompat(insets)
+        val ime = bars.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        if (ime <= 0) return 0
+        return (ime - bars.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom).coerceAtLeast(0)
+    }
+
+    private fun syncTop() {
+        val lift = keyboardLift()
+        val raw = rawTop
+        val next = when {
+            // Верхний ряд меряет себя вместе с safeDrawing-отступом под клавиатуру: берём его высоту без клавиатуры.
+            lift > 0 -> if (panelTop > 0) panelTop else (raw - lift).coerceAtLeast(0)
+            height <= 0 || raw <= height / 2 -> raw
+            // Панель не может занимать пол-экрана: похоже на ещё не обновлённые insets, ждём следующий замер.
+            else -> panelTop
+        }
+        if (next == panelTop) return
+        panelTop = next
+        // После первого действия человека камера остаётся как была: тот же лист, точка и масштаб.
+        if (fitted && pristine) fitted = false
+        invalidate()
+    }
 
     /** …и снизу: на телефоне инструменты там. */
     var lowInset = 0
@@ -462,7 +499,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     /** Лупа: показать место листа от точки (x, y), [zoom] пикселей в единице. Возвращает, что видно. */
     fun frame(page: DocPage, x: Float, y: Float, zoom: Float): Box {
-        finish()
+        finish(); pristine = false
         framed = Triple(page, x, y); scale = zoom; fitted = true
         tx = -(page.left + x) * zoom; ty = -(page.top + y) * zoom
         settle(); postInvalidateOnAnimation()
@@ -473,6 +510,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     /** Подвинуть лист, если место не видно: снизу [covered] пикселей закрыты лупой. */
     fun keepVisible(page: DocPage, box: Box, covered: Int) {
+        pristine = false
         val top = topInset + dp(16f); val bottom = height - covered - dp(24f)
         val y0 = oy(page) + box.top * scale; val y1 = oy(page) + box.bottom * scale
         if (y0 < top || y1 > bottom) ty += (top + bottom) / 2 - (y0 + y1) / 2
@@ -524,7 +562,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     /** Подвести лист плавно; издалека — сразу поближе, чтобы не листать всю тетрадь. */
     private fun glideTo(x: Float, y: Float) {
-        scroller.forceFinished(true)
+        scroller.forceFinished(true); pristine = false
         val fromX = tx; val fromY = ty
         tx = x; ty = y; constrain(); settle()
         val toX = tx; val toY = ty
@@ -553,7 +591,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         glideTo(room / 2f - (page.left + at.cx) * scale, (height + topInset) / 2f - (page.top + at.cy) * scale)
     }
 
-    fun fitWidth() { finish(); scroller.forceFinished(true); fitted = false; invalidate() }
+    fun fitWidth() { finish(); scroller.forceFinished(true); fitted = false; pristine = false; invalidate() }
 
     internal fun pageAt(x: Float, y: Float): DocPage? {
         if (doc.canvas) return doc.pages.first()
@@ -1034,6 +1072,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             aim(e) // лист поедет отсюда, без рывка
         }
         if (swipe == Swipe.Yes) { swipes?.move(e.x - downX); return }
+        pristine = false
         val oldX = focusX; val oldY = focusY; val oldSpan = span; val oldAngle = fingersAngle
         aim(e)
         // После подъёма первого пальца индекс 0 достаётся соседу. Сравниваем с началом

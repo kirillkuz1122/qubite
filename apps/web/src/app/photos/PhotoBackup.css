@@ -1,0 +1,79 @@
+/* Карточка резервной копии телефона в «Фото»: только токены --q-* и сетка 4 px. */
+
+.photos-backup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--q-line);
+  border-radius: 12px;
+  background: var(--q-panel);
+}
+
+.photos-backup-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.photos-backup-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--q-panel-2);
+  color: var(--q-orange-ink);
+}
+
+.photos-backup[data-kind='on'] .photos-backup-icon {
+  color: var(--q-green-ink);
+}
+
+.photos-backup[data-kind='needs_access'] .photos-backup-icon,
+.photos-backup[data-kind='waiting'] .photos-backup-icon {
+  color: var(--q-yellow-ink);
+}
+
+.photos-backup[data-kind='stopped'] .photos-backup-icon {
+  color: var(--q-red-ink);
+}
+
+.photos-backup-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.photos-backup-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--q-ink);
+}
+
+.photos-backup-detail {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--q-mute);
+  overflow-wrap: anywhere;
+}
+
+.photos-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photos-backup-actions .q-btn {
+  flex: none;
+}

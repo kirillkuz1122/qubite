@@ -309,7 +309,7 @@ impl AiArgs {
         }
     }
 
-    fn ds_free(&self) -> anyhow::Result<Option<Arc<DsFree>>> {
+    fn ds_free(&self) -> anyhow::Result<Option<DsFreeConfig>> {
         let set = |value: &Option<String>| {
             value
                 .as_deref()
@@ -327,9 +327,7 @@ impl AiArgs {
             api_key: Secret::new(key),
             patience: Duration::from_secs(self.ds_free_timeout_secs),
         };
-        Ok(Some(Arc::new(
-            DsFree::new(config).map_err(anyhow::Error::msg)?,
-        )))
+        Ok(Some(config))
     }
 
     fn elevenlabs(&self) -> anyhow::Result<Option<Arc<ElevenLabs>>> {
@@ -507,7 +505,9 @@ pub async fn start(db: &Database, args: &AiArgs) -> anyhow::Result<AiRuntime> {
         )
         .await?;
     }
-    if let Some(provider) = free {
+    if let Some(config) = free {
+        let provider = Arc::new(DsFree::new(config.clone()).map_err(anyhow::Error::msg)?);
+        gateway = gateway.with_web_search(config);
         catalog::ensure_ds_free(pool).await?;
         gateway = gateway
             .with_provider(ds_free::PROVIDER_ID, provider.clone())

@@ -16,6 +16,7 @@ pub mod doc_preview;
 pub mod items;
 pub mod keeper;
 pub mod links;
+pub(crate) mod lookup;
 pub mod media;
 pub mod photos;
 pub mod store;

@@ -339,6 +339,25 @@ async fn day_and_recap(
     Ok((redact(&day).0, redact(&recap).0))
 }
 
+pub(crate) async fn lookup(
+    state: &AppState,
+    conn: &mut PgConnection,
+    session: &Authenticated,
+    auth: &AiAuth,
+    text: &str,
+    source: qubite_agent::lookup::Source,
+) -> Result<String, ApiError> {
+    use qubite_agent::lookup::{self, Source};
+    match source {
+        Source::Books => lookup::books(conn, &crate::agent::who(session), text)
+            .await
+            .map_err(agent_error),
+        Source::Drive => crate::drive::lookup::find(state, conn, session, text).await,
+        Source::Releases => Ok(lookup::releases()),
+        Source::Web => Ok(lookup::web(&state.ai, auth, text).await),
+    }
+}
+
 async fn answer(
     state: &AppState,
     conn: &mut PgConnection,
@@ -347,7 +366,14 @@ async fn answer(
     id: Uuid,
     text: &str,
 ) -> Result<(String, Usage), ApiError> {
-    let (day, recap) = day_and_recap(state, conn, session, id).await?;
+    let (day, recap) = if let Some(source) = qubite_agent::lookup::source(text) {
+        (
+            lookup(state, conn, session, auth, text, source).await?,
+            String::new(),
+        )
+    } else {
+        day_and_recap(state, conn, session, id).await?
+    };
     Ok(dispatch::answer(&state.ai, auth, Uuid::now_v7(), redact(text).0, day, recap).await?)
 }
 
@@ -492,6 +518,9 @@ pub async fn dispatch_command(
     };
     let mut agent_model = None;
     let mut inbox_id = None;
+    if qubite_agent::lookup::source(text).is_some() {
+        result.kind = CommandKind::Question;
+    }
     if let Some((number, body)) = reply {
         harness::post_work_answer(&state, account, number, body).await?;
         result.kind = CommandKind::Order;

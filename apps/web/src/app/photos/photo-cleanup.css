@@ -1,0 +1,345 @@
+/* «Фото» (D-1253): чистка снимков. Только токены --q-* и шаг 4 px. */
+
+.photo-cleanup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.photo-cleanup-limits {
+  padding: 8px 12px;
+  border: 1px solid var(--q-line);
+  border-radius: 10px;
+  background: var(--q-panel-2);
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.photo-cleanup-limits summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--q-mute);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.photo-cleanup-limits summary:hover {
+  color: var(--q-ink);
+}
+
+.photo-cleanup-limits summary:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.photo-cleanup-limits ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.photo-cleanup-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--q-line-2);
+  border-radius: 10px;
+  background: var(--q-panel);
+}
+
+.photo-cleanup-undo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.photo-cleanup-undo-text p {
+  margin: 0;
+  color: var(--q-ink);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.photo-cleanup-scan,
+.photo-cleanup-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.photo-cleanup-status {
+  margin: 0;
+  color: var(--q-ink);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.photo-cleanup-bar {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--q-panel-2);
+}
+
+.photo-cleanup-bar span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--q-orange);
+  transform-origin: left center;
+}
+
+.photo-cleanup-summary {
+  margin: 0;
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.photo-cleanup-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.photo-cleanup-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.photo-cleanup-group-reason {
+  margin: 0;
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.photo-cleanup-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.photo-cleanup-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--q-line);
+  border-radius: 10px;
+  background: var(--q-panel);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.photo-cleanup-card[data-selected='true'] {
+  border-color: var(--q-orange);
+  background: var(--q-panel-2);
+}
+
+.photo-cleanup-thumb {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--q-line);
+  border-radius: 8px;
+  background: var(--q-panel-2);
+  cursor: pointer;
+}
+
+.photo-cleanup-thumb:hover {
+  border-color: var(--q-line-2);
+}
+
+.photo-cleanup-thumb:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: 2px;
+}
+
+.photo-cleanup-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-cleanup-info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.photo-cleanup-name {
+  margin: 0;
+  color: var(--q-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.photo-cleanup-meta {
+  margin: 0;
+  color: var(--q-mute);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.photo-cleanup-tag {
+  color: var(--q-green-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.photo-cleanup-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.photo-cleanup-check > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--q-ink);
+  border-radius: 50%;
+  background: var(--q-panel);
+  color: var(--q-on-accent);
+}
+
+.photo-cleanup-check:hover > span {
+  border-color: var(--q-orange);
+}
+
+.photo-cleanup-check[aria-pressed='true'] > span {
+  border-color: var(--q-orange);
+  background: var(--q-orange);
+}
+
+.photo-cleanup-check:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+.photo-cleanup-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.photo-cleanup-chosen {
+  color: var(--q-ink);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.photo-cleanup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photo-cleanup-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.photo-cleanup-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.photo-cleanup-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  margin: 0 auto;
+  border: 1px solid var(--q-line);
+  border-radius: 10px;
+  background: var(--q-panel-2);
+  object-fit: contain;
+}
+
+.photo-cleanup-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.photo-cleanup-confirm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--q-mute);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.photo-cleanup-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .photo-cleanup-thumb {
+    width: 56px;
+    height: 56px;
+  }
+
+  .photo-cleanup-confirm-actions {
+    justify-content: stretch;
+  }
+}

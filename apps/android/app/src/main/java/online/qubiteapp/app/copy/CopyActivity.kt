@@ -115,8 +115,6 @@ class CopyActivity : ComponentActivity() {
         catch (_: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
     }
     private fun start() {
-        // Первый раз копию начал сам — дальше она идёт сама, пока не выключат.
-        if (!settings.asked) { settings.auto = true; auto = true }
         // Без последнего разрешения Android вырезает из снимков место съёмки.
         extras.launch(listOfNotNull(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null, Manifest.permission.ACCESS_MEDIA_LOCATION).toTypedArray())
     }
@@ -220,7 +218,7 @@ class CopyActivity : ComponentActivity() {
         fun changed(change: () -> Unit) { change(); CopyJobs.watch(this) }
         Column {
             QText("Когда", QText.window, c.ink, Modifier.padding(bottom = 8.dp))
-            QSwitch("Сама", "После новых снимков и раз в несколько часов", auto) { auto = it; changed { settings.auto = it } }
+            QSwitch("Копировать новые фото и видео сама", "Камера и новые снимки — в фоне, на Диск и без дублей", auto) { auto = it; CopyJobs.setAuto(this, it) }
             QSwitch("И по мобильной сети", "Иначе — только по Wi‑Fi", mobile) { mobile = it; changed { settings.mobile = it } }
             QSwitch("Сама — только на зарядке", null, charging) { charging = it; changed { settings.charging = it } }
         }

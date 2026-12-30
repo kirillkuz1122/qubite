@@ -70,7 +70,7 @@ class Solve private constructor(private val given: List<String>, private val ste
             }
             return try {
                 val got = Expr.parse(marked, vars.keys).measure(vars)
-                if (got.value.isNaN()) null else "$clean = ${amount(got)}"
+                if (!got.value.isFinite()) null else "$clean = ${amount(got)}"
             } catch (_: ExprError) { null }
         }
 

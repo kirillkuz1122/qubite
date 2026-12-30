@@ -76,15 +76,21 @@ class PhoneCopyTest : ServerTest() {
         assumeTrue(server()); assumeTrue("нет доступа к файлам", Phone.allowed(app))
         clean()
         enter(Person("kirill@qubite.test")); put("DCIM/Camera/IMG_7.jpg", 9_000_000, 7); put("Download/Проверка копии/книга.pdf", 4_000_000, 8)
-        ActivityScenario.launch(CopyActivity::class.java).use {
-            told(name.methodName) {
-                checkNotNull(see("Что копировать", 30_000)) { "не посмотрел телефон" }
-                shoot("c1-kopiya")
-                press("Скопировать")
-                shoot("c2-idet", 300)
-                checkNotNull(see("Всё на Диске", 90_000)) { "не докопировал" }
-                shoot("c3-gotovo")
+        val settings = CopySettings(app); settings.auto = false; CopyJobs.watch(app)
+        try {
+            ActivityScenario.launch(CopyActivity::class.java).use {
+                told(name.methodName) {
+                    checkNotNull(see("Что копировать", 30_000)) { "не посмотрел телефон" }
+                    shoot("c1-kopiya")
+                    press("Скопировать")
+                    shoot("c2-idet", 300)
+                    checkNotNull(see("Всё на Диске", 90_000)) { "не докопировал" }
+                    assertFalse("ручная копия не включает автокопию", settings.auto)
+                    shoot("c3-gotovo")
+                }
             }
+        } finally {
+            settings.auto = false; CopyJobs.watch(app)
         }
     }
 }

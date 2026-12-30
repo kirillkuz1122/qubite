@@ -39,8 +39,6 @@ class CopySettings(context: Context) {
     var last: Long get() = prefs.getLong("last", 0); set(v) = prefs.edit { putLong("last", v) }
     /** Когда напоминали, что копия стоит. */
     var told: Long get() = prefs.getLong("told", 0); set(v) = prefs.edit { putLong("told", v) }
-    /** Человек ещё не решал, копировать ли самой. */
-    val asked get() = prefs.contains("auto")
 }
 
 /** Копия телефона на Диске: обойти файлы и отнести те, которых там ещё нет. В обратную сторону ничего не удаляет. */
@@ -93,9 +91,12 @@ object Copier {
     /** Папка этого телефона на Диске, если копия уже начиналась. */
     fun folder(context: Context): String? = ledger(context)?.get(Ledger.ROOT)
 
-    /** Коротко для страницы «Диск»: `DeviceState['copy']` из apps/web/src/app/android.ts. */
+    /** Коротко для сайта: `DeviceState['copy']` из apps/web/src/app/android.ts и `PhotoCopyState` из apps/web/src/app/photos/backup.ts. */
     fun brief(context: Context): JSONObject = current.value.let { now ->
-        JSONObject().put("going", now.step == Step.Copying || now.step == Step.Returning).put("part", now.part.toDouble()).put("stop", now.stop?.say ?: JSONObject.NULL).put("last", CopySettings(context).last)
+        val settings = CopySettings(context)
+        JSONObject().put("going", now.step == Step.Copying || now.step == Step.Returning).put("part", now.part.toDouble()).put("stop", now.stop?.say ?: JSONObject.NULL)
+            .put("last", settings.last).put("auto", settings.auto).put("allowed", Phone.allowed(context)).put("mobile", settings.mobile)
+            .put("wait", now.stop?.wait == true).put("failed", now.failed).put("fresh", now.fresh)
     }
 
     /** Посмотреть, что есть в телефоне, ничего не отправляя. */
