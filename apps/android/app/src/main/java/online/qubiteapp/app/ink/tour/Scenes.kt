@@ -374,14 +374,21 @@ object Scenes {
 
     // ------------------------------------------------------------ учиться
 
+    private val ASK_MENU = listOf(DotIcons.Check to "Реши", DotIcons.Eye to "Проверь", DotIcons.Learn to "Подскажи", DotIcons.Talk to "Объясни")
     val ask = Scene {
-        val text = word("2х + 6 = 14", 94f, 104f, 12.5f, most = 152f); val area = text.box.inflate(8f); val a = word("2х = 8", 252f, 104f, 13f, most = 96f); val b = word("х = 4", 252f, 134f, 13f, most = 80f)
-        val pen = Trip(REST, .5f); pen.go(o(46, 46)); val tap = pen.tap(); pen.go(o(330, 170), .7f); val come = Span(tap.from + .2f, tap.from + .7f); val first = Span(come.to + .7f, come.to + 1.5f); val second = Span(first.to + .2f, first.to + .9f); seconds = second.to + 1.8f
+        val text = word("2х + 6 = 14", 94f, 114f, 12.5f, most = 152f); val area = text.box.inflate(8f); val a = word("2х = 8", 252f, 104f, 13f, most = 96f); val b = word("х = 4", 252f, 134f, 13f, most = 80f)
+        val anchor = o(45, 17); val pen = Trip(REST, .4f); pen.go(anchor); val hold = pen.hold(.45f); val slide = pen.drag(Stage.item(anchor, 0), .55f); val pick = pen.hold(.2f)
+        pen.go(o(330, 170), .6f); val come = Span(pick.to + .1f, pick.to + .6f); val first = Span(come.to + .6f, come.to + 1.4f); val second = Span(first.to + .2f, first.to + .9f); seconds = second.to + 1.6f
         return@Scene {
-            write(text); frame(area, knobs = false); panel(Rect(18f, 34f, 170f, 58f)); val press = Span(tap.from, tap.to + .1f).seen(t, .08f)
-            button("Реши", Rect(22f, 38f, 64f, 54f), true, press); button("Проверь", Rect(66f, 38f, 114f, 54f)); button("Подскажи", Rect(116f, 38f, 166f, 54f))
+            write(text); frame(area, knobs = false); panel(Rect(18f, 6f, 178f, 28f))
+            val press = Span(hold.from, slide.from).seen(t, .08f)
+            button("Нейт", Rect(22f, 9f, 68f, 25f), true, press)
+            listOf(DotIcons.Text, DotIcons.Copy, DotIcons.Steady, DotIcons.Trash, DotIcons.More).forEachIndexed { i, dots ->
+                icon(dots, o(82f + i * 20f, 17f), false, 1f, if (dots === DotIcons.Trash) c.redInk else null)
+            }
+            menu(anchor, ASK_MENU, if (t >= slide.from + .2f) 0 else -1, Span(hold.from + .25f, pick.to + .08f).seen(t))
             val x = mix(140f, 0f, come.soft(t)); moved(o(x, 0f)) { panel(Rect(194f, 8f, 312f, 150f)); neit(o(220, 52), 2f, t > second.to); label(if (t < first.from) "Думаю…" else "Смотри:", o(238, 40), c.mute, 9f, center = false); write(a, first.even(t), blue); write(b, second.even(t), orange, 2.1f) }
-            ring(pen.where(tap.from), tap.from); pen(pen); note("обвели — выбрали, что нужно", .2f, tap.to + .3f); note("Нейт отвечает рядом", first.from - .4f, seconds - .2f)
+            pen(pen); note("обвели — зажали «Нейт» и выбрали", .2f, pick.to + .3f); note("Нейт отвечает рядом", first.from - .4f, seconds - .2f)
         }
     }
 

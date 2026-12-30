@@ -30,7 +30,16 @@ class StageTest : TabletTest() {
         assertEquals(3, easel.feed("}").shapes.size)
         val end = (easel.feed("line(a, b);").shapes.single() as Shape.Line).points; assertEquals(400f, end[end.size - 2], .5f)
         assertTrue("одна строка с ошибкой", easel.feed("nothing(1);").error.contains("nothing")); assertEquals("не мешает следующей", 1, easel.feed("circle(a, 40, {fill: orange});").shapes.size)
-        assertEquals("ни сети, ни таймеров, ни моста", 1, easel.feed("if ([typeof fetch, typeof XMLHttpRequest, typeof setTimeout, typeof window, typeof Android].every(t => t === 'undefined')) circle(a, 9);").shapes.size)
+        // Как в Artist.picture, завершаем поток после if, который ещё может получить else.
+        val pending = easel.feed("if ([typeof fetch, typeof XMLHttpRequest, typeof setTimeout, typeof window, typeof Android].every(t => t === 'undefined')) circle(a, 9);")
+        assertEquals("", pending.error)
+        assertTrue("ждёт возможного else", pending.shapes.isEmpty())
+        val finished = easel.feed(null)
+        assertEquals("", finished.error)
+        assertEquals("ни сети, ни таймеров, ни моста", 1, finished.shapes.size)
+        assertEquals(0, easel.feed("if (false) circle(a, 9);").shapes.size)
+        assertEquals(0, easel.feed("else circle(a, 10);").shapes.size)
+        assertEquals("выполнилась ветка else", 1, easel.feed(null).shapes.size)
         assertEquals("программа не ответила", easel.feed("while (true) {}").error); assertEquals(0, easel.feed("line(a, b);").shapes.size)
         checkNotNull(Easel.open(app)) { "вторая не открылась" }.use { assertEquals(1, it.feed("line([0, 0], [50, 50]);").shapes.size) }
     } }

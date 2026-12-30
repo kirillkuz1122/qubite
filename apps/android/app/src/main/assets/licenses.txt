@@ -8,6 +8,7 @@ Copyright Allient. Apache License 2.0.
 (файлы ink/engine/*). В каждом файле сказано, что изменено.
 
 AndroidX (Jetpack Ink, Compose, WorkManager, WebKit, JavaScriptEngine), Guava, Kotlin, OkHttp — Apache License 2.0.
+TinyASR (https://github.com/dkaraush/tinyasr, модели https://huggingface.co/TelegramMessenger/TinyASR) — Telegram / dkaraush, Apache License 2.0. Локальное распознавание речи на устройстве.
 ML Kit Digital Ink Recognition — условия Google APIs (https://developers.google.com/ml-kit/terms).
 
 Fira Code — Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode).

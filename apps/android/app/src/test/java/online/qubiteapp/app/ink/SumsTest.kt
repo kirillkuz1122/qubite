@@ -31,6 +31,9 @@ class SumsTest {
         '+' to listOf(listOf(0f to -.5f, .6f to -.5f), listOf(.3f to -.8f, .3f to -.2f)), '×' to listOf(listOf(.05f to -.7f, .45f to -.25f), listOf(.45f to -.7f, .05f to -.25f)),
         '−' to listOf(listOf(0f to -.5f, .6f to -.5f)), '=' to listOf(listOf(0f to -.62f, .6f to -.62f), listOf(0f to -.36f, .6f to -.36f)), ',' to listOf(listOf(.1f to -.1f, .02f to .22f)), '·' to listOf(listOf(.05f to -.5f, .08f to -.47f)),
         ':' to listOf(listOf(.05f to -.7f, .08f to -.68f), listOf(.05f to -.25f, .08f to -.23f)),
+        '(' to listOf(listOf(.35f to -1f, .1f to -.7f, .1f to -.3f, .35f to 0f)),
+        ')' to listOf(listOf(.1f to -1f, .35f to -.7f, .35f to -.3f, .1f to 0f)),
+        '/' to listOf(listOf(.55f to -1f, .05f to 0f)),
     )
     private fun sign(c: Char, size: Float, shake: Random, tilt: Float = 0f): List<InkStroke> = shapes.getValue(c).map { line ->
         val dense = ArrayList<Pair<Float, Float>>(); for (i in 0 until line.lastIndex) for (k in 0 until 6) dense += line[i].first + (line[i + 1].first - line[i].first) * k / 6 to line[i].second + (line[i + 1].second - line[i].second) * k / 6; dense += line.last()
@@ -168,5 +171,218 @@ class SumsTest {
         for (nonGraph in listOf("y = 5", "5x + 2 = 0", "2 + 2 = 4", "F = m·a", "S = 5·3", "x = 5")) {
             assertNull(nonGraph, Count.plottable(nonGraph))
         }
+    }
+
+    /** Снимок владельца 30.12.2026: вертикальные дроби «4/2 =» и «(4+1)/2 =» одна под другой. */
+    @Test fun verticalFractionsAreFoundAndCalculated() {
+        fun bar(left: Float, right: Float, y: Float, born: Long): InkStroke {
+            val pts = FloatArray(12 * 4) { i ->
+                val k = i / 4
+                when (i % 4) {
+                    0 -> left + (right - left) * k / 11f
+                    1 -> y
+                    2 -> .5f
+                    else -> k * 8f
+                }
+            }
+            return InkStroke(PenKind.Pen, 0, 2f, pts).at(Place(born = born))
+        }
+
+        fun fraction(num: String, den: String, x0: Float, barY: Float, seed: Int, baseBorn: Long): Pair<List<InkStroke>, List<InkStroke>> {
+            val numRow = row(num, 30f, seed, x0 = x0, y0 = barY - 10f)
+            val denRow = row(den, 30f, seed + 1, x0 = x0, y0 = barY + 42f)
+            val numBox = numRow.box()!!
+            val denBox = denRow.box()!!
+            val wide = maxOf(numBox.width, denBox.width)
+            val shiftNum = (wide - numBox.width) / 2f
+            val shiftDen = (wide - denBox.width) / 2f
+            val shiftedNum = numRow.mapIndexed { i, s -> s.turned(Turn.move(shiftNum, 0f)).at(Place(born = baseBorn + i * 100L)) }
+            val shiftedDen = denRow.mapIndexed { i, s -> s.turned(Turn.move(shiftDen, 0f)).at(Place(born = baseBorn + 2_000L + i * 100L)) }
+            val lineBar = bar(x0 - 6f, x0 + wide + 6f, barY, baseBorn + 1_000L)
+            val eq = row("=", 30f, seed + 2, x0 = x0 + wide + 18f, y0 = barY + 15f).mapIndexed { i, s -> s.at(Place(born = baseBorn + 4_000L + i * 100L)) }
+            return (shiftedNum + lineBar + shiftedDen) to eq
+        }
+
+        val sums = Sums(hand, emptyMap())
+        val (topBody, topEq) = fraction("4", "2", x0 = 150f, barY = 200f, seed = 21, baseBorn = 10_000L)
+        val (botBody, botEq) = fraction("4+1", "2", x0 = 150f, barY = 390f, seed = 31, baseBorn = 20_000L)
+        val sheet = topBody + topEq + botBody + botEq
+
+        val gotTop = Sums.before(topEq, sheet)
+        assertEquals("верхняя дробь собрана целиком", topBody.map { it.id }.toSet(), gotTop.map { it.id }.toSet())
+        val readTop = sums.read(gotTop) { Count.answer(it) }
+        assertEquals("4/2 = 2", "2", readTop?.meaning)
+
+        val gotBot = Sums.before(botEq, sheet)
+        assertEquals("нижняя дробь собрана целиком и не цепляет верхнюю", botBody.map { it.id }.toSet(), gotBot.map { it.id }.toSet())
+        val readBot = sums.read(gotBot) { Count.answer(it) }
+        assertEquals("(4+1)/2 = 2,5", "2,5", readBot?.meaning)
+
+        // Составной пример: число + дробь («1 + (4+1)/2 = 3,5») и дробь + число («(4+1)/2 + 3 = 5,5»).
+        val prefix = row("1+", 30f, 41, x0 = 80f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 1_000L + i * 100L)) }
+        val compoundLeft = prefix + botBody + botEq
+        val gotLeft = Sums.before(botEq, compoundLeft)
+        assertEquals("1 + (4+1)/2 = 3,5", "3,5", sums.read(gotLeft) { Count.answer(it) }?.meaning)
+
+        val suffix = row("+3", 30f, 42, x0 = botBody.box()!!.right + 16f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 26_000L + i * 100L)) }
+        val endEq = row("=", 30f, 43, x0 = suffix.box()!!.right + 14f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 28_000L + i * 100L)) }
+        val gotRight = Sums.before(endEq, botBody + suffix + endEq)
+        assertEquals("(4+1)/2 + 3 = 5,5", "5,5", sums.read(gotRight) { Count.answer(it) }?.meaning)
+
+        // Деление на вертикальную дробь: «8 : (4/2) = 4», а не «(8:4)/2 = 1».
+        val divLeft = row("8:", 30f, 44, x0 = 104f, y0 = 215f).mapIndexed { i, s -> s.at(Place(born = 1_000L + i * 100L)) }
+        val gotDiv = Sums.before(topEq, divLeft + topBody + topEq)
+        assertEquals("8 : (4/2) = 4", "4", sums.read(gotDiv) { Count.answer(it) }?.meaning)
+
+        // Обычное вычитание между плотными строками не цепляет соседние цифры как числитель/знаменатель.
+        val denseAbove = row("99999", 30f, 45, x0 = 100f, y0 = 350f)
+        val denseMid = row("12−5=", 30f, 46, x0 = 100f, y0 = 400f)
+        val denseBelow = row("88888", 30f, 47, x0 = 100f, y0 = 450f)
+        val denseMark = denseMid.takeLast(2)
+        val gotDense = Sums.before(denseMark, denseAbove + denseMid + denseBelow)
+        assertEquals("вычитание между плотными строками остаётся собой", denseMid.dropLast(2).map { it.id }.toSet(), gotDense.map { it.id }.toSet())
+        assertEquals("12 − 5 = 7", "7", sums.read(gotDense) { Count.answer(it) }?.meaning)
+
+        // Близкая посторонняя строка прямо над числителем настоящей дроби не цепляется к числителю.
+        val foreignOver = row("77", 30f, 48, x0 = 158f, y0 = 140f).mapIndexed { i, s -> s.at(Place(born = 500L + i * 50L)) }
+        val gotNear = Sums.before(topEq, foreignOver + topBody + topEq)
+        assertEquals("соседняя строка над числителем не попадает в дробь", topBody.map { it.id }.toSet(), gotNear.map { it.id }.toSet())
+        assertEquals("4/2 = 2 с соседней строкой выше", "2", sums.read(gotNear) { Count.answer(it) }?.meaning)
+
+        // Отрицательный знаменатель: дробная черта шириной ~48 px перед «−2» не принимается за «=».
+        val negNum = row("4", 30f, 49, x0 = 169f, y0 = 560f).mapIndexed { i, s -> s.at(Place(born = 31_000L + i * 100L)) }
+        val negBar = bar(154f, 202f, 576f, born = 32_000L)
+        val negDen = row("−2", 30f, 50, x0 = 158f, y0 = 618f).mapIndexed { i, s -> s.at(Place(born = 32_500L + i * 100L)) }
+        val negEq = row("=", 30f, 51, x0 = 218f, y0 = 590f).mapIndexed { i, s -> s.at(Place(born = 34_000L + i * 100L)) }
+        val negBody = negNum + negBar + negDen
+        val gotNeg = Sums.before(negEq, negBody + negEq)
+        assertEquals("4/(−2) = −2", "−2", sums.read(gotNeg) { Count.answer(it) }?.meaning)
+
+        // Деление на ноль в числителе вертикальной дроби «(5:0)/2 =» не подменяется на «(5:4)/2 = 0,625».
+        val zNum = row("5:0", 30f, 52, x0 = 148f, y0 = 700f).mapIndexed { i, s -> s.at(Place(born = 41_000L + i * 100L)) }
+        val zBar = bar(142f, 204f, 714f, born = 42_000L)
+        val zDen = row("2", 30f, 53, x0 = 165f, y0 = 758f).mapIndexed { i, s -> s.at(Place(born = 43_000L + i * 100L)) }
+        val zEq = row("=", 30f, 54, x0 = 218f, y0 = 728f).mapIndexed { i, s -> s.at(Place(born = 44_000L + i * 100L)) }
+        val gotZero = Sums.before(zEq, zNum + zBar + zDen + zEq)
+        assertNull("(5:0)/2 не даёт ответа", sums.read(gotZero) { Count.answer(it) })
+
+        // Компактная дробь: знаменатель всего в 5 px под чертой не принимается за «шапочку» цифры.
+        val cNum = row("4", 30f, 55, x0 = 107f, y0 = 890f).mapIndexed { i, s -> s.at(Place(born = 51_000L + i * 100L)) }
+        val cBar = bar(100f, 130f, 900f, born = 52_000L)
+        val cDen = row("2", 30f, 56, x0 = 107f, y0 = 935f).mapIndexed { i, s -> s.at(Place(born = 53_000L + i * 100L)) }
+        val cEq = row("=", 30f, 57, x0 = 148f, y0 = 915f).mapIndexed { i, s -> s.at(Place(born = 54_000L + i * 100L)) }
+        val gotCompact = Sums.before(cEq, cNum + cBar + cDen + cEq)
+        assertEquals("компактная 4/2 = 2", "2", sums.read(gotCompact) { Count.answer(it) }?.meaning)
+
+        // Вложенная вертикальная дробь в числителе: «(8/2)/2 = 2».
+        val inNum = row("8", 30f, 58, x0 = 160f, y0 = 1038f).mapIndexed { i, s -> s.at(Place(born = 61_000L + i * 100L)) }
+        val inBar = bar(150f, 194f, 1050f, born = 62_000L)
+        val inDen = row("2", 30f, 59, x0 = 160f, y0 = 1092f).mapIndexed { i, s -> s.at(Place(born = 63_000L + i * 100L)) }
+        val outBar = bar(140f, 204f, 1100f, born = 64_000L)
+        val outDen = row("2", 30f, 60, x0 = 160f, y0 = 1142f).mapIndexed { i, s -> s.at(Place(born = 65_000L + i * 100L)) }
+        val nestEq = row("=", 30f, 64, x0 = 220f, y0 = 1115f).mapIndexed { i, s -> s.at(Place(born = 66_000L + i * 100L)) }
+        val nestBody = inNum + inBar + inDen + outBar + outDen
+        val gotNest = Sums.before(nestEq, nestBody + nestEq)
+        assertEquals("вложенная дробь собрана целиком", nestBody.map { it.id }.toSet(), gotNest.map { it.id }.toSet())
+        assertEquals("(8/2)/2 = 2", "2", sums.read(gotNest) { Count.answer(it) }?.meaning)
+
+        // Близкий «+» сразу справа от дробной черты («4/2 + 3 = 5») не попадает в знаменатель.
+        val closeBarRight = topBody.box()!!.right
+        val closePlus3 = row("+3", 30f, 65, x0 = closeBarRight + 2f, y0 = 216f).mapIndexed { i, s -> s.at(Place(born = 71_000L + i * 100L)) }
+        val closeEq = row("=", 30f, 66, x0 = closePlus3.box()!!.right + 14f, y0 = 215f).mapIndexed { i, s -> s.at(Place(born = 73_000L + i * 100L)) }
+        val gotClosePlus = Sums.before(closeEq, topBody + closePlus3 + closeEq)
+        assertEquals("4/2 + 3 = 5", "5", sums.read(gotClosePlus) { Count.answer(it) }?.meaning)
+    }
+
+    /** Снимок владельца 30.12.2026: «5/0 =» и «5:0 =» не превращаются в «5/4 = 1,25», а «√((-1)²) = 1». */
+    @Test fun divisionByZeroAndRoofedRadical() {
+        val slashHand = Hand("01234567890123456789,=+×−()/".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
+        val sums = Sums(slashHand, emptyMap())
+        assertEquals("1", Count.answer("√((−1)²)="))
+        assertNull("5/0 не подменяется на 5/4", sums.read(row("5/0=", 30f, 61)) { Count.answer(it) })
+        assertNull("5:0 не подменяется на 5:4", sums.read(row("5:0=", 30f, 62)) { Count.answer(it) })
+        assertEquals("5/4 всё ещё считается", "1,25", sums.read(row("5/4=", 30f, 63)) { Count.answer(it) }?.meaning)
+
+        // Корень с длинной крышей: «√(16) = 4» и «√((-1)²) = 1».
+        fun radical(left: Float, right: Float, top: Float, bottom: Float, born: Long): InkStroke {
+            val mid = (top + bottom) * .55f
+            val valleyX = left + (bottom - top) * .28f
+            val peakX = left + (bottom - top) * .55f
+            val pts = listOf(
+                left to mid,
+                valleyX to bottom,
+                peakX to top,
+                right to top,
+            )
+            val dense = ArrayList<Pair<Float, Float>>()
+            for (i in 0 until pts.lastIndex) {
+                for (k in 0 until 6) {
+                    dense += pts[i].first + (pts[i + 1].first - pts[i].first) * k / 6f to
+                        pts[i].second + (pts[i + 1].second - pts[i].second) * k / 6f
+                }
+            }
+            dense += pts.last()
+            return InkStroke(
+                PenKind.Pen,
+                0,
+                2f,
+                FloatArray(dense.size * 4) { idx ->
+                    val (x, y) = dense[idx / 4]
+                    when (idx % 4) {
+                        0 -> x; 1 -> y; 2 -> .5f; else -> idx / 4 * 8f
+                    }
+                },
+            ).at(Place(born = born))
+        }
+
+        val inner16 = row("16", 30f, 71, x0 = 160f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 2_000L + i * 100L)) }
+        val rad16 = radical(left = 128f, right = inner16.box()!!.right + 10f, top = 262f, bottom = 304f, born = 1_000L)
+        val eq16 = row("=", 30f, 72, x0 = inner16.box()!!.right + 20f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 4_000L + i * 100L)) }
+        val got16 = Sums.before(eq16, listOf(rad16) + inner16 + eq16)
+        assertEquals("√(16) = 4", "4", sums.read(got16) { Count.answer(it) }?.meaning)
+
+        val base = row("(−1)", 30f, 81, x0 = 160f, y0 = 420f)
+        val exp2 = row("2", 16f, 82, x0 = base.box()!!.right + 2f, y0 = 398f)
+        val innerSq = (base + exp2).mapIndexed { i, s -> s.at(Place(born = 12_000L + i * 100L)) }
+        val radSq = radical(left = 124f, right = innerSq.box()!!.right + 8f, top = 378f, bottom = 424f, born = 11_000L)
+        val eqSq = row("=", 30f, 83, x0 = innerSq.box()!!.right + 20f, y0 = 420f).mapIndexed { i, s -> s.at(Place(born = 15_000L + i * 100L)) }
+        val gotSq = Sums.before(eqSq, listOf(radSq) + innerSq + eqSq)
+        assertEquals("√((-1)²) = 1", "1", sums.read(gotSq) { Count.answer(it) }?.meaning)
+
+        // Оператор «+» вплотную справа от крыши корня остаётся снаружи: «√(16) + 4 = 8».
+        val roofEnd = inner16.box()!!.right + 4f
+        val radClose = radical(left = 128f, right = roofEnd, top = 262f, bottom = 304f, born = 21_000L)
+        val plus4 = row("+4", 30f, 84, x0 = roofEnd + 2f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 23_000L + i * 100L)) }
+        val eqPlus = row("=", 30f, 85, x0 = plus4.box()!!.right + 16f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 25_000L + i * 100L)) }
+        val gotPlus = Sums.before(eqPlus, listOf(radClose) + inner16 + plus4 + eqPlus)
+        assertEquals("√(16) + 4 = 8", "8", sums.read(gotPlus) { Count.answer(it) }?.meaning)
+
+        // Запись с переменной и делением на ноль в одной строке («x = 5   5:0 =») не подменяется на «5·0 = 0».
+        val xHand = Hand(
+            ("01234567890123456789,=+×−()/".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }) +
+                ('x' to sign('×', 24f, Random(99))),
+            emptyList(),
+        )
+        val xSums = Sums(xHand, emptyMap())
+        val assign = row("×=5", 30f, 86, x0 = 100f, y0 = 520f)
+        val divZero = row("5:0=", 30f, 87, x0 = assign.box()!!.right + 42f, y0 = 520f)
+        val multiLine = (assign + divZero).mapIndexed { i, s -> s.at(Place(born = 31_000L + i * 100L)) }
+        assertNull(
+            "x = 5; 5:0 не даёт ложного ответа 0",
+            xSums.read(multiLine.dropLast(2), setOf('x'), whole = true) { Count.answer("$it=") },
+        )
+
+        // Длинная наклонная строка (~8,5°) не обрезается: Sums.before собирает все штрихи до начала выражения.
+        val flat = row("123456789+123456789=", 30f, 88, x0 = 100f, y0 = 640f)
+        val rad = Math.toRadians(8.5).toFloat()
+        val slanted = flat.map { it.turned(Turn(1f, rad, 0f, 0f)) }
+        val slantedBody = slanted.dropLast(2)
+        val slantedMark = slanted.takeLast(2)
+        val gotSlanted = Sums.before(slantedMark, slanted)
+        assertEquals(
+            "длинная наклонная строка сохраняет все операнды",
+            slantedBody.map { it.id }.toSet(),
+            gotSlanted.map { it.id }.toSet(),
+        )
     }
 }

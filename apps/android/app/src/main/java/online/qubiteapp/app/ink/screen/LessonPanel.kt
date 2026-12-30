@@ -61,6 +61,8 @@ import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.lesson.Timeline
+import online.qubiteapp.app.ink.lesson.TinyAsrEngine
+import online.qubiteapp.app.ink.lesson.TinyAsrModels
 import online.qubiteapp.app.ink.lesson.Transcript
 import online.qubiteapp.app.ink.model.InkGeometry
 import online.qubiteapp.app.ink.view.InkDocument
@@ -80,11 +82,15 @@ import online.qubiteapp.app.ui.SidePanel
 
 fun clock(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return if (s >= 3600) String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) else String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60) }
 
-/** «Урок»: записать, послушать прошлые, посмотреть, как писался конспект. */
+/** «Урок»: записать, послушать прошлые, настроить локальное распознавание речи (Telegram TinyASR). */
 @Composable
 fun ColumnScope.LessonTab(activity: EditorActivity, doc: InkDocument, lessons: List<Lesson>, play: (Lesson?) -> Unit, close: () -> Unit) = Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     val c = LocalColors.current
     val recording by LessonService.recording.collectAsState(); val problem by LessonService.problem.collectAsState()
+    val modelStatus by TinyAsrModels.status.collectAsState()
+    var lang by remember { mutableStateOf(TinyAsrModels.language(activity)) }
+    LaunchedEffect(Unit) { TinyAsrModels.refresh(activity) }
+
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { ok -> if (ok[Manifest.permission.RECORD_AUDIO] != false) { LessonService.start(activity, doc.id); close() } }
     fun start() {
         val need = listOfNotNull(Manifest.permission.RECORD_AUDIO, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null).filter { ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED }
@@ -92,29 +98,166 @@ fun ColumnScope.LessonTab(activity: EditorActivity, doc: InkDocument, lessons: L
     }
     when (recording?.notebook) {
         null -> QButton("Записать урок", ::start, Modifier.fillMaxWidth(), ButtonKind.Fill)
-        doc.id -> QText("Запись идёт. Пишите как обычно: потом каждая строка помнит, что в этот момент говорили.", QText.small, c.mute)
+        doc.id -> QText("Запись идёт. Речь расшифровывается на ходу, и Нейт уже знает, что говорили на уроке.", QText.small, c.mute)
         else -> QText("Сейчас записывается урок в другой тетради.", QText.small, c.mute)
     }
     problem?.let { QText(it, QText.small, c.redInk) }
-    if (recording == null) QText("Запись идёт и с погашенным экраном. Потом звук расшифруется сам. Предупредите тех, кого записываете.", QText.small, c.mute)
+    if (recording == null) QText("Запись идёт и с погашенным экраном. Предупредите тех, кого записываете.", QText.small, c.mute)
+
+    // --- Офлайн-распознавание речи на устройстве (Telegram TinyASR, ~34 МБ) ---
+    if (TinyAsrEngine.available) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.panel2).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QText("Распознавание на устройстве", QText.ui, c.ink)
+            when (val st = modelStatus) {
+                is TinyAsrModels.Status.Missing -> {
+                    QText("Модель Telegram TinyASR (${TinyAsrModels.SIZE_MB} МБ) расшифровывает урок в реальном времени без интернета — русский и английский в одном пакете.", QText.small, c.mute)
+                    QButton("Скачать модель (${TinyAsrModels.SIZE_MB} МБ)", {
+                        TinyAsrModels.download(activity.application as QubiteApp) { LessonService.notifyModelReady(activity) }
+                    }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+                }
+                is TinyAsrModels.Status.Downloading -> {
+                    QText(st.label, QText.small, c.mute)
+                    Thinking()
+                    QButton("Отменить", { TinyAsrModels.cancel() }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
+                }
+                is TinyAsrModels.Status.Ready -> {
+                    QText("Готово · русский и английский работают офлайн прямо во время записи.", QText.small, c.mute)
+                    Segmented(
+                        listOf("ru" to "Русский", "en" to "English"),
+                        lang,
+                        { next -> lang = next; LessonService.language(activity, next) },
+                        Modifier.fillMaxWidth(),
+                    )
+                    QButton("Удалить офлайн-модель", { TinyAsrModels.remove(activity) }, Modifier.fillMaxWidth(), ButtonKind.Quiet)
+                }
+                is TinyAsrModels.Status.Failed -> {
+                    QText(st.message, QText.small, c.redInk)
+                    QButton("Повторить загрузку", {
+                        TinyAsrModels.download(activity.application as QubiteApp) { LessonService.notifyModelReady(activity) }
+                    }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+                }
+            }
+        }
+    }
+
     for (lesson in lessons) SheetRow(DotIcons.Play, lesson.title, "${clock(lesson.length)}" + (if (lesson.marks.isEmpty()) "" else " · важных мест: ${lesson.marks.size}") + (if (lesson.said.isEmpty()) "" else " · есть текст"), { play(lesson); close() })
     SheetRow(DotIcons.Turn, "Повтор без звука", "Как писался конспект, паузы пропущены", { play(null); close() })
 }
 
-/** Пока идёт запись: время, «Важно» и «Закончить» — всегда под рукой. */
+/** Пока идёт запись: время, «Важно», живой «Текст» и «Закончить» — всегда под рукой. */
 @Composable
-fun RecordingBar(activity: EditorActivity, modifier: Modifier) {
+fun RecordingBar(activity: EditorActivity, liveOpen: Boolean, onLiveToggle: () -> Unit, modifier: Modifier) {
     val c = LocalColors.current; val now by LessonService.recording.collectAsState()
     val recording = now ?: return
     var time by remember { mutableLongStateOf(0L) }
     LaunchedEffect(recording.start) { while (true) { time = System.currentTimeMillis() - recording.start; delay(500) } }
+    val hasText = recording.said.isNotEmpty() || recording.partial.isNotBlank()
     FloatingPanel(modifier) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(if (time / 1000 % 2 == 0L) c.red else c.red.copy(alpha = .35f)))
             QText(clock(time), QText.ui, c.ink)
             QButton(if (recording.marks.isEmpty()) "Важно" else "Важно: ${recording.marks.size}", { LessonService.mark(activity) }, kind = ButtonKind.Quiet)
+            QButton(if (hasText) "Текст ·" else "Текст", onLiveToggle, kind = if (liveOpen) ButtonKind.Plain else ButtonKind.Quiet)
             QButton("Закончить", { LessonService.stop(activity) })
         }
+    }
+}
+
+/** Живая расшифровка прямо во время записи урока: текст бежит в реальном времени и сразу виден Нейту. */
+@Composable
+fun BoxScope.LiveLessonPanel(
+    activity: EditorActivity,
+    wide: Boolean,
+    sameNotebook: Boolean,
+    onAskNate: () -> Unit,
+    close: () -> Unit,
+) {
+    val c = LocalColors.current
+    val recording = LessonService.recording.collectAsState().value ?: return
+    val modelStatus by TinyAsrModels.status.collectAsState()
+    LaunchedEffect(Unit) { TinyAsrModels.refresh(activity) }
+
+    SidePanel(close, wide) {
+        Head("Урок · в эфире", close, "Закрыть живой текст")
+        if (TinyAsrEngine.available) {
+            Segmented(
+                listOf("ru" to "Русский", "en" to "English"),
+                recording.lang,
+                { next -> LessonService.language(activity, next) },
+                Modifier.fillMaxWidth(),
+            )
+        }
+        when (val st = modelStatus) {
+            is TinyAsrModels.Status.Missing -> if (TinyAsrEngine.available) {
+                QText("Скачай модель Telegram TinyASR (${TinyAsrModels.SIZE_MB} МБ), чтобы расшифровка шла прямо сейчас без сети.", QText.small, c.mute)
+                QButton("Скачать модель (${TinyAsrModels.SIZE_MB} МБ)", {
+                    TinyAsrModels.download(activity.application as QubiteApp) { LessonService.notifyModelReady(activity) }
+                }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+            }
+            is TinyAsrModels.Status.Downloading -> {
+                QText(st.label, QText.small, c.mute)
+                Thinking()
+            }
+            is TinyAsrModels.Status.Failed -> {
+                QText(st.message, QText.small, c.redInk)
+                QButton("Повторить загрузку", {
+                    TinyAsrModels.download(activity.application as QubiteApp) { LessonService.notifyModelReady(activity) }
+                }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+            }
+            is TinyAsrModels.Status.Ready -> {
+                QText(
+                    when {
+                        !recording.liveAsr -> "Запускаю распознавание…"
+                        sameNotebook -> "Слушаю офлайн (TinyASR) · Нейт уже видит этот текст."
+                        else -> "Слушаю офлайн (TinyASR) · запись идёт в другой тетради."
+                    },
+                    QText.small,
+                    c.mute,
+                )
+            }
+        }
+
+        val list = rememberLazyListState()
+        val total = recording.said.size + if (recording.partial.isNotBlank()) 1 else 0
+        LaunchedEffect(total, recording.partial) {
+            if (total > 0) list.animateScrollToItem(total - 1)
+        }
+        LazyColumn(Modifier.weight(1f, fill = wide), list, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (recording.said.isEmpty() && recording.partial.isBlank()) {
+                item {
+                    QText(
+                        if (recording.liveAsr) "Говорите или слушайте учителя — слова появятся здесь через пару секунд."
+                        else "После включения модели слова урока будут появляться здесь на ходу.",
+                        QText.small,
+                        c.mute,
+                        Modifier.padding(8.dp),
+                    )
+                }
+            }
+            itemsIndexed(recording.said) { _, one ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QText(clock(one.at), QText.micro, c.orangeInk, Modifier.width(40.dp))
+                    QText(one.text, QText.small, c.ink, Modifier.weight(1f))
+                }
+            }
+            if (recording.partial.isNotBlank()) {
+                item {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.panel2).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QText("…", QText.micro, c.orangeInk, Modifier.width(40.dp))
+                        QText(recording.partial, QText.small, c.mute, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        QButton(
+            if (sameNotebook) "Спросить Нейта об уроке" else "Открыть тетрадь урока",
+            onAskNate,
+            Modifier.fillMaxWidth(),
+            ButtonKind.Fill,
+        )
     }
 }
 
@@ -200,14 +343,23 @@ fun BoxScope.LessonText(activity: EditorActivity, doc: InkDocument, view: InkVie
     var tab by remember { mutableStateOf(if (lesson.summary != null) 1 else 0) }
     val progress by Transcript.progress.collectAsState(); val problem by Transcript.problem.collectAsState()
     val mine = progress?.takeIf { it.lesson == lesson.id }
+    val localReady = remember { TinyAsrEngine.available && TinyAsrModels.ready(activity) }
     SidePanel(close, wide) {
         Head(lesson.title, close, "Закрыть текст")
         Segmented(listOfNotNull(0 to "Текст", 1 to "Главное", if (lesson.marks.isEmpty()) null else 2 to "Важное"), tab, { tab = it }, Modifier.fillMaxWidth())
-        val done = lesson.said.size * 40_000L >= lesson.length
-        if (mine != null) { QText(if (mine.part >= 1f) "Составляю пересказ…" else "Расшифровываю: ${(mine.part * 100).toInt()}%", QText.small, c.mute); Thinking() }
-        else if (!done || (lesson.summary == null && lesson.text.length > 80)) {
+        val done = lesson.transcribed
+        if (mine != null) {
+            QText(
+                if (mine.part >= 1f) "Составляю пересказ…"
+                else if (localReady) "Расшифровываю на устройстве: ${(mine.part * 100).toInt()}%"
+                else "Расшифровываю: ${(mine.part * 100).toInt()}%",
+                QText.small,
+                c.mute,
+            )
+            Thinking()
+        } else if (!done || (lesson.summary == null && lesson.text.length > 80)) {
             problem?.let { QText(it, QText.small, c.redInk) }
-            QButton(if (lesson.said.isEmpty()) "Расшифровать" else "Продолжить расшифровку", { Transcript.start(activity.application as QubiteApp, doc.id, lesson) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+            QButton(if (lesson.said.isEmpty()) "Расшифровать" else if (!done) "Продолжить расшифровку" else "Составить пересказ", { Transcript.start(activity.application as QubiteApp, doc.id, lesson) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
         }
         when (tab) {
             0 -> {

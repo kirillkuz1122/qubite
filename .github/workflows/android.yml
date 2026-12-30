@@ -49,6 +49,12 @@ jobs:
         env:
           KEY: ${{ secrets.ANDROID_KEYSTORE }}
         run: printf '%s' "$KEY" | base64 -d > release.jks
+      - uses: actions/cache@v4
+        with:
+          path: apps/android/app/src/main/jniLibs
+          key: tinyasr-jni-v1-${{ hashFiles('apps/android/native/tinyasr/build-android.sh', 'apps/android/native/tinyasr/tinyasr_jni.c') }}
+      - name: Нативный движок речи (TinyASR)
+        run: bash native/tinyasr/build-android.sh arm64-v8a x86_64
       - name: Тесты
         run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: APK
