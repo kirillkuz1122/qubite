@@ -37,10 +37,21 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
 
     private class Sign(val text: String, val cost: Float)
     private class Way(val text: String, val cost: Float, val box: Box?)
-    private class Fraction(val bar: InkStroke, val above: List<InkStroke>, val below: List<InkStroke>, val box: Box)
+    private sealed class Container(val box: Box) {
+        abstract fun allStrokes(): List<InkStroke>
+        abstract fun frameStrokes(): List<InkStroke>
+        class Frac(val bar: InkStroke, val above: List<InkStroke>, val below: List<InkStroke>, box: Box) : Container(box) {
+            override fun allStrokes() = above + below + bar
+            override fun frameStrokes() = listOf(bar)
+        }
+        class Rad(val mark: InkStroke, val inside: List<InkStroke>, box: Box) : Container(box) {
+            override fun allStrokes() = inside + mark
+            override fun frameStrokes() = listOf(mark)
+        }
+    }
     private sealed class Piece {
         class One(val stroke: InkStroke) : Piece()
-        class Frac(val box: Box, val signs: List<Sign>) : Piece()
+        class Group(val box: Box, val signs: List<Sign>) : Piece()
     }
 
     /** [meaning] — что значит запись, null — бессмыслица. [names] — буквы, которые уже что-то значат: `x`. [whole] — запись целиком: после «=» есть ответ. */
@@ -68,6 +79,11 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         if (depth == 0) guesses = foundGuesses
         val fit = best.mapNotNull { way -> meaning(way.text)?.let { way to it } }
         val (way, means) = fit.firstOrNull() ?: return Outcome(null, foundGuesses)
+        // Если более вероятный разбор — деление на ноль («5/0», «5:0») или корень из отрицательного,
+        // нельзя молча подменять его худшим вариантом вроде «5/4 = 1,25».
+        if (best.any { it.cost < way.cost && isUndefinedMath(it.text, names) }) {
+            return Outcome(null, foundGuesses)
+        }
         val unitLen = way.text.count { it != '(' && it != ')' }.coerceAtLeast(1)
         if (way.cost / unitLen > POOR) return Outcome(null, foundGuesses)
         return Outcome(
@@ -81,9 +97,9 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         )
     }
 
-    /** Лучшие прочтения штрихов (с учётом вертикальных дробей числитель/знаменатель). */
+    /** Лучшие прочтения штрихов (с учётом вертикальных дробей числитель/знаменатель и корня с крышей √(…)). */
     private fun decodeWays(strokes: List<InkStroke>, names: Set<Char>, whole: Boolean, depth: Int): List<Way> {
-        val rawFracs = if (depth < 3) extractFractions(strokes) else emptyList()
+        val rawContainers = if (depth < 3) extractContainers(strokes) else emptyList()
         val nameSet = names.mapTo(HashSet()) { it.toString() }
         fun validPart(text: String): Boolean {
             val t = text.trim()
@@ -101,41 +117,54 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             }
         }
 
-        val resolved = ArrayList<Pair<Fraction, List<Sign>>>()
-        for (frac in rawFracs) {
-            val nums = decodeWays(frac.above, names, whole = false, depth = depth + 1)
-                .filter { validPart(it.text) }
-                .take(4)
-            val dens = decodeWays(frac.below, names, whole = false, depth = depth + 1)
-                .filter { validPart(it.text) }
-                .take(4)
-            if (nums.isEmpty() || dens.isEmpty()) continue
-            val combo = ArrayList<Sign>()
-            for (n in nums) {
-                for (d in dens) {
-                    val text = "(${n.text})/(${d.text})"
-                    combo += Sign(text, n.cost + d.cost)
+        val resolved = ArrayList<Pair<Container, List<Sign>>>()
+        for (container in rawContainers) {
+            when (container) {
+                is Container.Frac -> {
+                    val nums = decodeWays(container.above, names, whole = false, depth = depth + 1)
+                        .filter { validPart(it.text) }
+                        .take(4)
+                    val dens = decodeWays(container.below, names, whole = false, depth = depth + 1)
+                        .filter { validPart(it.text) }
+                        .take(4)
+                    if (nums.isEmpty() || dens.isEmpty()) continue
+                    val combo = ArrayList<Sign>()
+                    for (n in nums) {
+                        for (d in dens) {
+                            combo += Sign("(${n.text})/(${d.text})", n.cost + d.cost)
+                        }
+                    }
+                    resolved += container to combo.sortedBy { it.cost }.distinctBy { it.text }.take(8)
+                }
+                is Container.Rad -> {
+                    val inner = decodeWays(container.inside, names, whole = false, depth = depth + 1)
+                        .filter { validPart(it.text) }
+                        .take(4)
+                    if (inner.isEmpty()) continue
+                    val signs = inner.map { Sign("√(${it.text})", it.cost + .12f) }
+                    resolved += container to signs
                 }
             }
-            resolved += frac to combo.sortedBy { it.cost }.distinctBy { it.text }.take(8)
         }
 
         val claimed = HashSet<InkStroke>()
-        for ((f, _) in resolved) {
-            claimed += f.bar; claimed += f.above; claimed += f.below
+        val frames = HashSet<InkStroke>()
+        for ((c, _) in resolved) {
+            claimed += c.allStrokes()
+            frames += c.frameStrokes()
         }
         val rest = strokes.filter { it !in claimed }
 
-        // Всё выражение — одна дробь (например «4/2» или «(4+1)/2»).
+        // Всё выражение — одна дробь или один корень с крышей (например «4/2», «(4+1)/2», «√((-1)²)»).
         if (rest.isEmpty() && resolved.size == 1) {
-            val (f, signs) = resolved[0]
-            return signs.map { Way(it.text, it.cost, f.box) }
+            val (c, signs) = resolved[0]
+            return signs.map { Way(it.text, it.cost, c.box) }
         }
 
         val pieces = buildPieces(rest, resolved)
         val m = pieces.size
         if (m == 0) return emptyList()
-        val sampleStrokes = strokes.filter { s -> resolved.none { it.first.bar === s } }.ifEmpty { strokes }
+        val sampleStrokes = strokes.filter { it !in frames }.ifEmpty { strokes }
         val sampleBoxes = sampleStrokes.map { it.tight }
         val tallest = sampleBoxes.maxOf { it.height }
         // Одно тире или подчёркивание: ни у одного штриха нет высоты, мерить строку нечем.
@@ -146,14 +175,14 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
         // Строка бывает наклонной: верх и низ у каждого места свои — по ближним высоким знакам.
         fun level(at: Float, of: (Box) -> Float): Float { var sum = 0f; var weight = 0f; for (b in tall) { val d = (at - b.cx) / (high * 2); val w = exp(-d * d) + 1e-6f; sum += w * of(b); weight += w }; return sum / weight }
-        val pieceBoxes = pieces.map { when (it) { is Piece.One -> it.stroke.tight; is Piece.Frac -> it.box } }
+        val pieceBoxes = pieces.map { when (it) { is Piece.One -> it.stroke.tight; is Piece.Group -> it.box } }
         // Самый широкий просвет строки, в ростах цифры: записи разделяет он, а не случайная щель между цифрами.
         var wide = 0f; run { var right = Float.MAX_VALUE; for (b in pieceBoxes.sortedBy { it.left }) { wide = max(wide, (b.left - right) / high); right = if (right == Float.MAX_VALUE) b.right else max(right, b.right) } }
         val ways = Array(m + 1) { ArrayList<Way>() }; ways[0] += Way("", 0f, null)
         for (from in 0 until m) {
             if (ways[from].size > BEAM) { val best = ways[from].sortedBy { it.cost }.take(BEAM); ways[from].clear(); ways[from] += best }
             when (val head = pieces[from]) {
-                is Piece.Frac -> {
+                is Piece.Group -> {
                     val box = head.box
                     for (way in ways[from]) {
                         val over = way.box?.let { ((it.right - box.left) / min(it.width, box.width).coerceAtLeast(high * .1f)).coerceIn(0f, 1f) } ?: 0f
@@ -195,10 +224,10 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         return ways[m].sortedBy { it.cost }.distinctBy { it.text }.take(CHOICE)
     }
 
-    /** Объединяет обычные штрихи и целые дроби в общий порядок слева направо. */
-    private fun buildPieces(rest: List<InkStroke>, fracs: List<Pair<Fraction, List<Sign>>>): List<Piece> {
-        if (fracs.isEmpty()) return order(rest).map { Piece.One(it) }
-        class Bucket(var left: Float, var right: Float, val strokes: ArrayList<Int> = ArrayList(), val frac: Piece.Frac? = null)
+    /** Объединяет обычные штрихи и 2D-блоки (дроби, корни с крышей) в общий порядок слева направо. */
+    private fun buildPieces(rest: List<InkStroke>, groups: List<Pair<Container, List<Sign>>>): List<Piece> {
+        if (groups.isEmpty()) return order(rest).map { Piece.One(it) }
+        class Bucket(var left: Float, var right: Float, val strokes: ArrayList<Int> = ArrayList(), val group: Piece.Group? = null)
         val buckets = ArrayList<Bucket>()
         for (n in rest.indices.sortedBy { rest[it].tight.left }) {
             val b = rest[n].tight; val last = buckets.lastOrNull()
@@ -208,20 +237,21 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                 buckets += Bucket(b.left, b.right).also { it.strokes += n }
             }
         }
-        for ((f, signs) in fracs) {
-            buckets += Bucket(f.box.left, f.box.right, frac = Piece.Frac(f.box, signs))
+        for ((c, signs) in groups) {
+            buckets += Bucket(c.box.left, c.box.right, group = Piece.Group(c.box, signs))
         }
         return buckets.sortedBy { it.left }.flatMap { bucket ->
-            if (bucket.frac != null) listOf(bucket.frac) else bucket.strokes.sorted().map { Piece.One(rest[it]) }
+            if (bucket.group != null) listOf(bucket.group) else bucket.strokes.sorted().map { Piece.One(rest[it]) }
         }
     }
 
     /**
-     * Ищет вертикальные дроби в наборе штрихов: горизонтальная черта без пересечения поперёк,
-     * а строго над ней и под ней лежат штрихи числителя и знаменателя.
+     * Ищет 2D-конструкции верхнего уровня: корни с крышей «√(…)» и вертикальные дроби «(…)/(…)».
+     * Более крупные контейнеры разбираются первыми, чтобы вложенные (например дробь под корнем)
+     * достались рекурсивному проходу.
      */
-    private fun extractFractions(strokes: List<InkStroke>): List<Fraction> {
-        if (strokes.size < 3) return emptyList()
+    private fun extractContainers(strokes: List<InkStroke>): List<Container> {
+        if (strokes.size < 2) return emptyList()
         val eqStrokes = HashSet<InkStroke>()
         for (i in 1 until strokes.size) {
             if (equals(strokes[i - 1], strokes[i])) { eqStrokes += strokes[i - 1]; eqStrokes += strokes[i] }
@@ -229,25 +259,75 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         val heights = strokes.map { it.tight.height }.filter { it > 0f }.sorted()
         val refH = heights.getOrNull(heights.size / 2)?.coerceAtLeast(1f) ?: return emptyList()
 
-        val bars = strokes.filter { s ->
-            s !in eqStrokes && isFractionBar(s) && s.tight.width >= refH * .55f && !isCrossed(s, strokes, refH)
-        }.sortedByDescending { it.tight.width }
-        if (bars.isEmpty()) return emptyList()
+        val candidates = ArrayList<Pair<Float, () -> Container?>>()
+
+        // 1. Корни с горизонтальной крышей «√(…)».
+        for (s in strokes) {
+            if (s in eqStrokes) continue
+            val roof = radicalRoof(s) ?: continue
+            val inside = radicalInside(s, roof, strokes)
+            if (inside.isEmpty()) continue
+            val box = (inside + s).map { it.tight }.reduce(Box::union)
+            candidates += (box.width * box.height) to { Container.Rad(s, inside, box) }
+        }
+
+        // 2. Вертикальные дроби «(…)/(…)».
+        if (strokes.size >= 3) {
+            for (s in strokes) {
+                if (s in eqStrokes || !isFractionBar(s) || s.tight.width < refH * .55f || isCrossed(s, strokes, refH)) continue
+                val (above, below) = fractionParts(s, strokes.filter { it !== s }, refH)
+                if (above.isEmpty() || below.isEmpty()) continue
+                val box = (above + below + s).map { it.tight }.reduce(Box::union)
+                candidates += (box.width * box.height) to { Container.Frac(s, above, below, box) }
+            }
+        }
+        if (candidates.isEmpty()) return emptyList()
 
         val claimed = HashSet<InkStroke>()
-        val found = ArrayList<Fraction>()
-        for (bar in bars) {
-            if (bar in claimed) continue
-            val (above, below) = fractionParts(bar, strokes.filter { it !== bar && it !in claimed }, refH)
-            if (above.isEmpty() || below.isEmpty()) continue
-            val aboveSet = above.toHashSet(); val belowSet = below.toHashSet()
-            val orderedAbove = strokes.filter { it in aboveSet }
-            val orderedBelow = strokes.filter { it in belowSet }
-            val box = (orderedAbove + orderedBelow + bar).map { it.tight }.reduce(Box::union)
-            found += Fraction(bar, orderedAbove, orderedBelow, box)
-            claimed += bar; claimed += aboveSet; claimed += belowSet
+        val found = ArrayList<Container>()
+        for ((_, make) in candidates.sortedByDescending { it.first }) {
+            val raw = make() ?: continue
+            if (raw.frameStrokes().any { it in claimed }) continue
+            val free = strokes.filter { it !in claimed }
+            val container: Container? = when (raw) {
+                is Container.Rad -> {
+                    val roof = radicalRoof(raw.mark) ?: continue
+                    val inside = radicalInside(raw.mark, roof, free).toHashSet()
+                    if (inside.isEmpty()) null else {
+                        val ordered = strokes.filter { it in inside }
+                        Container.Rad(raw.mark, ordered, (ordered + raw.mark).map { it.tight }.reduce(Box::union))
+                    }
+                }
+                is Container.Frac -> {
+                    val (above, below) = fractionParts(raw.bar, free.filter { it !== raw.bar }, refH)
+                    if (above.isEmpty() || below.isEmpty()) null else {
+                        val aSet = above.toHashSet(); val bSet = below.toHashSet()
+                        val orderedA = strokes.filter { it in aSet }; val orderedB = strokes.filter { it in bSet }
+                        Container.Frac(raw.bar, orderedA, orderedB, (orderedA + orderedB + raw.bar).map { it.tight }.reduce(Box::union))
+                    }
+                }
+            }
+            if (container != null) {
+                found += container
+                claimed += container.allStrokes()
+            }
         }
         return found
+    }
+
+    /** Синтаксически верное выражение, у которого результат не определён (5/0, 5:0, √(-1)). */
+    private fun isUndefinedMath(text: String, names: Set<Char>): Boolean {
+        val body = text.trim().trimEnd('=', '?', ' ').substringAfterLast('=').trim()
+        if (body.isEmpty() || ';' in body) return false
+        val nameSet = names.mapTo(HashSet()) { it.toString() }
+        return try {
+            val expr = Expr.parse(body, nameSet)
+            if (expr.names().isNotEmpty()) return false
+            val v = expr.value(emptyMap())
+            v.isNaN() || v.isInfinite()
+        } catch (_: ExprError) {
+            false
+        }
     }
 
     /** Слева направо; что перекрывается — вместе и в том порядке, в каком писали: плюс — два штриха подряд. */
@@ -377,13 +457,16 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                     if (s in out) continue
                     val b = s.tight
                     if (b.right < left - high * 1.5f) break
-                    val barBand = if (isFractionBar(s)) max(high * 1.15f, b.width * .45f) else high * .95f
-                    if (abs(b.cy - middle) > barBand || b.height > high * 3.5f) continue
+                    val isRad = radicalRoof(s) != null
+                    val barBand = if (isFractionBar(s) || isRad) max(high * 1.15f, b.width * .45f) else high * .95f
+                    val maxH = if (isRad) high * 5f else high * 3.5f
+                    if (abs(b.cy - middle) > barBand || b.height > maxH) continue
                     out += s; left = min(left, b.left)
-                    // Рост цифр и середину строки узнаём по ходу, но не даём числителю утянуть середину далеко от «=».
-                    if (b.height > high * .5f) {
+                    // Рост цифр (верхняя четверть высот, чтобы короткие штрихи плюса и четвёрки не занижали его)
+                    // и середину строки узнаём по ходу, не давая числителю утянуть середину далеко от «=».
+                    if (!isRad && b.height > high * .5f) {
                         tall += b.height
-                        high = tall.sorted()[tall.size / 2]
+                        high = tall.sorted()[tall.size * 3 / 4]
                         middle = ((middle + b.cy) / 2).coerceIn(signMid - high * .55f, signMid + high * .55f)
                     }
                 }
@@ -391,15 +474,15 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
 
             sweepLeft()
 
-            // Если в строке встретилась черта вертикальной дроби — добираем её числитель и знаменатель,
-            // а если слева от дроби есть начало примера («1 + (4+1)/2 =»), дотягиваем и его.
+            // Если в строке встретилась черта вертикальной дроби или крыша корня — добираем содержимое,
+            // а если слева от блока есть начало примера («1 + (4+1)/2 =»), дотягиваем и его.
             var grew = true
             while (grew) {
                 grew = false
+                val pool = candidates.filter { it.tight.right <= sign.left + high * .25f }
                 val bars = out.filter { isFractionBar(it) && !isCrossed(it, candidates, high) }
                 for (bar in bars) {
-                    val pool = candidates.filter { it !== bar && it.tight.right <= sign.left + high * .25f }
-                    val (above, below) = fractionParts(bar, pool, high)
+                    val (above, below) = fractionParts(bar, pool.filter { it !== bar }, high)
                     if (above.isEmpty() || below.isEmpty()) continue
                     for (s in above + below) {
                         if (out.add(s)) {
@@ -407,7 +490,20 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                             left = min(left, s.tight.left)
                             if (s.tight.height > high * .5f) {
                                 tall += s.tight.height
-                                high = tall.sorted()[tall.size / 2]
+                                high = tall.sorted()[tall.size * 3 / 4]
+                            }
+                        }
+                    }
+                }
+                for (rad in out.toList()) {
+                    val roof = radicalRoof(rad) ?: continue
+                    for (s in radicalInside(rad, roof, pool)) {
+                        if (out.add(s)) {
+                            grew = true
+                            left = min(left, s.tight.left)
+                            if (s.tight.height > high * .5f) {
+                                tall += s.tight.height
+                                high = tall.sorted()[tall.size * 3 / 4]
                             }
                         }
                     }
@@ -419,6 +515,67 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                 }
             }
             return all.filter { it in out }
+        }
+
+        /**
+         * Знак корня «√» с горизонтальной крышей над подкоренным выражением:
+         * галочка вниз → крутой подъём до верхнего пика → длинная горизонтальная крыша вправо.
+         * Возвращает `(peakX, roofTop, roofRight)`.
+         */
+        private fun radicalRoof(s: InkStroke): Triple<Float, Float, Float>? {
+            if (s.count < 6) return null
+            val b = s.tight
+            if (b.width <= 0f || b.height <= 0f || b.width < b.height * .85f) return null
+            var total = 0f
+            val dist = FloatArray(s.count)
+            for (i in 1 until s.count) {
+                total += hypot(s.x(i) - s.x(i - 1), s.y(i) - s.y(i - 1))
+                dist[i] = total
+            }
+            if (total <= 0f) return null
+            var valleyIdx = -1
+            var valleyY = Float.NEGATIVE_INFINITY
+            for (i in 0 until s.count) {
+                if (dist[i] <= total * .6f && s.y(i) > valleyY) {
+                    valleyY = s.y(i); valleyIdx = i
+                }
+            }
+            if (valleyIdx < 0 || valleyY < b.top + b.height * .65f) return null
+            var peakIdx = -1
+            for (i in valleyIdx + 1 until s.count) {
+                if (s.y(i) <= b.top + b.height * .22f) {
+                    peakIdx = i; break
+                }
+            }
+            if (peakIdx < 0 || peakIdx >= s.count - 2) return null
+            val peakX = s.x(peakIdx)
+            val endX = s.x(s.count - 1)
+            if (endX - peakX < b.height * .55f || endX < b.right - b.width * .15f) return null
+            var maxTailY = b.top
+            for (i in peakIdx until s.count) {
+                if (s.y(i) > maxTailY) maxTailY = s.y(i)
+            }
+            if (maxTailY - b.top > b.height * .42f) return null
+            return Triple(peakX, b.top, endX)
+        }
+
+        /** Штрихи, лежащие под горизонтальной крышей корня [rad]. */
+        private fun radicalInside(
+            rad: InkStroke,
+            roof: Triple<Float, Float, Float>,
+            pool: List<InkStroke>,
+        ): List<InkStroke> {
+            val (peakX, roofTop, roofRight) = roof
+            val rb = rad.tight
+            val padRight = rb.height * .35f
+            return pool.filter { s ->
+                if (s === rad) return@filter false
+                val b = s.tight
+                b.cx in (peakX - rb.height * .1f)..(roofRight + padRight) &&
+                    b.bottom >= roofTop &&
+                    b.top <= rb.bottom + rb.height * .25f &&
+                    b.cy in (roofTop - rb.height * .25f)..(rb.bottom + rb.height * .35f)
+            }
         }
 
         /** Горизонтальная черта, подходящая на роль дробной (прямая и существенно шире своей высоты). */

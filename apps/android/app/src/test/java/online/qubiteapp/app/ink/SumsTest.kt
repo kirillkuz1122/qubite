@@ -31,6 +31,9 @@ class SumsTest {
         '+' to listOf(listOf(0f to -.5f, .6f to -.5f), listOf(.3f to -.8f, .3f to -.2f)), '×' to listOf(listOf(.05f to -.7f, .45f to -.25f), listOf(.45f to -.7f, .05f to -.25f)),
         '−' to listOf(listOf(0f to -.5f, .6f to -.5f)), '=' to listOf(listOf(0f to -.62f, .6f to -.62f), listOf(0f to -.36f, .6f to -.36f)), ',' to listOf(listOf(.1f to -.1f, .02f to .22f)), '·' to listOf(listOf(.05f to -.5f, .08f to -.47f)),
         ':' to listOf(listOf(.05f to -.7f, .08f to -.68f), listOf(.05f to -.25f, .08f to -.23f)),
+        '(' to listOf(listOf(.35f to -1f, .1f to -.7f, .1f to -.3f, .35f to 0f)),
+        ')' to listOf(listOf(.1f to -1f, .35f to -.7f, .35f to -.3f, .1f to 0f)),
+        '/' to listOf(listOf(.55f to -1f, .05f to 0f)),
     )
     private fun sign(c: Char, size: Float, shake: Random, tilt: Float = 0f): List<InkStroke> = shapes.getValue(c).map { line ->
         val dense = ArrayList<Pair<Float, Float>>(); for (i in 0 until line.lastIndex) for (k in 0 until 6) dense += line[i].first + (line[i + 1].first - line[i].first) * k / 6 to line[i].second + (line[i + 1].second - line[i].second) * k / 6; dense += line.last()
@@ -42,7 +45,7 @@ class SumsTest {
         for (c in text) { val made = sign(c, size, shake, if (c in "+×") tilt else 0f).map { it.turned(Turn.move(x, y0)) }; out += made.map { it.at(Place(born = 1_000L * (out.size + 1))) }; x = made.box()!!.right + size * .16f }
         return out
     }
-    private val hand = Hand("01234567890123456789,=+×−".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
+    private val hand = Hand("01234567890123456789,=+×−()/".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
 
     @Test fun answersAreExact() {
         for ((text, answer) in listOf("12·8=" to "96", "0,1+0,2 =" to "0,3", "S = 5·3 =" to "15", "10:4=" to "2,5", "(3+4)·2=" to "14", "2^10=" to "1024", "√16=" to "4", "7−12=" to "−5", "5²=" to "25", "2 кг · 9,8 м/с² =" to "19,6 Н"))
@@ -172,5 +175,59 @@ class SumsTest {
         val endEq = row("=", 30f, 43, x0 = suffix.box()!!.right + 14f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 28_000L + i * 100L)) }
         val gotRight = Sums.before(endEq, botBody + suffix + endEq)
         assertEquals("(4+1)/2 + 3 = 5,5", "5,5", sums.read(gotRight) { Count.answer(it) }?.meaning)
+    }
+
+    /** Снимок владельца 30.12.2026: «5/0 =» и «5:0 =» не превращаются в «5/4 = 1,25», а «√((-1)²) = 1». */
+    @Test fun divisionByZeroAndRoofedRadical() {
+        val sums = Sums(hand, emptyMap())
+        assertNull("5/0 не подменяется на 5/4", sums.read(row("5/0=", 30f, 61)) { Count.answer(it) })
+        assertNull("5:0 не подменяется на 5:4", sums.read(row("5:0=", 30f, 62)) { Count.answer(it) })
+        assertEquals("5/4 всё ещё считается", "1,25", sums.read(row("5/4=", 30f, 63)) { Count.answer(it) }?.meaning)
+
+        // Корень с длинной крышей: «√(16) = 4» и «√((-1)²) = 1».
+        fun radical(left: Float, right: Float, top: Float, bottom: Float, born: Long): InkStroke {
+            val mid = (top + bottom) * .55f
+            val valleyX = left + (bottom - top) * .28f
+            val peakX = left + (bottom - top) * .55f
+            val pts = listOf(
+                left to mid,
+                valleyX to bottom,
+                peakX to top,
+                right to top,
+            )
+            val dense = ArrayList<Pair<Float, Float>>()
+            for (i in 0 until pts.lastIndex) {
+                for (k in 0 until 6) {
+                    dense += pts[i].first + (pts[i + 1].first - pts[i].first) * k / 6f to
+                        pts[i].second + (pts[i + 1].second - pts[i].second) * k / 6f
+                }
+            }
+            dense += pts.last()
+            return InkStroke(
+                PenKind.Pen,
+                0,
+                2f,
+                FloatArray(dense.size * 4) { idx ->
+                    val (x, y) = dense[idx / 4]
+                    when (idx % 4) {
+                        0 -> x; 1 -> y; 2 -> .5f; else -> idx / 4 * 8f
+                    }
+                },
+            ).at(Place(born = born))
+        }
+
+        val inner16 = row("16", 30f, 71, x0 = 160f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 2_000L + i * 100L)) }
+        val rad16 = radical(left = 128f, right = inner16.box()!!.right + 10f, top = 262f, bottom = 304f, born = 1_000L)
+        val eq16 = row("=", 30f, 72, x0 = inner16.box()!!.right + 20f, y0 = 300f).mapIndexed { i, s -> s.at(Place(born = 4_000L + i * 100L)) }
+        val got16 = Sums.before(eq16, listOf(rad16) + inner16 + eq16)
+        assertEquals("√(16) = 4", "4", sums.read(got16) { Count.answer(it) }?.meaning)
+
+        val base = row("(−1)", 30f, 81, x0 = 160f, y0 = 420f)
+        val exp2 = row("2", 16f, 82, x0 = base.box()!!.right + 2f, y0 = 398f)
+        val innerSq = (base + exp2).mapIndexed { i, s -> s.at(Place(born = 12_000L + i * 100L)) }
+        val radSq = radical(left = 124f, right = innerSq.box()!!.right + 8f, top = 378f, bottom = 424f, born = 11_000L)
+        val eqSq = row("=", 30f, 83, x0 = innerSq.box()!!.right + 20f, y0 = 420f).mapIndexed { i, s -> s.at(Place(born = 15_000L + i * 100L)) }
+        val gotSq = Sums.before(eqSq, listOf(radSq) + innerSq + eqSq)
+        assertEquals("√((-1)²) = 1", "1", sums.read(gotSq) { Count.answer(it) }?.meaning)
     }
 }
