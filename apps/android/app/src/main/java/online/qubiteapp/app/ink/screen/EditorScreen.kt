@@ -227,7 +227,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     // --- обучение ---
     val coach = remember { topic?.let { Coach(it, view, doc, settings, InkSettings.of(activity), side) } }
     val hand = if (coach == null) null else tourHand().value
-    if (coach != null && hand != null) LaunchedEffect(coach.topic) { pop = null; window = null; loupe = false; coach.run(hand, { pop }, { loupe }, { menus.open != null }) }
+    if (coach != null && hand != null) LaunchedEffect(coach.topic) { pop = null; near = null; window = null; loupe = false; coach.run(hand, { pop }, { loupe }, { menus.open != null }) }
     // --- вместе ---
     val people by activity.live.people.collectAsState()
     val comments by activity.comments.all.collectAsState()
@@ -255,7 +255,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
     // Справа место одно: текст урока, живая расшифровка и лупа его уже заняли.
     side.free = !talk && !liveTalk && !loupe
-    side.onShow = { pop = null; view.finish() }
+    side.onShow = { pop = null; near = null; view.finish() }
     // Клавиатура сама за своим полем не уходит и закрывала бы пол-листа: окошко сменилось или взялись за лист — её нет.
     val keys = LocalSoftwareKeyboardController.current; val focus = LocalFocusManager.current
     fun hush() { focus.clearFocus(); keys?.hide() }
