@@ -13,6 +13,7 @@ describe('whats-new', () => {
 
   it('помечает установленную, будущую и прошлые версии для приложения', () => {
     const map = releaseStatuses(RELEASES, '0.2.104');
+    expect(map['r-0-9-2']).toBe('upcoming');
     expect(map['r-0-9-1']).toBe('upcoming');
     expect(map['r-0-9']).toBe('current');
     expect(map['r-0-8-3']).toBe('past');
