@@ -52,6 +52,7 @@ import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QField
 import online.qubiteapp.app.ui.QSlider
+import online.qubiteapp.app.ui.QSwitch
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Segmented
 import online.qubiteapp.app.ui.Sheet
@@ -66,7 +67,7 @@ private val PRESETS = listOf("" to "Нет", "preset:cornell" to "Корнелл
 
 /** Бумага листа: размер, разлиновка, шаг, поле, цвет и своя основа из файла. */
 @Composable
-fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settings: InkSettings, wide: Boolean, close: () -> Unit) = Sheet("Бумага", close, wide) {
+fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settings: InkSettings, wide: Boolean, onDarkPaper: (() -> Unit)? = null, close: () -> Unit) = Sheet("Бумага", close, wide) {
     val c = LocalColors.current
     doc.version; doc.pagesVersion // перечитать после правки
     val content = page.content ?: return@Sheet
@@ -85,6 +86,7 @@ fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settin
             }, "${"%.1f".format(mm).replace('.', ',').removeSuffix(",0")} мм")
         }
         if (!doc.canvas) QSlider("Поле слева", style.margin / (45 * MM), { v -> val next = (v * 45).roundToInt(); restyle(style.copy(margin = if (next < 5) 0f else next * MM), "margin") }, if (style.margin > 0) "${(style.margin / MM).roundToInt()} мм" else "нет")
+        if (onDarkPaper != null) QSwitch("Тёмная бумага", "На этом устройстве, чернила посветлеют", settings.darkPaper) { settings.darkPaper = it; onDarkPaper() }
         QText("Цвет бумаги", QText.small, c.ink)
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (tint in TINTS) {

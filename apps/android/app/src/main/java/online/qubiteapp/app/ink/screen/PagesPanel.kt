@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
@@ -58,6 +60,7 @@ import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.Chip
+import online.qubiteapp.app.ui.DotIcon
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
@@ -210,7 +213,39 @@ private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String
                 Mini(doc, page.info, page.content, page.picture, up || i == current || page.info.id == chosen || page.info.id in selected) {
                     if (picking) choose(page.info.id) else { view.showPage(i); picked() }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Box(
+                        Modifier.size(28.dp).pointerInput(page.info.id) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    val info = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.info.id } ?: return@detectDragGestures
+                                    held = page.info.id
+                                    grabOffset = Offset(info.size.width / 2f, info.size.height - 20f)
+                                    dragAt = Offset(info.offset.x + grabOffset.x, info.offset.y + grabOffset.y)
+                                    lastSwapId = null
+                                },
+                                onDragEnd = { held = null; lastSwapId = null },
+                                onDragCancel = { held = null; lastSwapId = null },
+                                onDrag = { change, by ->
+                                    change.consume()
+                                    dragAt += by
+                                    val over = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key != page.info.id && it.key is String && it.index < doc.pages.size && it.has(dragAt) }
+                                    if (over == null) {
+                                        lastSwapId = null
+                                    } else {
+                                        val overId = over.key as String
+                                        if (overId != lastSwapId) {
+                                            lastSwapId = overId
+                                            doc.movePage(page.info.id, over.index)
+                                        }
+                                    }
+                                },
+                            )
+                        }.semantics { contentDescription = "Перетащить лист ${i + 1}" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DotIcon(DotIcons.Center, if (up) c.orangeInk else c.mute, 16.dp)
+                    }
                     QText("${i + 1}", QText.small, if (i == current) c.orangeInk else c.mute)
                     IconButton(DotIcons.More, "Действия с листом ${i + 1}", { choose(page.info.id) }, chosen = page.info.id == chosen)
                 }

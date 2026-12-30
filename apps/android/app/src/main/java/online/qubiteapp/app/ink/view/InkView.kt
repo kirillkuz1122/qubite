@@ -1684,7 +1684,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             is Tape -> return hit.color
             else -> {}
         }
-        val dot = painter.picture(page.info, content, page.picture, doc.canvas, 3, Box(px - r / 2, py - r / 2, px + r / 2, py + r / 2))
+        val dot = painter.picture(page.info, content, page.picture, doc.canvas, 3, Box(px - r / 2, py - r / 2, px + r / 2, py + r / 2), dark = settings.darkPaper)
         return dot.getPixel(dot.width / 2, dot.height / 2).also { dot.recycle() } or (0xFF shl 24)
     }
 
