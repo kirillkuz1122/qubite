@@ -120,6 +120,59 @@ class SumsTest {
         assertNotNull(line.map { it.tight }); assertEquals("ничего слева", 0, Sums.before(row("=", 30f, 7), emptyList()).size)
     }
 
+    /** Уравнения выше на листе («5x + 2 = 0») дают корень для строк ниже («5x =» → −2, «x =» → −0,4). */
+    @Test fun linearEquationsSolveForLinesBelow() {
+        val solved = Count.solveOne("5x + 2 = 0")
+        assertNotNull(solved)
+        assertEquals("x", solved!!.first)
+        assertEquals(-0.4, solved.second, 1e-9)
+        val known = Count.twins(Count.facts("5x + 2 = 0"))
+        assertEquals("−2", Count.answer("5x =", known))
+        assertEquals("−0,4", Count.answer("x =", known))
+        // Кириллическая «х» из распознавания почерка — та же переменная x.
+        assertEquals("−0,4", Count.answer("х =", Count.twins(Count.facts("5х + 2 = 0"))))
+        // Однострочный вариант через «;» и цепочка из двух уравнений.
+        assertEquals("−0,4", Count.answer("5x + 2 = 0; x ="))
+        val chain = Count.facts("a = 2; 5x + a = 0")
+        assertEquals(2.0, chain["a"]!!, 1e-9)
+        assertEquals(-0.4, chain["x"]!!, 1e-9)
+        // Новое уравнение ниже на листе заменяет старое значение той же буквы, сохраняя параметры выше.
+        val fresh = Count.facts("3x − 9 = 0", known)
+        assertEquals(3.0, fresh["x"]!!, 1e-9)
+        val reSolved = Count.facts("a = 2; x = 1; 5x + a = 0")
+        assertEquals(2.0, reSolved["a"]!!, 1e-9)
+        assertEquals(-0.4, reSolved["x"]!!, 1e-9)
+        assertEquals("−0,4", Count.answer("a = 2; x = 1; 5x + a = 0; x ="))
+        // Явная левая часть (y = 3x) переопределяет y, не трогая параметр x справа.
+        val explicit = Count.facts("x = 2; y = 1; y = 3x")
+        assertEquals(2.0, explicit["x"]!!, 1e-9)
+        assertEquals(6.0, explicit["y"]!!, 1e-9)
+        // Нелинейные уравнения (включая модуль и деление на неизвестную), формулы с двумя неизвестными и тождества не решаются как одно значение.
+        assertNull(Count.solveOne("x² = 4"))
+        assertNull(Count.solveOne("abs(x + 2) = 3"))
+        assertNull(Count.solveOne("|x + 2| = 3"))
+        assertNull(Count.solveOne("1/x = 2"))
+        assertNull(Count.solveOne("y = x²"))
+        assertNull(Count.solveOne("2x + 3 = 2x + 3"))
+        assertNull(Count.solveOne("5 = 5"))
+        // Зависимые уравнения распознаются для последующей подстановки из строк выше.
+        assertTrue(Count.hasEquationVars("5x + a = 0"))
+        assertFalse(Count.hasEquationVars("2 + 2 = 4"))
+    }
+
+    /** Формула кривой на листе («y = x²») предлагает график, а уравнения и присваивания — нет. */
+    @Test fun plottableFormulasAreDetectedCleanly() {
+        assertEquals("y = x²", Count.plottable("y = x²"))
+        assertEquals("y = x²", Count.plottable("у = х²"))
+        assertEquals("y = a·x² + b", Count.plottable("y = a·x² + b"))
+        assertEquals("f(x) = sin(x)", Count.plottable("f(x) = sin(x)"))
+        assertEquals("x² + y² = 25", Count.plottable("x² + y² = 25"))
+        assertEquals("r = 2·cos(t)", Count.plottable("r = 2·cos(t)"))
+        for (nonGraph in listOf("y = 5", "5x + 2 = 0", "2 + 2 = 4", "F = m·a", "S = 5·3", "x = 5")) {
+            assertNull(nonGraph, Count.plottable(nonGraph))
+        }
+    }
+
     /** Снимок владельца 30.12.2026: вертикальные дроби «4/2 =» и «(4+1)/2 =» одна под другой. */
     @Test fun verticalFractionsAreFoundAndCalculated() {
         fun bar(left: Float, right: Float, y: Float, born: Long): InkStroke {

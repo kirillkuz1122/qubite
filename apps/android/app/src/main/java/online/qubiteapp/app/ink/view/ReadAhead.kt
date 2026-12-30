@@ -45,5 +45,5 @@ class ReadAhead(private val context: Context, private val scope: CoroutineScope)
         }
     }
 
-    private companion object { const val PAUSE_MS = 1_400L; const val AGAIN_MS = 30_000L }
+    private companion object { const val PAUSE_MS = 700L; const val AGAIN_MS = 30_000L }
 }

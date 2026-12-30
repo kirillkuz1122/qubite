@@ -58,7 +58,12 @@ import online.qubiteapp.app.ui.sideways
  * Письмо от руки в поле. Сразу — вариант планшета, через пару секунд — точное чтение модели по образцам почерка.
  * Написал фразу, помолчал и начал снова слева — прошлая фраза остаётся в поле (и дочитывается), место освобождается.
  */
-class HandWriting(private val context: Context, private val scope: CoroutineScope, private val out: (String) -> Unit) {
+class HandWriting(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val math: Boolean = false,
+    private val out: (String) -> Unit,
+) {
     private class Phrase { var text = ""; var strokes: List<InkStroke> = emptyList(); var job: Job? = null; var reading = false; /** Прочитала модель, и человек не поправил. */ var exact = false }
     private val phrases = ArrayList<Phrase>().apply { add(Phrase()) }
     private val now get() = phrases.last()
@@ -101,7 +106,8 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
             phrase.reading = true; tell()
             try {
                 val picture = withContext(Dispatchers.Default) { MyHand.picture(next) } ?: return@launch
-                val hints = (if (quick.isEmpty()) "" else "Варианты планшета: " + quick.joinToString(" | ")) + (if (before.isEmpty()) "" else "\nДо этого написано: ${before.takeLast(200)}")
+                val prefix = if (math) "Это формула графика (например y = x² или y = a·x² + b). Верни только формулу, несколько раздели «;».\n" else ""
+                val hints = prefix + (if (quick.isEmpty()) "" else "Варианты планшета: " + quick.joinToString(" | ")) + (if (before.isEmpty()) "" else "\nДо этого написано: ${before.takeLast(200)}")
                 val exact = Think.ask(context, "read", listOf(picture), hints.trim(), next).text.trim()
                 if (exact.isNotEmpty()) {
                     if (phrase === now) variants = (listOf(phrase.text) + variants).filter { it.isNotEmpty() && it != exact }.distinct().take(4)
@@ -115,6 +121,16 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
     }
 
     private suspend fun guess(next: List<InkStroke>, before: String): List<String> {
+        if (math) {
+            val sumGuess = withContext(MyHand.swift) {
+                val sums = MyHand.sumsNow(context)
+                val out = sums.inspect(next, MATH_VARS, whole = true) { candidate ->
+                    try { online.qubiteapp.app.ink.math.Plot.of(candidate); candidate } catch (_: online.qubiteapp.app.ink.math.ExprError) { null }
+                }
+                (listOfNotNull(out.read?.text) + out.guesses).distinct().take(4)
+            }
+            if (sumGuess.isNotEmpty()) return sumGuess
+        }
         val ready = reader?.takeIf { it.able } ?: withContext(Dispatchers.IO) { Handwriting.open() }.also { reader = it }
         val lines = ready.lines(next, before)
         if (lines.isEmpty()) return emptyList()
@@ -146,12 +162,26 @@ class HandWriting(private val context: Context, private val scope: CoroutineScop
     }
     fun close() { reset(); reader?.close(); reader = null }
 
-    private companion object { const val PAUSE_MS = 1_300L; const val SETTLE_MS = 3_000L }
+    private companion object {
+        const val PAUSE_MS = 1_300L
+        const val SETTLE_MS = 3_000L
+        val MATH_VARS = setOf('x', 'y', 'a', 'b', 'k', 'r', 't', 'f', 'n')
+    }
 }
 
 /** Панель вместо клавиатуры: сверху варианты, под ними место для письма. [narrow] — в боковой панели: сверху видно прочитанное ([text]), варианты — своей строкой. */
 @Composable
-fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, cleared: Int = 0, narrow: Boolean = false, text: String = "") {
+fun HandPanel(
+    writing: HandWriting,
+    onKeyboard: () -> Unit,
+    onSend: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    cleared: Int = 0,
+    narrow: Boolean = false,
+    text: String = "",
+    sendLabel: String = "Отправить",
+) {
     val c = LocalColors.current
     val context = LocalContext.current
     var pad by remember { mutableStateOf<HandPad?>(null) }
@@ -183,7 +213,7 @@ fun HandPanel(writing: HandWriting, onKeyboard: () -> Unit, onSend: () -> Unit, 
             IconButton(DotIcons.Undo, "Убрать последний штрих", { pad?.undo() })
             IconButton(DotIcons.Trash, "Стереть написанное", { pad?.clear() })
             IconButton(DotIcons.Keyboard, "Клавиатура", onKeyboard)
-            QButton("Отправить", onSend, kind = ButtonKind.Fill)
+            QButton(sendLabel, onSend, kind = ButtonKind.Fill)
         }
         AndroidView(
             { ctx -> HandPad(ctx, { c.ink.toArgb() }, { c.line2.toArgb() }).also { view ->

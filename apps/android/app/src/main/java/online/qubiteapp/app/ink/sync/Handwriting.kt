@@ -67,15 +67,15 @@ class Handwriting private constructor(private val readers: List<DigitalInkRecogn
         private val LANGUAGES = listOf("ru", "en-US")
 
         /**
-         * Модели (~20 МБ каждая) скачиваются один раз и сами. Ещё не скачались — не ждём: точно всё равно читает сервер, а
-         * варианты планшета появятся в следующий раз.
+         * Модели (~20 МБ каждая) скачиваются один раз и сами. Ещё не скачались — при [waitDownload] ждём немного, а для
+         * мгновенных подсказок ([waitDownload] = false) ставим загрузку в фон и сразу возвращаем уже скачанные модели.
          */
-        suspend fun open(): Handwriting {
+        suspend fun open(waitDownload: Boolean = true): Handwriting {
             val manager = RemoteModelManager.getInstance()
             val models = LANGUAGES.mapNotNull { DigitalInkRecognitionModelIdentifier.fromLanguageTag(it) }.map { DigitalInkRecognitionModel.builder(it).build() }
             val ready = try {
                 val missing = models.filter { !manager.isModelDownloaded(it).await() }.map { manager.download(it, DownloadConditions.Builder().build()) }
-                if (missing.isNotEmpty()) withTimeoutOrNull(DOWNLOAD_MS) { missing.forEach { it.await() } }
+                if (waitDownload && missing.isNotEmpty()) withTimeoutOrNull(DOWNLOAD_MS) { missing.forEach { it.await() } }
                 models.filter { manager.isModelDownloaded(it).await() }
             } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.i("QubiteHand", "планшет читать не умеет", error); emptyList() }
             return Handwriting(ready.map { DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(it).build()) })
