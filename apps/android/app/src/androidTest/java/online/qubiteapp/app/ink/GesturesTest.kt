@@ -15,6 +15,17 @@ import org.junit.runner.RunWith
 /** Жесты, как во всём Qubite (D-1103, D-1140…D-1143): панели и окна тянутся за пальцем и смахиваются. */
 @RunWith(AndroidJUnit4::class)
 class GesturesTest : TabletTest() {
+    @Test fun fourFingersLiftFirstContactFirst() = open(emptyList(), canvas = false) {
+        val before = on { it.view.toScreen(it.doc.pages[0], 0f, 0f) }
+        fourTap()
+        assertNotNull(see("Показать панели"))
+        assertTrue(gone("К рисункам"))
+        fourTap()
+        assertNotNull(see("К рисункам"))
+        assertTrue(gone("Показать панели"))
+        assertEquals(before, on { it.view.toScreen(it.doc.pages[0], 0f, 0f) })
+    }
+
     @Test fun sidePanelsFollowTheFinger() = open(listOf(stroke(circle(500f, 500f, 120f))), canvas = false) {
         val far = InkStore.of(app).create("Соседняя тетрадь", false, Paper.Lines)
         try {

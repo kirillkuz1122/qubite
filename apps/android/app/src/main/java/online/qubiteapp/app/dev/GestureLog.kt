@@ -92,7 +92,7 @@ class GestureTape(private val app: QubiteApp, density: Float) {
         said = ""
         if (shots.size >= BATCH) flush()
     }
-    /** Лист понял жест: [what] — `copy` или `paste`. */
+    /** Лист понял жест: [what] — `copy`, `paste` или `four`. */
     fun said(what: String) { said = what }
     fun flush() { GestureLog.save(app, shots.toList()); shots.clear() }
 
