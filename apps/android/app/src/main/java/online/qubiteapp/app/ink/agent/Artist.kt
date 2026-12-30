@@ -254,7 +254,7 @@ class Artist(private val context: Context, private val view: InkView, private va
                     at = page to area; from = own.born
                     val headItems = title(order, area, own)
                     if (headItems.isNotEmpty()) { stage.add(page, headItems); clock = maxOf(clock, headItems.maxOf { it.place.born }) }
-                    val bodyPlace = Sketch.place(page.layer, born = tick())
+                    val bodyPlace = own.copy(born = tick())
                     Sketch(area.left, area.top + head, k, bodyPlace, hand?.let { hand -> { height: Float, color: Int -> scribe(hand, height, color) } }) { text, size -> RichText.width(text, size, area.width).let { it to RichText.height(text, size, it) } }.also { sketch = it }
                 }
                 val items = now.items(shape); if (items.isEmpty()) continue
