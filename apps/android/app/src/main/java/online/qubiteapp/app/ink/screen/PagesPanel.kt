@@ -57,6 +57,7 @@ import online.qubiteapp.app.ink.view.InkDocument
 import online.qubiteapp.app.ink.view.InkView
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ui.ButtonKind
+import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.DotIcons
 import online.qubiteapp.app.ui.IconButton
 import online.qubiteapp.app.ui.LocalColors
@@ -64,6 +65,7 @@ import online.qubiteapp.app.ui.QButton
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Said
 import online.qubiteapp.app.ui.Segmented
+import online.qubiteapp.app.ui.sideways
 
 /** Готовые миниатюры: лист не менялся — рисовать заново незачем. */
 private val thumbs = object : LruCache<String, Bitmap>(24 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount / 1024 }
@@ -81,27 +83,42 @@ fun ColumnScope.PagesTab(doc: InkDocument, view: InkView, store: InkStore, curre
     var bin by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     doc.pagesVersion // листов стало больше или меньше
     if (trash.isEmpty()) bin = false
-    if (trash.isNotEmpty()) Segmented(listOf(false to "${doc.pages.size} в тетради", true to "Корзина: ${trash.size}"), bin, { bin = it; picking = false; selected = emptySet() }, Modifier.widthIn(max = 480.dp).fillMaxWidth())
+    if (trash.isNotEmpty()) Segmented(listOf(false to "${doc.pages.size} в тетради", true to "Корзина: ${trash.size}"), bin, { bin = it; picking = false; moving = false; selected = emptySet() }, Modifier.widthIn(max = 480.dp).fillMaxWidth())
     if (bin) { Bin(doc, store, trash, Modifier.weight(1f)); return }
     val validSel = selected.filter { id -> doc.pages.any { it.info.id == id } }.toSet()
     if (validSel.size != selected.size) selected = validSel
+    val targets = remember(books, doc.id) { books.values.filter { it.id != doc.id && it.shown && it.mine && !it.canvas && !it.service }.sortedByDescending { it.updated } }
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        QButton(if (picking) "Готово (${selected.size})" else "Выбрать", { picking = !picking; selected = emptySet(); chosen = null }, kind = if (picking) ButtonKind.Fill else ButtonKind.Quiet)
+        QButton(if (picking) "Готово (${selected.size})" else "Выбрать", { picking = !picking; moving = false; selected = emptySet(); chosen = null }, kind = if (picking) ButtonKind.Fill else ButtonKind.Quiet)
+        if (!picking && !doc.canvas) {
+            QButton("+ Обложка", { val cover = doc.addCover(); chosen = cover.info.id; view.showPage(0); picked(); say(Said("Обложка добавлена первой")) }, kind = ButtonKind.Quiet)
+        }
         if (picking && selected.isNotEmpty()) {
             QButton("Копии", {
                 doc.pages.filter { it.info.id in selected }.forEach { doc.copyPage(it) }
-                picking = false; selected = emptySet()
+                picking = false; moving = false; selected = emptySet()
             }, kind = ButtonKind.Quiet)
+            if (targets.isNotEmpty()) QButton("В тетрадь", { moving = !moving }, kind = if (moving) ButtonKind.Fill else ButtonKind.Quiet)
             QButton("В корзину", {
                 val keepOne = doc.pages.size - selected.size >= 1
                 val drop = doc.pages.filter { it.info.id in selected }.let { if (keepOne) it else it.dropLast(1) }
                 drop.forEach { doc.removePage(it) }
                 if (drop.isNotEmpty()) say(Said("В корзине листов: ${drop.size}"))
-                picking = false; selected = emptySet()
+                picking = false; moving = false; selected = emptySet()
             }, kind = ButtonKind.Quiet)
+        }
+    }
+    if (picking && moving && targets.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).sideways(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (target in targets) Chip(target.title.ifBlank { "Без названия" }, false) {
+                val count = doc.copyPagesTo(target.id, selected)
+                if (count > 0) say(Said("Скопировано в «${target.title}»: $count"))
+                picking = false; moving = false; selected = emptySet()
+            }
         }
     }
     Sheets(doc, view, current, chosen, picking, if (picking) selected else emptySet(), { id ->
@@ -117,6 +134,7 @@ fun ColumnScope.PagesTab(doc: InkDocument, view: InkView, store: InkStore, curre
     } else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         val page = doc.pages[at]
         QText("Лист ${at + 1}", QText.ui, c.ink)
+        if (at > 0 && !doc.canvas) QButton("Сделать обложкой", { doc.movePage(page.info.id, 0); view.showPage(0) }, kind = ButtonKind.Quiet)
         QButton("Раньше", { doc.movePage(page.info.id, at - 1) }, kind = ButtonKind.Quiet, enabled = at > 0)
         QButton("Позже", { doc.movePage(page.info.id, at + 1) }, kind = ButtonKind.Quiet, enabled = at < doc.pages.lastIndex)
         // Открываем его сразу: иначе кажется, что ничего не случилось, и листы копятся.

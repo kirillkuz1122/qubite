@@ -338,6 +338,48 @@ class InkDocument(private val store: InkStore, val id: String, private val scope
         copy.content?.let { put(copy, it, it) }
     }
 
+    /** Добавить чистую обложку первым листом тетради. */
+    fun addCover(tint: Int = 0x1A1816): DocPage {
+        val first = pages.firstOrNull()?.info
+        val cover = DocPage(PageInfo.blank(between(-1), Paper.Blank, first?.width ?: PageInfo.WIDTH, first?.height ?: PageInfo.HEIGHT))
+        cover.sheet = Sheet(Content(style = PageStyle(tint = tint)))
+        insert(0, cover)
+        cover.content?.let { put(cover, it, it) }
+        return cover
+    }
+
+    /** Скопировать выбранные листы в другую тетрадь вместе с картинками и фото-фонами. */
+    fun copyPagesTo(targetId: String, ids: Set<String>): Int {
+        if (targetId == id || ids.isEmpty()) return 0
+        val target = store[targetId] ?: return 0
+        val chosen = pages.filter { it.info.id in ids && it.content != null }
+        if (chosen.isEmpty()) return 0
+        var pos = (target.pages.maxOfOrNull { it.position } ?: 0.0)
+        val borrowed = LinkedHashSet<String>()
+        val addedPages = ArrayList<PageInfo>(chosen.size)
+        val saved = ArrayList<Pair<PageInfo, Content>>(chosen.size)
+        for (page in chosen) {
+            val content = page.content ?: continue
+            pos += 1.0
+            val copyInfo = page.info.copy(id = UUID.randomUUID().toString(), position = pos, pdfPage = null, revision = 0, edits = 1, sent = 0, read = 0)
+            val copied = content.with(content.items.map { it.at(it.place) })
+            for (name in copied.items.filterIsInstance<Framed>().flatMap { it.files }) if (store.lend(id, targetId, name)) borrowed += name
+            val tpl = copied.style.template.removePrefix(PagePainter.PHOTO)
+            if (tpl.isNotEmpty() && !tpl.startsWith("preset:") && Copybook.sheet(tpl) < 0 && store.lend(id, targetId, tpl)) borrowed += tpl
+            addedPages += copyInfo
+            saved += copyInfo to copied
+        }
+        store.update(targetId) { book ->
+            book.copy(
+                pages = (book.pages + addedPages).sortedBy { it.position },
+                newFiles = (book.newFiles - borrowed + borrowed),
+            )
+        }
+        for ((info, copied) in saved) store.save(targetId, info.id, copied)
+        onSaved()
+        return addedPages.size
+    }
+
     /** Лист — в корзину: вернуть можно 30 дней. */
     fun removePage(page: DocPage) {
         if (pages.size < 2) return
