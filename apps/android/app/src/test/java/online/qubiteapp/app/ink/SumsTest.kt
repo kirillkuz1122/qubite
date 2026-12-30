@@ -116,4 +116,61 @@ class SumsTest {
         val far = row("8+1", 30f, 6, x0 = -300f); assertEquals(line.dropLast(2).map { it.id }, Sums.before(mark, far + sheet).map { it.id })
         assertNotNull(line.map { it.tight }); assertEquals("ничего слева", 0, Sums.before(row("=", 30f, 7), emptyList()).size)
     }
+
+    /** Снимок владельца 30.12.2026: вертикальные дроби «4/2 =» и «(4+1)/2 =» одна под другой. */
+    @Test fun verticalFractionsAreFoundAndCalculated() {
+        fun bar(left: Float, right: Float, y: Float, born: Long): InkStroke {
+            val pts = FloatArray(12 * 4) { i ->
+                val k = i / 4
+                when (i % 4) {
+                    0 -> left + (right - left) * k / 11f
+                    1 -> y
+                    2 -> .5f
+                    else -> k * 8f
+                }
+            }
+            return InkStroke(PenKind.Pen, 0, 2f, pts).at(Place(born = born))
+        }
+
+        fun fraction(num: String, den: String, x0: Float, barY: Float, seed: Int, baseBorn: Long): Pair<List<InkStroke>, List<InkStroke>> {
+            val numRow = row(num, 30f, seed, x0 = x0, y0 = barY - 10f)
+            val denRow = row(den, 30f, seed + 1, x0 = x0, y0 = barY + 42f)
+            val numBox = numRow.box()!!
+            val denBox = denRow.box()!!
+            val wide = maxOf(numBox.width, denBox.width)
+            val shiftNum = (wide - numBox.width) / 2f
+            val shiftDen = (wide - denBox.width) / 2f
+            val shiftedNum = numRow.mapIndexed { i, s -> s.turned(Turn.move(shiftNum, 0f)).at(Place(born = baseBorn + i * 100L)) }
+            val shiftedDen = denRow.mapIndexed { i, s -> s.turned(Turn.move(shiftDen, 0f)).at(Place(born = baseBorn + 2_000L + i * 100L)) }
+            val lineBar = bar(x0 - 6f, x0 + wide + 6f, barY, baseBorn + 1_000L)
+            val eq = row("=", 30f, seed + 2, x0 = x0 + wide + 18f, y0 = barY + 15f).mapIndexed { i, s -> s.at(Place(born = baseBorn + 4_000L + i * 100L)) }
+            return (shiftedNum + lineBar + shiftedDen) to eq
+        }
+
+        val sums = Sums(hand, emptyMap())
+        val (topBody, topEq) = fraction("4", "2", x0 = 150f, barY = 200f, seed = 21, baseBorn = 10_000L)
+        val (botBody, botEq) = fraction("4+1", "2", x0 = 150f, barY = 390f, seed = 31, baseBorn = 20_000L)
+        val sheet = topBody + topEq + botBody + botEq
+
+        val gotTop = Sums.before(topEq, sheet)
+        assertEquals("верхняя дробь собрана целиком", topBody.map { it.id }.toSet(), gotTop.map { it.id }.toSet())
+        val readTop = sums.read(gotTop) { Count.answer(it) }
+        assertEquals("4/2 = 2", "2", readTop?.meaning)
+
+        val gotBot = Sums.before(botEq, sheet)
+        assertEquals("нижняя дробь собрана целиком и не цепляет верхнюю", botBody.map { it.id }.toSet(), gotBot.map { it.id }.toSet())
+        val readBot = sums.read(gotBot) { Count.answer(it) }
+        assertEquals("(4+1)/2 = 2,5", "2,5", readBot?.meaning)
+
+        // Составной пример: число + дробь («1 + (4+1)/2 = 3,5») и дробь + число («(4+1)/2 + 3 = 5,5»).
+        val prefix = row("1+", 30f, 41, x0 = 80f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 1_000L + i * 100L)) }
+        val compoundLeft = prefix + botBody + botEq
+        val gotLeft = Sums.before(botEq, compoundLeft)
+        assertEquals("1 + (4+1)/2 = 3,5", "3,5", sums.read(gotLeft) { Count.answer(it) }?.meaning)
+
+        val suffix = row("+3", 30f, 42, x0 = botBody.box()!!.right + 16f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 26_000L + i * 100L)) }
+        val endEq = row("=", 30f, 43, x0 = suffix.box()!!.right + 14f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 28_000L + i * 100L)) }
+        val gotRight = Sums.before(endEq, botBody + suffix + endEq)
+        assertEquals("(4+1)/2 + 3 = 5,5", "5,5", sums.read(gotRight) { Count.answer(it) }?.meaning)
+    }
 }

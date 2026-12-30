@@ -119,8 +119,12 @@ class Counting(private val context: Context, private val view: InkView, private 
         }
     }
 
-    /** [area] — в той же строке, что «=» [mark], и не правее него. */
-    private fun beside(mark: List<InkStroke>, area: Box): Boolean { val b = mark.box() ?: return false; return area.left < b.right && area.bottom > b.top - b.width * 3 && area.top < b.bottom + b.width * 3 }
+    /** [area] — в той же строке, что «=» [mark], и не правее него (включая числитель и знаменатель дроби). */
+    private fun beside(mark: List<InkStroke>, area: Box): Boolean {
+        val b = mark.box() ?: return false
+        val reach = maxOf(b.width, b.height) * 4.5f
+        return area.left < b.right && area.bottom > b.top - reach && area.top < b.bottom + reach
+    }
 
     /** Новый штрих лёг сразу справа от «=», где ответ ещё только считается. */
     private fun follows(ink: List<InkStroke>, key: UUID, area: Box): Boolean {
@@ -211,7 +215,7 @@ class Counting(private val context: Context, private val view: InkView, private 
     private fun counted(one: Seen) = one.text != null || one.guesses.any { g -> g.any(Char::isDigit) && g.any { it in "+−·:/^√" } }
 
     private suspend fun exact(line: List<InkStroke>, one: Seen): String? {
-        val told = "Это пример для счёта. Планшет прочитал: ${(listOfNotNull(one.text) + one.guesses).distinct().joinToString("  или  ")}. Верни только сам пример, как написан; несколько записей в строке раздели знаком «;»."
+        val told = "Это пример для счёта. Планшет прочитал: ${(listOfNotNull(one.text) + one.guesses).distinct().joinToString("  или  ")}. Верни только сам пример, как написан; вертикальные дроби пиши со скобками через «/», например (4+1)/2; несколько записей в строке раздели знаком «;»."
         return try { MyHand.picture(line)?.let { Think.ask(context, "read", listOf(it), told).text.trim() } } catch (error: IOException) { null }
     }
 
@@ -238,8 +242,11 @@ class Counting(private val context: Context, private val view: InkView, private 
         if (was?.text == answer) { done[key] = now; return }
         val sign = mark.box() ?: return; val line = body.map { it.tight }; val tallest = line.maxOf { it.height }
         val tall = line.filter { it.height > tallest * .4f }.sortedBy { it.left }; val high = tall.map { it.height }.sorted()[tall.size / 2]
-        // Строка бывает наклонной: ответ встаёт на продолжение последних двух знаков.
-        val low = tall.takeLast(2).map { it.bottom }.average().toFloat(); val x = sign.right + high * .35f; val pen = mark.last()
+        // Строка бывает наклонной: ответ встаёт на продолжение последних двух знаков; у вертикальной дроби — ровно напротив «=».
+        val rawLow = tall.takeLast(2).map { it.bottom }.average().toFloat()
+        val signLow = sign.cy + high * .42f
+        val low = if (kotlin.math.abs(rawLow - signLow) > high * .55f) signLow else rawLow
+        val x = sign.right + high * .35f; val pen = mark.last()
         val hand = withContext(MyHand.shade) { MyHand.hand(context) }
         val place = Place(pen.place.layer, key, born = System.currentTimeMillis(), by = By.Machine)
         val scribe = Scribe(hand, Scribe.Look(high / RISE, settings.scribeManner, COLOR, pen.pen, pen.size, settings.scribePress, settings.scribeSmooth), key.hashCode())
