@@ -134,6 +134,7 @@ if not any("Тетрадь," in (n.get("text") or "") for n in nodes()): failure
 tap("Название, папка и корзина"); shot("29-papka"); at = find("Папка: без папки")
 if at: sh(f"input tap {at[0]} {at[1]}"); time.sleep(1); sh("input text 'Fizika'"); tap("Сохранить"); time.sleep(1); shot("29-v-papke")
 if not find("Fizika", 3): failures.append("папка не появилась")
+tap("Fizika"); time.sleep(1)
 tap("Название, папка и корзина"); tap("В корзину"); time.sleep(1); shot("30-korzina"); tap("Корзина: 1"); time.sleep(1); tap("Название, папка и корзина"); shot("30-vernut"); tap("Вернуть"); time.sleep(1)
 if not any("Тетрадь," in (n.get("text") or "") for n in nodes()):
     # С квадратными папками восстановленная тетрадь возвращается внутрь своей папки «Fizika».
@@ -148,6 +149,9 @@ pen([(cx - 300, cy - 200), (cx, cy + 200), (cx + 300, cy - 200), (cx - 300, cy -
 sh("cmd uimode night yes"); sh(f"am force-stop {PKG}")
 sh(f"am start -W -a android.intent.action.VIEW -n {PKG}/.ink.screen.LibraryActivity"); time.sleep(3); shot("17-temnaya")
 card = next((list(map(int, re.findall(r"\d+", n.get("bounds")))) for n in nodes() if (n.get("content-desc") or "").startswith("Тетрадь,")), None)
+if not card and find("Fizika", 2):
+    tap("Fizika"); time.sleep(1)
+    card = next((list(map(int, re.findall(r"\d+", n.get("bounds")))) for n in nodes() if (n.get("content-desc") or "").startswith("Тетрадь,")), None)
 if card: sh(f"input tap {(card[0] + card[2]) // 2} {(card[1] + card[3]) // 2}"); time.sleep(3); shot("18-temnaya-tetrad"); alive("тёмная тетрадь")
 else: failures.append("в тёмной теме нет тетради")
 sh("wm size 1080x2340; wm density 420"); sh(f"am force-stop {PKG}")

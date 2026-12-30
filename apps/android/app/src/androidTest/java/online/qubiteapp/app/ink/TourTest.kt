@@ -73,8 +73,8 @@ class TourTest : TabletTest() {
         "pens" to { choose("Ручка", "Маркер"); pen(wave(370f)) },
         "lean" to { choose("Ручка", "Карандаш"); tilt = 1.2f; pen(wave(300f)); tilt = 0f },
         "rest" to {
-            val (x, y) = at(500f, 420f); touch(MotionEvent.ACTION_DOWN, listOf(x to y), MotionEvent.TOOL_TYPE_STYLUS); until("палитра под пером") { count("Красный") > 1 }; pause(600)
-            val red = checkNotNull(node("Красный", top = true)).let { Rect().also(it::getBoundsInScreen) }; val to = red.exactCenterX() to red.exactCenterY()
+            val (x, y) = at(500f, 420f); touch(MotionEvent.ACTION_DOWN, listOf(x to y), MotionEvent.TOOL_TYPE_STYLUS); until("меню под пером") { count("Закрыть круговое меню") > 0 }; pause(600)
+            val marker = checkNotNull(node("Маркер", top = true)).let { Rect().also(it::getBoundsInScreen) }; val to = marker.exactCenterX() to marker.exactCenterY()
             for (one in line(x, y, to.first, to.second, 12)) touch(MotionEvent.ACTION_MOVE, listOf(one), MotionEvent.TOOL_TYPE_STYLUS); shoot("o3-palitra", 0)
             touch(MotionEvent.ACTION_UP, listOf(to), MotionEvent.TOOL_TYPE_STYLUS); pause(800); pen(wave(300f))
         },
@@ -126,7 +126,10 @@ class TourTest : TabletTest() {
                 // Одна неудача не прячет остальные.
                 val trouble = try { way(); if (see("Получилось!", 12_000) == null) "не заметил, что получилось" else null } catch (error: AssertionError) { error.message } catch (error: IllegalStateException) { error.message }
                 if (trouble != null) { failed += "${topic.key}: $trouble"; shoot("o-net-${topic.key}") } else if (i % 5 == 2) shot("o2-${topic.key}")
-                if (i < Coach.TRIED.lastIndex) press(if (trouble == null) "Дальше" else "Пропустить", top = true)
+                if (i < Coach.TRIED.lastIndex) {
+                    if (count("Закрыть круговое меню") > 0) press("Закрыть круговое меню")
+                    press(if (trouble == null || see("Дальше", 300) != null) "Дальше" else "Пропустить", top = true)
+                }
             }
             assertEquals("пробы, которые не прошли", emptyList<String>(), failed)
         } } }
