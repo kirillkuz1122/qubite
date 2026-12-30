@@ -175,6 +175,20 @@ class SumsTest {
         val endEq = row("=", 30f, 43, x0 = suffix.box()!!.right + 14f, y0 = 405f).mapIndexed { i, s -> s.at(Place(born = 28_000L + i * 100L)) }
         val gotRight = Sums.before(endEq, botBody + suffix + endEq)
         assertEquals("(4+1)/2 + 3 = 5,5", "5,5", sums.read(gotRight) { Count.answer(it) }?.meaning)
+
+        // Деление на вертикальную дробь: «8 : (4/2) = 4», а не «(8:4)/2 = 1».
+        val divLeft = row("8:", 30f, 44, x0 = 104f, y0 = 215f).mapIndexed { i, s -> s.at(Place(born = 1_000L + i * 100L)) }
+        val gotDiv = Sums.before(topEq, divLeft + topBody + topEq)
+        assertEquals("8 : (4/2) = 4", "4", sums.read(gotDiv) { Count.answer(it) }?.meaning)
+
+        // Обычное вычитание между плотными строками не цепляет соседние цифры как числитель/знаменатель.
+        val denseAbove = row("99999", 30f, 45, x0 = 100f, y0 = 350f)
+        val denseMid = row("12−5=", 30f, 46, x0 = 100f, y0 = 400f)
+        val denseBelow = row("88888", 30f, 47, x0 = 100f, y0 = 450f)
+        val denseMark = denseMid.takeLast(2)
+        val gotDense = Sums.before(denseMark, denseAbove + denseMid + denseBelow)
+        assertEquals("вычитание между плотными строками остаётся собой", denseMid.dropLast(2).map { it.id }.toSet(), gotDense.map { it.id }.toSet())
+        assertEquals("12 − 5 = 7", "7", sums.read(gotDense) { Count.answer(it) }?.meaning)
     }
 
     /** Снимок владельца 30.12.2026: «5/0 =» и «5:0 =» не превращаются в «5/4 = 1,25», а «√((-1)²) = 1». */

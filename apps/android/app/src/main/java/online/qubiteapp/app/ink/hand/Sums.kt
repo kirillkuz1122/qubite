@@ -131,7 +131,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                     val combo = ArrayList<Sign>()
                     for (n in nums) {
                         for (d in dens) {
-                            combo += Sign("(${n.text})/(${d.text})", n.cost + d.cost)
+                            combo += Sign("((${n.text})/(${d.text}))", n.cost + d.cost)
                         }
                     }
                     resolved += container to combo.sortedBy { it.cost }.distinctBy { it.text }.take(8)
@@ -274,7 +274,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         // 2. Вертикальные дроби «(…)/(…)».
         if (strokes.size >= 3) {
             for (s in strokes) {
-                if (s in eqStrokes || !isFractionBar(s) || s.tight.width < refH * .55f || isCrossed(s, strokes, refH)) continue
+                if (s in eqStrokes || !isFractionBar(s) || s.tight.width < refH * .55f || isCrossed(s, strokes, refH) || isInlineMinus(s, strokes, refH)) continue
                 val (above, below) = fractionParts(s, strokes.filter { it !== s }, refH)
                 if (above.isEmpty() || below.isEmpty()) continue
                 val box = (above + below + s).map { it.tight }.reduce(Box::union)
@@ -480,7 +480,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             while (grew) {
                 grew = false
                 val pool = candidates.filter { it.tight.right <= sign.left + high * .25f }
-                val bars = out.filter { isFractionBar(it) && !isCrossed(it, candidates, high) }
+                val bars = out.filter { isFractionBar(it) && !isCrossed(it, candidates, high) && !isInlineMinus(it, out.toList(), high) }
                 for (bar in bars) {
                     val (above, below) = fractionParts(bar, pool.filter { it !== bar }, high)
                     if (above.isEmpty() || below.isEmpty()) continue
@@ -600,6 +600,28 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         }
 
         /**
+         * Короткая черта между двумя высокими знаками той же строки (как «−» в «12 − 5») — это минус,
+         * а не дробная черта: не должна подтягивать цифры с соседних плотных строк.
+         */
+        private fun isInlineMinus(bar: InkStroke, peers: List<InkStroke>, refH: Float): Boolean {
+            val bb = bar.tight
+            if (bb.width > refH * 1.15f) return false
+            val hasLeft = peers.any { s ->
+                s !== bar &&
+                    s.tight.height > refH * .5f &&
+                    abs(s.tight.cy - bb.cy) < refH * .45f &&
+                    s.tight.right in (bb.left - refH * .9f)..(bb.left + refH * .2f)
+            }
+            val hasRight = peers.any { s ->
+                s !== bar &&
+                    s.tight.height > refH * .5f &&
+                    abs(s.tight.cy - bb.cy) < refH * .45f &&
+                    s.tight.left in (bb.right - refH * .2f)..(bb.right + refH * .9f)
+            }
+            return hasLeft && hasRight
+        }
+
+        /**
          * Находит числитель (над [bar]) и знаменатель (под [bar]) внутри горизонтального размаха черты,
          * наращивая связные кластеры вверх и вниз без прыжка через пустую строку к соседнему примеру.
          */
@@ -619,7 +641,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             val rawBelow = aligned.filter { it.tight.cy > bb.cy && it.tight.top >= bb.top - refH * .35f }
             if (rawAbove.isEmpty() || rawBelow.isEmpty()) return emptyList<InkStroke>() to emptyList()
 
-            val firstReach = max(refH * 1.25f, bb.width * .75f)
+            val firstReach = max(refH * .75f, min(bb.width * .45f, refH * 1.05f))
             val above = ArrayList<InkStroke>()
             val aboveUsed = HashSet<InkStroke>()
             var topEdge = bb.top
