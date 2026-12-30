@@ -816,10 +816,13 @@ pub async fn talk(
         quick: input.pace != InkPace::Deep,
     };
 
-    // Отдельной задачей: закрыли панель или пропала сеть — вызов всё равно доходит до конца.
+    // При закрытии панели или обрыве сети отменяем задачу, чтобы не жечь бюджет и слот впустую.
     let (events, seen) = mpsc::unbounded_channel();
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         let mut reply = speak(&state.ai, &auth, request.clone(), &images, &events).await;
+        if events.is_closed() {
+            return;
+        }
         let hard = matches!(&reply, Ok(reply) if reply.text.trim_start().starts_with(THINK));
         if auto && hard {
             let _ = events.send(event("think", &serde_json::json!({})));
@@ -827,6 +830,9 @@ pub async fn talk(
             request.prompt = prompt(false);
             request.quick = false;
             reply = speak(&state.ai, &auth, request, &images, &events).await;
+        }
+        if events.is_closed() {
+            return;
         }
         let said = match reply {
             Ok(reply) => {
@@ -847,12 +853,22 @@ pub async fn talk(
         // Слова уже у человека; рисунок появляется под пером, пока его придумывают.
         let pictures = said.acts.iter().filter(|a| a.kind == InkActKind::Picture);
         for (n, one) in pictures.enumerate() {
+            if events.is_closed() {
+                return;
+            }
             let what = (one.title.as_str(), one.body.as_str(), question.as_str());
             draw(&state, &auth, input.request_id, n, what, &events).await;
         }
     });
-    let stream = futures_util::stream::unfold(seen, |mut seen| async move {
-        seen.recv().await.map(|event| (Ok(event), seen))
+    struct AbortOnDrop(tokio::task::AbortHandle);
+    impl Drop for AbortOnDrop {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let guard = AbortOnDrop(task.abort_handle());
+    let stream = futures_util::stream::unfold((seen, guard), |(mut seen, guard)| async move {
+        seen.recv().await.map(|event| (Ok(event), (seen, guard)))
     });
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }

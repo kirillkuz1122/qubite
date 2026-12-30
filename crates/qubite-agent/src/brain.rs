@@ -746,7 +746,7 @@ pub async fn chat_turn_with_drive(
             } else if turn.actions > 0 {
                 format!("Готово — действий: {}. Всё видно в «Ленте».", turn.actions)
             } else {
-                "Понял.".to_owned()
+                "Не успел довести ответ до конца — уточни, пожалуйста, или попробуй переформулировать.".to_owned()
             };
             let reply = chat::answer(
                 &mut tx,
