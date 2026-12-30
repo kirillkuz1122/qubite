@@ -308,15 +308,16 @@ class Counting(private val context: Context, private val view: InkView, private 
             Count.twins(acc)
         }
     }
-    /** Что сказано в строке с «=»: пусто — не определение и не уравнение. */
+    /** Что сказано в строке с «=»: пусто — не определение и не уравнение. Сохраняем и зависимые уравнения («5x + a = 0»). */
     private val saidText = object : LinkedHashMap<Set<Long>, String>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Set<Long>, String>) = size > SEEN }
     private fun givenText(row: List<InkStroke>): String? = saidText.getOrPut(look(row)) {
         // Принимаем и обычные числовые равенства («2 + 2 = 4»), чтобы они честно побеждали ложные «2 + z = 4».
         val read = MyHand.sumsNow(context).read(row, LETTERS, whole = true) { candidate ->
             Count.facts(candidate).takeIf { it.isNotEmpty() }?.entries?.joinToString()
+                ?: Count.hasEquationVars(candidate).takeIf { it }?.let { "var" }
                 ?: Count.sense(candidate)?.let { "ok" }
         }
-        read?.takeIf { it.sure > SURE && Count.facts(it.text).isNotEmpty() }?.text.orEmpty()
+        read?.takeIf { it.sure > SURE && (Count.facts(it.text).isNotEmpty() || Count.hasEquationVars(it.text)) }?.text.orEmpty()
     }.ifEmpty { null }
 
     private suspend fun put(page: DocPage, mark: List<InkStroke>, body: List<InkStroke>, answer: String, key: UUID, uses: Map<String, Double>) {

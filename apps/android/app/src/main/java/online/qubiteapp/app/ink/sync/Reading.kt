@@ -75,8 +75,9 @@ object Reading {
     }
 
     /**
-     * Мгновенное чтение выделенной рукописи для «Печатным текстом»: берёт точный кэш, близкую строку из оперативной памяти
-     * (если лассо не захватило 1–2 штриха), а пропущенные строки тут же читает на устройстве без ожидания сети.
+     * Мгновенное чтение выделенной рукописи для «Печатным текстом»: берёт точный кэш, точный или суженный черновик
+     * из оперативной памяти (если лассо пропустило 1–2 штриха, но не при дописанных новых штрихах), а пропущенные строки
+     * тут же читает на устройстве без ожидания сети. Возвращает текст только если прочитаны все строки выделения.
      */
     suspend fun instant(context: Context, strokes: List<InkStroke>): String? {
         val rows = Handwriting.lines(strokes.filter(Handwriting::reads))
@@ -86,7 +87,7 @@ object Reading {
         val missing = ArrayList<Int>()
         for (i in rows.indices) {
             val line = rows[i]
-            val hit = memory[key(line)] ?: fuzzy(line)
+            val hit = memory[key(line)] ?: matchRecent(line)
             if (!hit.isNullOrBlank()) out[i] = hit else missing += i
         }
         if (missing.isNotEmpty()) {
@@ -102,7 +103,9 @@ object Reading {
                 }
             }
         }
-        return out.filterNotNull().filter { it.isNotBlank() }.joinToString("\n").takeIf { it.isNotEmpty() }
+        // Не возвращаем неполное распознавание: кнопка «Заменить рукопись» заменяет все строки выделения.
+        if (out.any { it.isNullOrBlank() }) return null
+        return out.joinToString("\n")
     }
 
     private class Recent(val ids: Set<UUID>, val text: String, val exact: Boolean)
@@ -118,24 +121,31 @@ object Reading {
         }
     }
 
-    private fun fuzzy(strokes: List<InkStroke>): String? {
+    /**
+     * Сначала точное совпадение набора штрихов (приоритет у свежего точного прочтения или локального черновика всех штрихов).
+     * Приблизительно — только если выделение является подмножеством (≥75%) уже прочитанной строки (лассо пропустило точку/штрих),
+     * но никогда — если в строке появились новые дописанные штрихи.
+     */
+    private fun matchRecent(strokes: List<InkStroke>): String? {
         val ids = strokes.mapTo(HashSet()) { it.id }
         if (ids.isEmpty()) return null
-        var best: Recent? = null
-        var bestScore = 0f
+        var exactHit: Recent? = null
+        var subsetHit: Recent? = null
+        var bestSubsetScore = 0f
         synchronized(recent) {
             for (entry in recent) {
-                var shared = 0
-                for (id in ids) if (id in entry.ids) shared++
-                if (shared == 0) continue
-                val smaller = minOf(ids.size, entry.ids.size)
-                val larger = maxOf(ids.size, entry.ids.size)
-                if (shared * 4 < smaller * 3 || shared * 2 < larger) continue
-                val score = shared.toFloat() / larger + if (entry.exact) 0.5f else 0f
-                if (score > bestScore) { bestScore = score; best = entry }
+                if (entry.ids == ids) {
+                    if (exactHit == null || entry.exact && !exactHit.exact) exactHit = entry
+                    continue
+                }
+                // Все штрихи выделения уже входили в entry (новых дописанных нет), и выделено не меньше 75% строки.
+                if (ids.size < entry.ids.size && ids.size * 4 >= entry.ids.size * 3 && ids.all { it in entry.ids }) {
+                    val score = ids.size.toFloat() / entry.ids.size + if (entry.exact) 0.5f else 0f
+                    if (score > bestSubsetScore) { bestSubsetScore = score; subsetHit = entry }
+                }
             }
         }
-        return best?.text
+        return exactHit?.text ?: subsetHit?.text
     }
 
     private fun key(strokes: List<InkStroke>) = strokes.fold(17L) { hash, s -> hash * 31 + s.id.hashCode() }.toString(36)

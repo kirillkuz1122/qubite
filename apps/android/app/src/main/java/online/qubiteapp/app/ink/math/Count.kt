@@ -39,7 +39,8 @@ object Count {
 
     /**
      * Линейное уравнение с одной неизвестной («5x + 2 = 0» → x = −0,4, «2x + 6 = 14» → x = 4).
-     * Для кривых с двумя буквами («y = x²»), нелинейных уравнений («x² = 4») и тождеств возвращает null.
+     * Линейность проверяется структурно по дереву [Expr], поэтому нелинейные выражения вроде `abs(x + 2) = 3`
+     * или `x² = 4` не возвращают один корень как однозначное значение.
      */
     fun solveOne(text: String, known: Map<String, Double> = emptyMap()): Pair<String, Double>? {
         val clean = normalizeVars(text.trim().trimEnd('.', ',', ';'))
@@ -51,26 +52,63 @@ object Count {
             val rhs = Expr.parse(sides[1], known.keys)
             val unknown = (lhs.names() + rhs.names()).distinct().filter { it !in known }
             val v = unknown.singleOrNull() ?: return null
-            val diff = Expr.Op('-', lhs, rhs)
-            val names = diff.names()
-            val fn = diff.compile(names)
-            val iv = names.indexOf(v)
-            val values = DoubleArray(names.size) { known[names[it]] ?: 0.0 }
-            fun at(x: Double): Double { values[iv] = x; return fn(values) }
-            val f0 = at(0.0); val f1 = at(1.0)
-            if (!f0.isFinite() || !f1.isFinite()) return null
-            val slope = f1 - f0
-            if (!slope.isFinite() || abs(slope) < 1e-12) return null
-            val scale = maxOf(1.0, abs(f0), abs(f1), abs(slope))
-            for (probe in PROBES) {
-                val y = at(probe)
-                if (!y.isFinite() || abs(y - (f0 + slope * probe)) > 1e-7 * scale) return null
-            }
-            val root = round(-f0 / slope)
-            val check = at(root)
-            if (!root.isFinite() || !check.isFinite() || abs(check) > 1e-7 * maxOf(scale, abs(root) * abs(slope))) return null
+            val (a1, b1) = linearForm(lhs, v, known) ?: return null
+            val (a2, b2) = linearForm(rhs, v, known) ?: return null
+            val a = a1 - a2
+            val b = b1 - b2
+            if (!a.isFinite() || !b.isFinite() || abs(a) < 1e-12) return null
+            val root = round(-b / a)
+            if (!root.isFinite()) return null
             v to if (root == 0.0) 0.0 else root
         } catch (_: ExprError) { null }
+    }
+
+    /** Точное разложение [expr] в вид `a·v + b`; null — выражение нелинейно по [v] или не определено. */
+    private fun linearForm(expr: Expr, v: String, known: Map<String, Double>): Pair<Double, Double>? = when (expr) {
+        is Expr.Num -> 0.0 to expr.value
+        is Expr.Name -> if (expr.name == v) 1.0 to 0.0 else known[expr.name]?.let { 0.0 to it }
+        is Expr.Minus -> linearForm(expr.a, v, known)?.let { (a, b) -> -a to -b }
+        is Expr.Call -> {
+            if (v in expr.names()) null
+            else try { expr.value(known).takeIf { it.isFinite() }?.let { 0.0 to it } } catch (_: ExprError) { null }
+        }
+        is Expr.Op -> {
+            val left = linearForm(expr.a, v, known) ?: return null
+            val right = linearForm(expr.b, v, known) ?: return null
+            val (a1, b1) = left; val (a2, b2) = right
+            when (expr.sign) {
+                '+' -> (a1 + a2) to (b1 + b2)
+                '-' -> (a1 - a2) to (b1 - b2)
+                '*' -> when {
+                    a1 == 0.0 -> (b1 * a2) to (b1 * b2)
+                    a2 == 0.0 -> (a1 * b2) to (b1 * b2)
+                    else -> null
+                }
+                '/' -> if (a2 == 0.0 && abs(b2) > 1e-15) (a1 / b2) to (b1 / b2) else null
+                '^' -> when {
+                    a1 == 0.0 && a2 == 0.0 -> Expr.power(b1, b2).takeIf { it.isFinite() }?.let { 0.0 to it }
+                    a2 == 0.0 && b2 == 1.0 -> left
+                    else -> null
+                }
+                else -> null
+            }
+        }
+    }
+
+    /** Есть ли в записи уравнение с буквами (в т.ч. зависящее от букв выше на листе, как «5x + a = 0»). */
+    fun hasEquationVars(text: String): Boolean {
+        val clean = normalizeVars(text.trim().trimEnd('.', ',', ';'))
+        if (clean.length > 120) return false
+        return clean.split(';').any { raw ->
+            val sides = raw.trim().split('=')
+            if (sides.size != 2 || sides[0].isBlank() || sides[1].isBlank()) return@any false
+            try {
+                val lhs = Expr.parse(sides[0])
+                val rhs = Expr.parse(sides[1])
+                val vars = (lhs.names() + rhs.names()).distinct()
+                vars.size in 1..3 && (lhs.names().isNotEmpty() || rhs.names().isNotEmpty())
+            } catch (_: ExprError) { false }
+        }
     }
 
     /**
@@ -158,7 +196,6 @@ object Count {
     private fun round(v: Double) = java.math.BigDecimal(v).round(java.math.MathContext(12)).toDouble()
     private const val SIGNS = "+-−–·×*:/÷^√⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ()"
     private const val ALIKE = "ckmopsuvwxyz"
-    private val PROBES = doubleArrayOf(-1.0, 2.5, -0.37)
     private val POLAR = setOf("r", "ρ")
     private val ANGLES = setOf("t", "φ", "θ", "ϕ", "α")
     private val FUNC_OF_X = Regex("""\p{L}\w*\s*\(\s*x\s*\)""")

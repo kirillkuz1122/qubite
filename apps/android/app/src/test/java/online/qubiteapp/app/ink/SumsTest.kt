@@ -136,11 +136,17 @@ class SumsTest {
         // Новое уравнение ниже на листе заменяет старое значение той же буквы.
         val fresh = Count.facts("3x − 9 = 0", known)
         assertEquals(3.0, fresh["x"]!!, 1e-9)
-        // Нелинейные уравнения, формулы с двумя неизвестными и тождества не решаются как одно значение.
+        // Нелинейные уравнения (включая модуль и деление на неизвестную), формулы с двумя неизвестными и тождества не решаются как одно значение.
         assertNull(Count.solveOne("x² = 4"))
+        assertNull(Count.solveOne("abs(x + 2) = 3"))
+        assertNull(Count.solveOne("|x + 2| = 3"))
+        assertNull(Count.solveOne("1/x = 2"))
         assertNull(Count.solveOne("y = x²"))
         assertNull(Count.solveOne("2x + 3 = 2x + 3"))
         assertNull(Count.solveOne("5 = 5"))
+        // Зависимые уравнения распознаются для последующей подстановки из строк выше.
+        assertTrue(Count.hasEquationVars("5x + a = 0"))
+        assertFalse(Count.hasEquationVars("2 + 2 = 4"))
     }
 
     /** Формула кривой на листе («y = x²») предлагает график, а уравнения и присваивания — нет. */
