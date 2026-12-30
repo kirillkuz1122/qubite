@@ -15,8 +15,10 @@ import {
 } from '@qubite/ui';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api } from '../../api';
 import { builtLine, rollbackLine, updatedLine, versionLine } from '../../deploy-view';
+import type { AppUpdate } from '../android';
 import { useShell } from '../context';
 import { HELPERS } from '../data';
 import { SecHead } from '../parts';
@@ -25,6 +27,7 @@ import { must, useMe } from '../../auth/client';
 import { AiSettings } from './AiSettings';
 import { DeviceGroup } from './DeviceGroup';
 import { VoiceSettings } from './VoiceSettings';
+import { WhatsNewSheet } from './WhatsNewSheet';
 import { useMyAi } from '../ai-me';
 import { usd } from '../ai-view';
 import { AccountContent } from '../../auth/Account';
@@ -125,7 +128,7 @@ function AiRow() {
 }
 
 /** Публичные сведения о выкладке доступны и без входа. */
-function ServerGroup() {
+function ServerGroup({ onOpenChangelog }: { onOpenChangelog: () => void }) {
   const health = useQuery({
     queryKey: ['health'],
     queryFn: () => must(api.GET('/api/health')),
@@ -143,12 +146,19 @@ function ServerGroup() {
       <div className="group panel">
         <div className="set" data-obj="set-version">
           <span className="lbl">
-            {health.isPending
-              ? 'Проверяем версию…'
-              : data
-                ? `Версия ${versionLine(data.version, deploy?.commit)}`
-                : 'Версия недоступна'}
-            {times && <small>{times}</small>}
+            <button type="button" className="set-ver-btn" onClick={onOpenChangelog}>
+              <span className="set-ver-name">
+                {health.isPending
+                  ? 'Проверяем версию…'
+                  : data
+                    ? `Версия ${versionLine(data.version, deploy?.commit)}`
+                    : 'Версия недоступна'}
+              </span>
+              <small>
+                {times ? `${times} · ` : ''}
+                <span className="set-ver-link">история версий →</span>
+              </small>
+            </button>
           </span>
         </div>
       </div>
@@ -160,13 +170,22 @@ function ServerGroup() {
 }
 
 /** Знакомство ещё раз; владельцу — весь первый вход, как у нового человека. */
-function TourGroup() {
+function TourGroup({ onOpenChangelog }: { onOpenChangelog: () => void }) {
   const shell = useShell();
   const me = useMe().data;
   return (
     <>
       <SecHead text="КАК ЭТО РАБОТАЕТ" label="Как это работает" />
       <div className="group panel">
+        <div className="set" data-obj="set-whats-new">
+          <span className="lbl">
+            Что нового в Qubite
+            <small>что добавилось в этой и прошлых версиях, с кнопкой «Попробовать»</small>
+          </span>
+          <Button size="sm" onClick={onOpenChangelog}>
+            Открыть
+          </Button>
+        </div>
         <div className="set" data-obj="set-tour">
           <span className="lbl">
             {shell.wide ? 'Где что лежит' : 'Жесты'}
@@ -243,6 +262,12 @@ function SettingsHome() {
   const { look, set } = useLook();
   const { state, dispatch } = useStore();
   const shell = useShell();
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [changelogApp, setChangelogApp] = useState<AppUpdate | undefined>(undefined);
+  const openChangelog = (appUpdate?: AppUpdate) => {
+    setChangelogApp(appUpdate);
+    setChangelogOpen(true);
+  };
   return (
     <>
       <SecHead text="ВИД" label="Вид" />
@@ -354,9 +379,9 @@ function SettingsHome() {
         ))}
       </div>
 
-      <TourGroup />
+      <TourGroup onOpenChangelog={() => openChangelog()} />
       <VoiceSettings />
-      <DeviceGroup />
+      <DeviceGroup onOpenChangelog={openChangelog} />
 
       <SecHead text="АККАУНТ" label="Аккаунт" />
       <div className="group panel">
@@ -374,7 +399,13 @@ function SettingsHome() {
           <span className="later">скоро</span>
         </div>
       </div>
-      <ServerGroup />
+      <ServerGroup onOpenChangelog={() => openChangelog()} />
+      <WhatsNewSheet
+        open={changelogOpen}
+        onClose={() => setChangelogOpen(false)}
+        installedVersion={changelogApp?.version}
+        appUpdate={changelogApp}
+      />
       <p className="foot">
         Тестовые данные · сбрасываются при перезагрузке · <Link to="/">лендинг →</Link> ·{' '}
         <Link to="/design">дизайн-система →</Link>

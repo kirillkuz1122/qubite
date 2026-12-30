@@ -941,6 +941,233 @@ a.set {
   color: var(--q-orange-ink);
   font-size: 13px;
 }
+.set-ver-btn {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.set-ver-btn:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.set-ver-name {
+  display: block;
+  color: var(--q-ink);
+}
+.set-ver-link {
+  color: var(--q-orange-ink);
+}
+.set-ver-btn:hover .set-ver-link {
+  color: var(--q-ink);
+}
+
+/* Окно «Что нового в Qubite»: история версий и кнопка «Попробовать» */
+.q-wide .q-sheet.wn-sheet {
+  width: min(600px, 100%);
+}
+.wn-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--q-line);
+  border-radius: 12px;
+  background: var(--q-panel-2);
+  font-size: 13px;
+  color: var(--q-mute);
+}
+.wn-head-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.wn-head .q-btn {
+  flex: none;
+}
+.wn-head-text strong {
+  color: var(--q-ink);
+  font-weight: 600;
+}
+.wn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wn-release {
+  border: 1px solid var(--q-line);
+  border-radius: 12px;
+  background: var(--q-panel);
+  overflow: hidden;
+}
+.wn-release.is-current {
+  border-color: var(--q-line-2);
+}
+.wn-rel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wn-rel-head:hover {
+  background: var(--q-panel-2);
+}
+.wn-rel-head:focus-visible {
+  outline: 2px solid var(--q-orange);
+  outline-offset: -2px;
+}
+.wn-rel-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.wn-rel-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wn-rel-ver {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--q-ink);
+}
+.wn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--q-dim);
+}
+.wn-badge-good {
+  color: var(--q-ink);
+}
+.wn-badge-accent {
+  color: var(--q-orange-ink);
+}
+.wn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.wn-dot-good {
+  background: var(--q-green);
+}
+.wn-dot-accent {
+  background: var(--q-orange);
+}
+.wn-dot-muted {
+  background: var(--q-dim);
+}
+.wn-rel-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--q-ink);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.wn-rel-meta {
+  font-size: 12px;
+  color: var(--q-dim);
+}
+.wn-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--q-mute);
+  flex: none;
+}
+.wn-items {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--q-line);
+}
+.wn-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--q-line);
+}
+.wn-item:last-child {
+  border-bottom: 0;
+}
+.wn-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.wn-item-top {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.wn-item-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--q-ink);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.wn-item-place {
+  font-size: 12px;
+  color: var(--q-dim);
+}
+.wn-item-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--q-mute);
+  overflow-wrap: anywhere;
+}
+.wn-item-act {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+@media (max-width: 520px) {
+  .wn-item {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .wn-item-act {
+    width: 100%;
+  }
+}
 /* «Планшет»: разделы, которые можно вынести значком */
 .device-pins {
   display: flex;

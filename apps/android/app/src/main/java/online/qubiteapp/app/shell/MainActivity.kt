@@ -92,6 +92,7 @@ import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.screen.LibraryActivity
 import online.qubiteapp.app.ink.sync.InkSync
 import online.qubiteapp.app.ink.sync.Shelf
+import online.qubiteapp.app.ink.tour.Topics
 import online.qubiteapp.app.ui.Bar
 import online.qubiteapp.app.ui.ButtonKind
 import online.qubiteapp.app.ui.FloatingPanel
@@ -401,6 +402,12 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun closeHand() = ui { closeHand("done", tell = false) }
         /** Прописи: по ним программа учится читать почерк. */
         @JavascriptInterface fun openCopybook() = ui { EditorActivity.open(this@MainActivity, MyHand.openBook(this@MainActivity)) }
+        /** Открыть живую пробу обучения в Рисовании по ключу темы (иначе — просто Рисование). */
+        @JavascriptInterface fun openTour(topic: String) = ui {
+            val found = Topics.of(topic)?.takeIf { it.task != null }
+            if (found != null) startActivity(EditorActivity.practice(this@MainActivity, found.key))
+            else openDrawing()
+        }
         /** Новый рисунок для документа: ID даёт сайт, чтобы сразу поставить блок. */
         @JavascriptInterface fun newInk(id: String, title: String, canvas: Boolean) = ui {
             val uuid = try { java.util.UUID.fromString(id).toString() } catch (_: IllegalArgumentException) { return@ui }
