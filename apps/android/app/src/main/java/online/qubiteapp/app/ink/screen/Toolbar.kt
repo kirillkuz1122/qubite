@@ -283,9 +283,16 @@ fun NearPalette(settings: InkSettings, doc: InkDocument, picker: Picker, does: (
     }
 }
 
+private val paletteNames = buildMap<Int, String> {
+    fun names(index: Int, vararg labels: String) = putAll(InkSettings.PALETTES[index].colors.zip(labels.toList()))
+    names(1, "Синий", "Чёрный", "Красный", "Зелёный", "Серый", "Фиолетовый")
+    names(2, "Жёлтый", "Персиковый", "Розовый", "Салатовый", "Голубой", "Сиреневый")
+    names(3, "Розовый", "Охра", "Оливковый", "Бирюзовый", "Синий", "Лиловый")
+}
+
 internal fun colorName(color: Int) = when (color) {
     0 -> "Чернила"; InkSettings.PALETTE[1] -> "Оранжевый"; InkSettings.PALETTE[2] -> "Голубой"; InkSettings.PALETTE[3] -> "Зелёный"; InkSettings.PALETTE[4] -> "Красный"; InkSettings.YELLOW -> "Жёлтый"
-    else -> "Цвет " + String.format(Locale.ROOT, "%06X", color and 0xFFFFFF)
+    else -> paletteNames[color] ?: ("Цвет " + String.format(Locale.ROOT, "%06X", color and 0xFFFFFF))
 }
 
 @Composable

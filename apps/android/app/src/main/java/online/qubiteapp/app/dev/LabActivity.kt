@@ -129,7 +129,9 @@ class LabActivity : ComponentActivity() {
                 QText(trial.ask, center, c.ink); QText(hint, center, c.orangeInk)
                 shots.lastOrNull()?.let { last ->
                     val right = when (trial) { Trial.Copy, Trial.Paste, Trial.Four -> last.said == trial.key; else -> last.said != "copy" && last.said != "paste" }
-                    val why = if (trial != Trial.Four) null else if (last.said == "fingers") "планшет отдал пальцев: ${last.gesture.most}" else last.gesture.slip?.says
+                    val why = if (trial != Trial.Four) {
+                        if (last.gesture.most == 4 && last.gesture.slip == null) "это касание четырьмя пальцами. Для скрытия панелей выберите «Четыре пальца»" else null
+                    } else if (last.said == "fingers") "планшет отдал пальцев: ${last.gesture.most}" else last.gesture.slip?.says
                     QText(if (last.said == "stolen") "Этот жест забрал планшет: выключите в его настройках жест тремя пальцами" else if (right) "Сейчас программа поняла верно" else "Сейчас программа не поняла" + (why?.let { ": $it" } ?: " — такие записи и нужны"), QText.small.copy(textAlign = TextAlign.Center), if (right) c.mute else c.orangeInk)
                 }
             }

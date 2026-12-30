@@ -167,10 +167,24 @@ abstract class TabletTest {
         var tilt = 0f
         /** [second] — чем касается второй: перо и палец вместе. */
         fun touch(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type) = send(listOf(event(action, at, type, index, second)))
+        /** Контакты 0…3 отпускают по очереди, между подъёмами Android шлёт MOVE. */
+        fun fourTap() {
+            val points = List(4) { width * (.3f + it * .12f) to height * .55f }
+            val finger = MotionEvent.TOOL_TYPE_FINGER
+            send(buildList {
+                add(event(MotionEvent.ACTION_DOWN, points.take(1), finger))
+                for (n in 2..4) add(event(MotionEvent.ACTION_POINTER_DOWN, points.take(n), finger, n - 1))
+                for (i in 0..2) {
+                    add(event(MotionEvent.ACTION_POINTER_UP, points.drop(i), finger, firstId = i))
+                    add(event(MotionEvent.ACTION_MOVE, points.drop(i + 1), finger, firstId = i + 1))
+                }
+                add(event(MotionEvent.ACTION_UP, points.drop(3), finger, firstId = 3))
+            })
+        }
         private fun send(events: List<MotionEvent>) { on { for (e in events) it.view.dispatchTouchEvent(e) }; events.forEach(MotionEvent::recycle) }
-        private fun event(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type): MotionEvent {
+        private fun event(action: Int, at: List<Pair<Float, Float>>, type: Int, index: Int = 0, second: Int = type, firstId: Int = 0): MotionEvent {
             clock = maxOf(clock + 8, SystemClock.uptimeMillis())
-            val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = i; toolType = if (i == 0) type else second } }
+            val props = Array(at.size) { i -> MotionEvent.PointerProperties().apply { id = firstId + i; toolType = if (i == 0) type else second } }
             val coords = Array(at.size) { i -> MotionEvent.PointerCoords().apply { x = at[i].first; y = at[i].second; pressure = .6f; size = 1f; if (props[i].toolType == MotionEvent.TOOL_TYPE_STYLUS) setAxisValue(MotionEvent.AXIS_TILT, tilt) } }
             return MotionEvent.obtain(clock, clock, action or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), at.size, props, coords, 0, 0, 1f, 1f, 0, 0,
                 if (type == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN, 0)

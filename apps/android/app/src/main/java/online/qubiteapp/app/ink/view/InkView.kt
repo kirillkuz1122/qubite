@@ -299,6 +299,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var focusY = 0f
     private var span = 0f
     private var tapTime = 0L
+    private var tapFirst = -1
     private var tapFingers = 0
     private var tapMoved = false
     private var downX = 0f
@@ -854,6 +855,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                     // Замеры пера приходят сразу, а не пачкой к следующему кадру.
                     requestUnbufferedDispatch(e)
+                    tapFirst = e.getPointerId(i)
                     fingersIgnored = false; tapFingers = 0; tapMoved = false; tapTime = e.eventTime
                     pinched = false; trio.start(careful = false); home = floatArrayOf(scale, tx, ty)
                     downX = e.x; downY = e.y
@@ -1034,7 +1036,15 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (swipe == Swipe.Yes) { swipes?.move(e.x - downX); return }
         val oldX = focusX; val oldY = focusY; val oldSpan = span; val oldAngle = fingersAngle
         aim(e)
-        if (!tapMoved && (!trio.on && hypot(focusX - oldX, focusY - oldY) > slop / 2 || hypot(e.x - downX, e.y - downY) > maxOf(slop, dp(Taps.reach(tapFingers))))) { tapMoved = true; removeCallbacks(press); onHand(false) }
+        // После подъёма первого пальца индекс 0 достаётся соседу. Сравниваем с началом
+        // только тот же контакт, как в пробе жестов. Оставшимися пальцами лист не двигаем.
+        val first = e.findPointerIndex(tapFirst)
+        val shift = if (first < 0) 0f else hypot(e.getX(first) - downX, e.getY(first) - downY)
+        val moved = tapFingers < 3 && hypot(focusX - oldX, focusY - oldY) > slop / 2
+        if (!tapMoved && (moved || shift > maxOf(slop, dp(Taps.reach(tapFingers))))) {
+            tapMoved = true; removeCallbacks(press); onHand(false)
+        }
+        if (tapFingers >= 3 && !trio.on && !loupe) return
         if (ruling) { slide(focusX - oldX, focusY - oldY, if (e.pointerCount > 1) fingersAngle - oldAngle else 0f); return }
         // Тремя пальцами лист не двигают: свели — скопировали выделенное, развели — вставили. Пока ведут, видно, что будет.
         if (trio.on) { trio.move(e.pointerCount, focusX, focusY, span); pinching(e.eventTime); return }
@@ -1137,6 +1147,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     /** Два пальца задержали — отменяется шаг за шагом, всё быстрее; три — возвращается. То же, что их касание, только подряд. */
     private val rapid: Runnable = object : Runnable {
         override fun run() {
+            if (tapFingers !in 2..3) return
             val deed = if (tapFingers == 2) settings.twoFingers else settings.threeFingers
             if (!panning || tapMoved && again == 0 || abs(trio.pull) > Trio.SEEN || ruling || loupe || doc.closed || deed != Deed.Undo && deed != Deed.Redo) return
             if (if (deed == Deed.Undo) !doc.canUndo else !doc.canRedo) return
@@ -1161,7 +1172,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             ruling -> if (quick && tapFingers == 1) straighten()
             quick && tapFingers == 2 -> perform(settings.twoFingers)
             quick && tapFingers == 3 -> perform(settings.threeFingers)
-            quick && tapFingers == 4 -> perform(settings.fourFingers)
+            quick && tapFingers == 4 -> { record?.said("four"); perform(settings.fourFingers) }
             // Быстро свели два пальца — показать лист целиком.
             tapFingers == 2 && e.eventTime - tapTime < FLICK_MS && scale < home[0] * .8f -> { fitWidth(); buzz() }
             quick && tapFingers == 1 && pinAt(e.x, e.y) != null -> pinAt(e.x, e.y)?.let { onPin(it.id) }
