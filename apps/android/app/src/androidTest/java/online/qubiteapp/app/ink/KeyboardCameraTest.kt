@@ -48,7 +48,7 @@ class KeyboardCameraTest : TabletTest() {
                         val sheet = on { it.doc.pages[1].info.id }
                         assertEquals("на втором листе", sheet, on { it.view.pageAt(width / 2f, height / 2f)?.info?.id })
                         val scale = on { it.view.scale }
-                        val point = on { v -> v.doc.pages[1].let { v.ux(it, width / 2f) to v.uy(it, height / 2f) } }
+                        val point = on { v -> v.doc.pages[1].let { v.view.ux(it, width / 2f) to v.view.uy(it, height / 2f) } }
                         val top = on { it.view.topInset }
                         assertTrue("верхняя панель учтена", top > 0)
 
@@ -59,7 +59,7 @@ class KeyboardCameraTest : TabletTest() {
                         fun same(what: String) {
                             assertEquals("$what: масштаб", scale, on { it.view.scale }, 1e-4f)
                             assertEquals("$what: лист", sheet, on { it.view.pageAt(width / 2f, height / 2f)?.info?.id })
-                            val now = on { v -> v.doc.pages[1].let { v.ux(it, width / 2f) to v.uy(it, height / 2f) } }
+                            val now = on { v -> v.doc.pages[1].let { v.view.ux(it, width / 2f) to v.view.uy(it, height / 2f) } }
                             assertEquals("$what: точка по x", point.first, now.first, .5f)
                             assertEquals("$what: точка по y", point.second, now.second, .5f)
                         }
