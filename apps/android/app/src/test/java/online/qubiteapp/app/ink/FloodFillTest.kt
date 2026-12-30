@@ -55,6 +55,17 @@ class FloodFillTest {
         }
     }
 
+    /** Тонкая диагональная стена толщиной 1 точку: при заливке с допуском щели краска не вылезает наружу. */
+    @Test fun thinDiagonalWallDoesNotLeak() {
+        val diamond = BooleanArray(side * side) { val x = it % side; val y = it / side; abs(x - 50) + abs(y - 50) == 20 }
+        val rings = FloodFill(side, side, diamond).fill(50, 50, 4, open = true).rings!!
+        assertTrue(InkGeometry.within(rings, 50f, 50f))
+        assertTrue("вылезло за левый верх", !InkGeometry.within(rings, 39f, 39f))
+        assertTrue("вылезло за правый низ", !InkGeometry.within(rings, 61f, 61f))
+        assertTrue("вылезло за верх", !InkGeometry.within(rings, 50f, 28f))
+        assertTrue("вылезло за право", !InkGeometry.within(rings, 72f, 50f))
+    }
+
     @Test fun islandsStayEmptyAndPageEdgeIsAWall() {
         val island = frame(0).also { m -> for (y in 45..55) for (x in 45..55) m[y * side + x] = true }
         val rings = FloodFill(side, side, island).fill(30, 30, 0, open = true).rings!!
