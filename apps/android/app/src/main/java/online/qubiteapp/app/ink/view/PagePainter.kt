@@ -295,10 +295,10 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         val color = if (solid) Brushes.visible(s.color, dark) else Brushes.ink(s.pen, s.color, dark, s.opacity)
         when {
             // Ровная фигура: углы должны остаться углами, а перо их скруглило бы.
-            s.shape -> { neat.color = color; neat.strokeWidth = s.size; canvas.drawPath(outline(s, 0f), neat) }
+            s.shape -> { neat.color = color; neat.strokeWidth = if (solid) maxOf(s.size, 1.3f / scale) else s.size; canvas.drawPath(outline(s, 0f), neat) }
             // На мелком масштабе разницы в толщине не видно, а линия рисуется в десятки раз быстрее контура.
             s.size * scale < THIN -> {
-                neat.color = if (s.pen == PenKind.Pencil && !solid) Brushes.faded(color, Brushes.pale(s)) else color; neat.strokeWidth = maxOf(s.size, .9f / scale)
+                neat.color = if (s.pen == PenKind.Pencil && !solid) Brushes.faded(color, Brushes.pale(s)) else color; neat.strokeWidth = maxOf(s.size, (if (solid) 1.3f else .9f) / scale)
                 canvas.drawPath(outline(s, .7f / scale), neat)
             }
             else -> for (coat in InkShapes[s].coats) {

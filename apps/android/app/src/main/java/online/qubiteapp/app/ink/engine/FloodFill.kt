@@ -25,8 +25,10 @@ class FloodFill(private val width: Int, private val height: Int, private val wal
         }
         val region = BooleanArray(width * height)
         if (!flood(seed, tight, region) && open) return Result(null, Miss.Open)
-        val back = if (tight === wall) region else { val wide = spread(region, gap); BooleanArray(wide.size) { wide[it] && !wall[it] || region[it] }.also { nooks(it, tight, open) } }
-        return Result(trace(spread(back, UNDER)), null)
+        val back = if (tight === wall) region else grow(region, wall, gap).also { nooks(it, tight, open) }
+        // Заход под линию ограничен самой стеной: на тонком контуре издалека заливка не вылезает наружу.
+        val under = spread(back, UNDER)
+        return Result(trace(BooleanArray(back.size) { back[it] || (under[it] && wall[it]) }), null)
     }
 
     /**
@@ -72,6 +74,34 @@ class FloodFill(private val width: Int, private val height: Int, private val wal
             }
         }
         return inside
+    }
+
+    /** Расширить [from] до стен не больше чем на [by] шагов по 4 направлениям: тонкие и диагональные линии не перешагивает. */
+    private fun grow(from: BooleanArray, wall: BooleanArray, by: Int): BooleanArray {
+        val out = from.copyOf()
+        val dist = IntArray(from.size) { if (from[it]) 0 else -1 }
+        val queue = IntArray(from.size)
+        var head = 0; var tail = 0
+        for (at in from.indices) {
+            if (!from[at]) continue
+            val x = at % width; val y = at / width
+            val edge = (x > 0 && !from[at - 1] && !wall[at - 1]) ||
+                (x < width - 1 && !from[at + 1] && !wall[at + 1]) ||
+                (y > 0 && !from[at - width] && !wall[at - width]) ||
+                (y < height - 1 && !from[at + width] && !wall[at + width])
+            if (edge) queue[tail++] = at
+        }
+        while (head < tail) {
+            val at = queue[head++]
+            val d = dist[at]
+            if (d >= by) continue
+            val x = at % width; val y = at / width
+            if (x > 0) { val n = at - 1; if (dist[n] < 0 && !wall[n]) { dist[n] = d + 1; out[n] = true; queue[tail++] = n } }
+            if (x < width - 1) { val n = at + 1; if (dist[n] < 0 && !wall[n]) { dist[n] = d + 1; out[n] = true; queue[tail++] = n } }
+            if (y > 0) { val n = at - width; if (dist[n] < 0 && !wall[n]) { dist[n] = d + 1; out[n] = true; queue[tail++] = n } }
+            if (y < height - 1) { val n = at + width; if (dist[n] < 0 && !wall[n]) { dist[n] = d + 1; out[n] = true; queue[tail++] = n } }
+        }
+        return out
     }
 
     /** Утолстить на [by] точек: сначала по строкам, потом по столбцам. */

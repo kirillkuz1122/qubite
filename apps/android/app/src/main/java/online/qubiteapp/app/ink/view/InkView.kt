@@ -1762,14 +1762,15 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         fun around(screens: Float) = Box(ux(page, -width * screens), uy(page, -height * screens), ux(page, width * (1 + screens)), uy(page, height * (1 + screens)))
         val areas = if (doc.canvas) listOf(around(.05f), around(1f)) else listOf(Box(0f, 0f, page.info.width, page.info.height))
         // Пока область ищется, человек может выбрать другой слой: заливка — на том, где нажали.
-        val finest = scale; val gapUnits = dp(settings.fillGap) / 2 / scale; val place = place(page)
+        val finest = scale.coerceAtLeast(1e-4f); val gapScreen = dp(settings.fillGap) / 2f; val place = place(page)
         scope.launch {
             var miss: FloodFill.Miss? = null
             for (area in areas) {
-                val k = minOf(finest, FILL_PIXELS / maxOf(area.width, area.height))
+                val k = minOf(maxOf(finest, 1f), FILL_PIXELS / maxOf(area.width, area.height))
+                val gapPx = (gapScreen * minOf(1f, k / finest)).roundToInt().coerceIn(0, 24)
                 val result = withContext(Dispatchers.Default) {
                     val lines = PagePainter().walls(content, area, k)
-                    FloodFill(lines.width, lines.height, lines.mask).fill(((px - area.left) * k).toInt(), ((py - area.top) * k).toInt(), (gapUnits * k).roundToInt().coerceIn(0, 24), open = doc.canvas)
+                    FloodFill(lines.width, lines.height, lines.mask).fill(((px - area.left) * k).toInt(), ((py - area.top) * k).toInt(), gapPx, open = doc.canvas)
                 }
                 miss = result.miss
                 val rings = result.rings ?: continue
