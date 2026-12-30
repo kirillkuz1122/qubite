@@ -9,6 +9,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import online.qubiteapp.app.ink.math.Count
+import online.qubiteapp.app.ink.math.Expr
+import online.qubiteapp.app.ink.math.ExprError
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.tight
@@ -35,54 +37,336 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
 
     private class Sign(val text: String, val cost: Float)
     private class Way(val text: String, val cost: Float, val box: Box?)
+    private sealed class Container(val box: Box) {
+        abstract fun allStrokes(): List<InkStroke>
+        abstract fun frameStrokes(): List<InkStroke>
+        class Frac(val bar: InkStroke, val above: List<InkStroke>, val below: List<InkStroke>, box: Box) : Container(box) {
+            override fun allStrokes() = above + below + bar
+            override fun frameStrokes() = listOf(bar)
+        }
+        class Rad(val mark: InkStroke, val inside: List<InkStroke>, box: Box) : Container(box) {
+            override fun allStrokes() = inside + mark
+            override fun frameStrokes() = listOf(mark)
+        }
+    }
+    private sealed class Piece {
+        class One(val stroke: InkStroke) : Piece()
+        class Group(val box: Box, val signs: List<Sign>) : Piece()
+    }
 
     /** [meaning] — что значит запись, null — бессмыслица. [names] — буквы, которые уже что-то значат: `x`. [whole] — запись целиком: после «=» есть ответ. */
     fun read(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Read? =
         inspect(strokes, names, whole, meaning).read
 
     /** Потокобезопасное чтение: возвращает и итог, и лучшие черновики без гонки по общему полю. */
-    fun inspect(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Outcome {
-        val line = order(strokes); val m = line.size
-        if (m == 0 || m > MOST) return Outcome(null, emptyList())
-        val boxes = line.map { it.tight }; val tallest = boxes.maxOf { it.height }
+    fun inspect(strokes: List<InkStroke>, names: Set<Char> = emptySet(), whole: Boolean = false, meaning: (String) -> String?): Outcome =
+        inspectInner(strokes, names, whole, depth = 0, meaning = meaning)
+
+    private fun inspectInner(
+        strokes: List<InkStroke>,
+        names: Set<Char>,
+        whole: Boolean,
+        depth: Int,
+        meaning: (String) -> String?,
+    ): Outcome {
+        if (strokes.isEmpty() || strokes.size > MOST) return Outcome(null, emptyList())
+        val best = decodeWays(strokes, names, whole, depth)
+        if (best.isEmpty()) {
+            if (depth == 0) guesses = emptyList()
+            return Outcome(null, emptyList())
+        }
+        val foundGuesses = best.take(4).map { it.text }
+        if (depth == 0) guesses = foundGuesses
+        val fit = best.mapNotNull { way -> meaning(way.text)?.let { way to it } }
+        val (way, means) = fit.firstOrNull() ?: return Outcome(null, foundGuesses)
+        // Если более вероятный разбор — деление на ноль («5/0», «5:0») или корень из отрицательного,
+        // нельзя молча подменять его худшим вариантом вроде «5/4 = 1,25».
+        if (best.any { it.cost < way.cost && isUndefinedMath(it.text, names) }) {
+            return Outcome(null, foundGuesses)
+        }
+        val unitLen = way.text.count { it != '(' && it != ')' }.coerceAtLeast(1)
+        if (way.cost / unitLen > POOR) return Outcome(null, foundGuesses)
+        return Outcome(
+            Read(
+                way.text,
+                means,
+                (fit.firstOrNull { it.second != means }?.first?.cost ?: (way.cost + 2f)) - way.cost,
+                way.cost / strokes.size,
+            ),
+            foundGuesses,
+        )
+    }
+
+    /** Лучшие прочтения штрихов (с учётом вертикальных дробей числитель/знаменатель и корня с крышей √(…)). */
+    private fun decodeWays(strokes: List<InkStroke>, names: Set<Char>, whole: Boolean, depth: Int): List<Way> {
+        val rawContainers = if (depth < 3) extractContainers(strokes) else emptyList()
+        val nameSet = names.mapTo(HashSet()) { it.toString() }
+        fun validPart(text: String): Boolean {
+            val t = text.trim()
+            if (t.isEmpty() || '=' in t || ';' in t) return false
+            // Сохраняем синтаксически верные, но неопределённые части («5:0» в числителе), чтобы
+            // inspectInner увидел их как лучшее прочтение и не подменил на ложное «5:4».
+            return try {
+                Expr.parse(t, nameSet)
+                true
+            } catch (_: ExprError) {
+                false
+            }
+        }
+
+        val resolved = ArrayList<Pair<Container, List<Sign>>>()
+        for (container in rawContainers) {
+            when (container) {
+                is Container.Frac -> {
+                    val nums = decodeWays(container.above, names, whole = false, depth = depth + 1)
+                        .filter { validPart(it.text) }
+                        .take(4)
+                    val dens = decodeWays(container.below, names, whole = false, depth = depth + 1)
+                        .filter { validPart(it.text) }
+                        .take(4)
+                    if (nums.isEmpty() || dens.isEmpty()) continue
+                    val combo = ArrayList<Sign>()
+                    for (n in nums) {
+                        for (d in dens) {
+                            combo += Sign("((${n.text})/(${d.text}))", n.cost + d.cost)
+                        }
+                    }
+                    resolved += container to combo.sortedBy { it.cost }.distinctBy { it.text }.take(8)
+                }
+                is Container.Rad -> {
+                    val inner = decodeWays(container.inside, names, whole = false, depth = depth + 1)
+                        .filter { validPart(it.text) }
+                        .take(4)
+                    if (inner.isEmpty()) continue
+                    val signs = inner.map { Sign("√(${it.text})", it.cost + .12f) }
+                    resolved += container to signs
+                }
+            }
+        }
+
+        val claimed = HashSet<InkStroke>()
+        val frames = HashSet<InkStroke>()
+        for ((c, _) in resolved) {
+            claimed += c.allStrokes()
+            frames += c.frameStrokes()
+        }
+        val rest = strokes.filter { it !in claimed }
+
+        // Всё выражение — одна дробь или один корень с крышей (например «4/2», «(4+1)/2», «√((-1)²)»).
+        if (rest.isEmpty() && resolved.size == 1) {
+            val (c, signs) = resolved[0]
+            return signs.map { Way(it.text, it.cost, c.box) }
+        }
+
+        val pieces = buildPieces(rest, resolved)
+        val m = pieces.size
+        if (m == 0) return emptyList()
+        val sampleStrokes = strokes.filter { it !in frames }.ifEmpty { strokes }
+        val sampleBoxes = sampleStrokes.map { it.tight }
+        val tallest = sampleBoxes.maxOf { it.height }
         // Одно тире или подчёркивание: ни у одного штриха нет высоты, мерить строку нечем.
-        if (tallest <= 0f) return Outcome(null, emptyList())
+        if (tallest <= 0f) return emptyList()
         // Показатель степени меньше и стоит выше соседа: ни роста цифр, ни низа строки по нему не меряют.
-        val grown = boxes.filter { it.height > tallest * .35f }
-        val tall = grown.filterNot { b -> grown.any { abs(it.cx - b.cx) < tallest * 2 && b.height < it.height * .85f && it.bottom - b.bottom > it.height * .42f } }.ifEmpty { grown }; val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
+        val grown = sampleBoxes.filter { it.height > tallest * .35f }
+        val tall = grown.filterNot { b -> grown.any { abs(it.cx - b.cx) < tallest * 2 && b.height < it.height * .85f && it.bottom - b.bottom > it.height * .42f } }.ifEmpty { grown }
+        val high = tall.map { it.height }.sorted()[tall.size / 2].coerceAtLeast(1e-3f)
         // Строка бывает наклонной: верх и низ у каждого места свои — по ближним высоким знакам.
         fun level(at: Float, of: (Box) -> Float): Float { var sum = 0f; var weight = 0f; for (b in tall) { val d = (at - b.cx) / (high * 2); val w = exp(-d * d) + 1e-6f; sum += w * of(b); weight += w }; return sum / weight }
+        val pieceBoxes = pieces.map { when (it) { is Piece.One -> it.stroke.tight; is Piece.Group -> it.box } }
         // Самый широкий просвет строки, в ростах цифры: записи разделяет он, а не случайная щель между цифрами.
-        var wide = 0f; run { var right = Float.MAX_VALUE; for (b in boxes.sortedBy { it.left }) { wide = max(wide, (b.left - right) / high); right = if (right == Float.MAX_VALUE) b.right else max(right, b.right) } }
+        var wide = 0f; run { var right = Float.MAX_VALUE; for (b in pieceBoxes.sortedBy { it.left }) { wide = max(wide, (b.left - right) / high); right = if (right == Float.MAX_VALUE) b.right else max(right, b.right) } }
         val ways = Array(m + 1) { ArrayList<Way>() }; ways[0] += Way("", 0f, null)
         for (from in 0 until m) {
             if (ways[from].size > BEAM) { val best = ways[from].sortedBy { it.cost }.take(BEAM); ways[from].clear(); ways[from] += best }
-            for (count in 1..min(3, m - from)) {
-                val part = line.subList(from, from + count); val box = boxes.subList(from, from + count).reduce(Box::union)
-                val signs = signs(part, box, high, level(box.cx) { it.top }, level(box.cx) { it.bottom }, names)
-                if (signs.isEmpty()) continue
-                // Между штрихами одного знака дыры не бывает.
-                if (count > 1 && holes(boxes.subList(from, from + count)) > high * .16f) break
-                for (way in ways[from]) {
-                    // Знаки стоят рядом, а не друг на друге.
-                    val over = way.box?.let { ((it.right - box.left) / min(it.width, box.width).coerceAtLeast(high * .1f)).coerceIn(0f, 1f) } ?: 0f
-                    // Через просвет — может быть, уже другая запись: «x = 5   2x + 2 =».
-                    val apart = way.box?.let { (box.left - it.right) / high } ?: 0f; val split = apart > NEXT && '=' in way.text.substringAfterLast(STOP)
-                    for (sign in signs) {
-                        val to = if (sign.text.isEmpty()) way.box else box; val cost = way.cost + sign.cost * count + .05f + if (over > .35f) .5f * over else 0f
-                        ways[from + count] += Way(way.text + sign.text, cost + rule(way.text, sign.text, whole) + if (split) .3f * (apart - NEXT) else 0f, to)
-                        if (split && sign.text.isNotEmpty()) ways[from + count] += Way(way.text + STOP + sign.text, cost + rule("", sign.text, whole) + .4f * max(0f, wide - apart), to)
+            when (val head = pieces[from]) {
+                is Piece.Group -> {
+                    val box = head.box
+                    for (way in ways[from]) {
+                        val over = way.box?.let { ((it.right - box.left) / min(it.width, box.width).coerceAtLeast(high * .1f)).coerceIn(0f, 1f) } ?: 0f
+                        val apart = way.box?.let { (box.left - it.right) / high } ?: 0f
+                        val split = apart > NEXT && '=' in way.text.substringAfterLast(STOP)
+                        for (sign in head.signs) {
+                            val cost = way.cost + sign.cost + .05f + if (over > .35f) .5f * over else 0f
+                            ways[from + 1] += Way(way.text + sign.text, cost + rule(way.text, sign.text, whole) + if (split) .3f * (apart - NEXT) else 0f, box)
+                            if (split) ways[from + 1] += Way(way.text + STOP + sign.text, cost + rule("", sign.text, whole) + .4f * max(0f, wide - apart), box)
+                        }
+                    }
+                }
+                is Piece.One -> {
+                    for (count in 1..min(3, m - from)) {
+                        val sub = pieces.subList(from, from + count)
+                        if (sub.any { it !is Piece.One }) break
+                        val part = sub.map { (it as Piece.One).stroke }
+                        val partBoxes = part.map { it.tight }
+                        val box = partBoxes.reduce(Box::union)
+                        val signs = signs(part, box, high, level(box.cx) { it.top }, level(box.cx) { it.bottom }, names)
+                        if (signs.isEmpty()) continue
+                        // Между штрихами одного знака дыры не бывает.
+                        if (count > 1 && holes(partBoxes) > high * .16f) break
+                        for (way in ways[from]) {
+                            // Знаки стоят рядом, а не друг на друге.
+                            val over = way.box?.let { ((it.right - box.left) / min(it.width, box.width).coerceAtLeast(high * .1f)).coerceIn(0f, 1f) } ?: 0f
+                            // Через просвет — может быть, уже другая запись: «x = 5   2x + 2 =».
+                            val apart = way.box?.let { (box.left - it.right) / high } ?: 0f; val split = apart > NEXT && '=' in way.text.substringAfterLast(STOP)
+                            for (sign in signs) {
+                                val to = if (sign.text.isEmpty()) way.box else box; val cost = way.cost + sign.cost * count + .05f + if (over > .35f) .5f * over else 0f
+                                ways[from + count] += Way(way.text + sign.text, cost + rule(way.text, sign.text, whole) + if (split) .3f * (apart - NEXT) else 0f, to)
+                                if (split && sign.text.isNotEmpty()) ways[from + count] += Way(way.text + STOP + sign.text, cost + rule("", sign.text, whole) + .4f * max(0f, wide - apart), to)
+                            }
+                        }
                     }
                 }
             }
         }
-        val best = ways[m].sortedBy { it.cost }.distinctBy { it.text }.take(CHOICE)
-        val foundGuesses = best.take(4).map { it.text }
-        guesses = foundGuesses
-        val fit = best.mapNotNull { way -> meaning(way.text)?.let { way to it } }
-        val (way, means) = fit.firstOrNull() ?: return Outcome(null, foundGuesses)
-        if (way.cost / way.text.length.coerceAtLeast(1) > POOR) return Outcome(null, foundGuesses)
-        return Outcome(Read(way.text, means, (fit.firstOrNull { it.second != means }?.first?.cost ?: (way.cost + 2f)) - way.cost, way.cost / m), foundGuesses)
+        return ways[m].sortedBy { it.cost }.distinctBy { it.text }.take(CHOICE)
+    }
+
+    /** Объединяет обычные штрихи и 2D-блоки (дроби, корни с крышей) в общий порядок слева направо. */
+    private fun buildPieces(rest: List<InkStroke>, groups: List<Pair<Container, List<Sign>>>): List<Piece> {
+        if (groups.isEmpty()) return order(rest).map { Piece.One(it) }
+        class Bucket(var left: Float, var right: Float, val strokes: ArrayList<Int> = ArrayList(), val group: Piece.Group? = null)
+        val buckets = ArrayList<Bucket>()
+        for (n in rest.indices.sortedBy { rest[it].tight.left }) {
+            val b = rest[n].tight; val last = buckets.lastOrNull()
+            if (last != null && last.right - b.left > .3f * min(b.width, last.right - last.left).coerceAtLeast(1e-3f)) {
+                last.right = max(last.right, b.right); last.strokes += n
+            } else {
+                buckets += Bucket(b.left, b.right).also { it.strokes += n }
+            }
+        }
+        for ((c, signs) in groups) {
+            buckets += Bucket(c.box.left, c.box.right, group = Piece.Group(c.box, signs))
+        }
+        return buckets.sortedBy { it.left }.flatMap { bucket ->
+            if (bucket.group != null) listOf(bucket.group) else bucket.strokes.sorted().map { Piece.One(rest[it]) }
+        }
+    }
+
+    /**
+     * Ищет 2D-конструкции верхнего уровня: корни с крышей «√(…)» и вертикальные дроби «(…)/(…)».
+     * Более крупные контейнеры разбираются первыми, чтобы вложенные (например дробь под корнем)
+     * достались рекурсивному проходу.
+     */
+    private fun extractContainers(strokes: List<InkStroke>): List<Container> {
+        if (strokes.size < 2) return emptyList()
+        val heights = strokes.map { it.tight.height }.filter { it > 0f }.sorted()
+        val refH = heights.getOrNull(heights.size / 2)?.coerceAtLeast(1f) ?: return emptyList()
+        val eqStrokes = HashSet<InkStroke>()
+        for (i in 1 until strokes.size) {
+            val a = strokes[i - 1]; val b = strokes[i]
+            if (!equals(a, b)) continue
+            // Дробная черта и минус отрицательного числителя/знаменателя («4/(−2)», «(−4)/2») — не знак «=».
+            val upper = if (a.tight.cy < b.tight.cy) a else b
+            val lower = if (upper === a) b else a
+            val ub = upper.tight; val lb = lower.tight
+            val upperHasAbove = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.cy < ub.cy &&
+                    s.tight.bottom <= ub.bottom + refH * .35f &&
+                    s.tight.bottom >= ub.top - refH * 1.1f &&
+                    s.tight.cx in (ub.left - refH * .3f)..(ub.right + refH * .3f)
+            }
+            val lowerHasSibling = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.height > refH * .4f &&
+                    abs(s.tight.cy - lb.cy) < refH * .5f &&
+                    s.tight.cx in (ub.left - refH * .3f)..(ub.right + refH * .3f) &&
+                    (s.tight.left > lb.right - refH * .2f || s.tight.right < lb.left + refH * .2f)
+            }
+            val lowerHasBelow = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.cy > lb.cy &&
+                    s.tight.top >= lb.top - refH * .35f &&
+                    s.tight.top <= lb.bottom + refH * 1.1f &&
+                    s.tight.cx in (lb.left - refH * .3f)..(lb.right + refH * .3f)
+            }
+            val upperHasSibling = strokes.any { s ->
+                s !== upper && s !== lower &&
+                    s.tight.height > refH * .4f &&
+                    abs(s.tight.cy - ub.cy) < refH * .5f &&
+                    s.tight.cx in (lb.left - refH * .3f)..(lb.right + refH * .3f) &&
+                    (s.tight.left > ub.right - refH * .2f || s.tight.right < ub.left + refH * .2f)
+            }
+            val isFracBarPair =
+                upperHasAbove && (lowerHasSibling || ub.width > lb.width * 1.6f) ||
+                    lowerHasBelow && (upperHasSibling || lb.width > ub.width * 1.6f)
+            if (!isFracBarPair) { eqStrokes += a; eqStrokes += b }
+        }
+
+        val candidates = ArrayList<Triple<Float, Float, () -> Container?>>()
+
+        // 1. Корни с горизонтальной крышей «√(…)».
+        for (s in strokes) {
+            if (s in eqStrokes) continue
+            val roof = radicalRoof(s) ?: continue
+            val inside = radicalInside(s, roof, strokes)
+            if (inside.isEmpty()) continue
+            val box = (inside + s).map { it.tight }.reduce(Box::union)
+            candidates += Triple(box.width * box.height, s.tight.width) { Container.Rad(s, inside, box) }
+        }
+
+        // 2. Вертикальные дроби «(…)/(…)».
+        if (strokes.size >= 3) {
+            for (s in strokes) {
+                if (s in eqStrokes || !isFractionBar(s) || s.tight.width < refH * .68f || isCrossed(s, strokes, refH) || isInlineMinus(s, strokes, refH) || isDigitCap(s, strokes, refH)) continue
+                val (above, below) = fractionParts(s, strokes.filter { it !== s }, refH)
+                if (above.isEmpty() || below.isEmpty()) continue
+                val box = (above + below + s).map { it.tight }.reduce(Box::union)
+                candidates += Triple(box.width * box.height, s.tight.width) { Container.Frac(s, above, below, box) }
+            }
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        val claimed = HashSet<InkStroke>()
+        val found = ArrayList<Container>()
+        for ((_, _, make) in candidates.sortedWith(compareByDescending<Triple<Float, Float, () -> Container?>> { it.first }.thenByDescending { it.second })) {
+            val raw = make() ?: continue
+            if (raw.frameStrokes().any { it in claimed }) continue
+            val free = strokes.filter { it !in claimed }
+            val container: Container? = when (raw) {
+                is Container.Rad -> {
+                    val roof = radicalRoof(raw.mark) ?: continue
+                    val inside = radicalInside(raw.mark, roof, free).toHashSet()
+                    if (inside.isEmpty()) null else {
+                        val ordered = strokes.filter { it in inside }
+                        Container.Rad(raw.mark, ordered, (ordered + raw.mark).map { it.tight }.reduce(Box::union))
+                    }
+                }
+                is Container.Frac -> {
+                    val (above, below) = fractionParts(raw.bar, free.filter { it !== raw.bar }, refH)
+                    if (above.isEmpty() || below.isEmpty()) null else {
+                        val aSet = above.toHashSet(); val bSet = below.toHashSet()
+                        val orderedA = strokes.filter { it in aSet }; val orderedB = strokes.filter { it in bSet }
+                        Container.Frac(raw.bar, orderedA, orderedB, (orderedA + orderedB + raw.bar).map { it.tight }.reduce(Box::union))
+                    }
+                }
+            }
+            if (container != null) {
+                found += container
+                claimed += container.allStrokes()
+            }
+        }
+        return found
+    }
+
+    /** Синтаксически верное выражение, у которого результат не определён (5/0, 5:0, √(-1), в том числе после «x = 5;»). */
+    private fun isUndefinedMath(text: String, names: Set<Char>): Boolean {
+        var known: Map<String, Double> = emptyMap()
+        val tail = if (';' in text) {
+            known = Count.twins(Count.givens(text.substringBeforeLast(';')) ?: return false)
+            text.substringAfterLast(';')
+        } else text
+        val body = tail.trim().trimEnd('=', '?', ' ').substringAfterLast('=').trim()
+        if (body.isEmpty()) return false
+        val nameSet = names.mapTo(HashSet()) { it.toString() } + known.keys
+        return try {
+            val expr = Expr.parse(body, nameSet)
+            if (!expr.names().all { it in known }) return false
+            val v = expr.value(known)
+            v.isNaN() || v.isInfinite()
+        } catch (_: ExprError) {
+            false
+        }
     }
 
     /** Слева направо; что перекрывается — вместе и в том порядке, в каком писали: плюс — два штриха подряд. */
@@ -178,7 +462,9 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             power -> if (last in UP && c in UP) 0f else if (last.isLetterOrDigit() || last == ')') .1f else .8f
             // После показателя цифра на строку уже не встаёт.
             last in UP && c.isDigit() -> .8f
-            c in "+−·:/=)" -> if (last in "+−·:/(") .8f else 0f
+            c in "+·:/=)" -> if (last in "+−·:/(") .8f else 0f
+            // Унарный минус сразу после «(» (как «(−1)²») — нормальная запись.
+            c == '−' -> if (last in "+−·:/") .8f else 0f
             else -> 0f
         }
     }
@@ -198,17 +484,313 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
          * цифр, если сам знак мал: по точке его не узнать.
          */
         fun before(mark: List<InkStroke>, all: List<InkStroke>, least: Float = 0f): List<InkStroke> {
-            val sign = mark.map { it.tight }.reduce(Box::union); var high = max(max(sign.width, sign.height) * 1.2f, least); var middle = sign.cy; var left = sign.left
-            val out = HashSet<InkStroke>(); val tall = ArrayList<Float>()
-            for (s in all.filter { it !in mark && it.tight.left < sign.left }.sortedByDescending { it.tight.right }) {
-                val b = s.tight
-                if (b.right < left - high * 1.5f) break
-                if (abs(b.cy - middle) > high * .95f || b.height > high * 3.5f) continue
-                out += s; left = min(left, b.left)
-                // Рост цифр и середину строки узнаём по ходу: высокие знаки поправляют и то и другое.
-                if (b.height > high * .5f) { tall += b.height; high = tall.sorted()[tall.size / 2]; middle = (middle + b.cy) / 2 }
+            val sign = mark.map { it.tight }.reduce(Box::union)
+            var high = max(max(sign.width, sign.height) * 1.2f, least)
+            var middle = sign.cy
+            var left = sign.left
+            val out = HashSet<InkStroke>()
+            val tall = ArrayList<Float>()
+            val candidates = all.filter { it !in mark && it.tight.left < sign.left }
+
+            fun sweepLeft() {
+                for (s in candidates.sortedByDescending { it.tight.right }) {
+                    if (s in out) continue
+                    val b = s.tight
+                    if (b.right < left - high * 1.5f) break
+                    val isRad = radicalRoof(s) != null
+                    val barBand = if (isFractionBar(s) || isRad) max(high * 1.15f, b.width * .45f) else high * .95f
+                    val maxH = if (isRad) high * 5f else high * 3.5f
+                    if (abs(b.cy - middle) > barBand || b.height > maxH) continue
+                    out += s; left = min(left, b.left)
+                    // Рост цифр (верхняя четверть высот, чтобы короткие штрихи плюса и четвёрки не занижали его)
+                    // и середину строки узнаём по ходу: следим за наклоном строки, но не даём числителю/знаменателю дроби сдвинуть середину.
+                    if (!isRad && b.height > high * .5f) {
+                        tall += b.height
+                        high = tall.sorted()[tall.size * 3 / 4]
+                        val stacked = out.any {
+                            it !== s && isFractionBar(it) && it.tight.width >= high * .68f &&
+                                b.cx in it.tight.left..it.tight.right && abs(b.cy - it.tight.cy) > high * .35f
+                        }
+                        if (!stacked && abs(b.cy - middle) <= high * .55f) {
+                            middle = (middle + b.cy) / 2
+                        }
+                    }
+                }
+            }
+
+            sweepLeft()
+
+            // Если в строке встретилась черта вертикальной дроби или крыша корня — добираем содержимое,
+            // а если слева от блока есть начало примера («1 + (4+1)/2 =»), дотягиваем и его.
+            var grew = true
+            while (grew) {
+                grew = false
+                val pool = candidates.filter { it.tight.right <= sign.left + high * .25f }
+                val bars = out.filter {
+                    isFractionBar(it) &&
+                        it.tight.width >= high * .68f &&
+                        !isCrossed(it, candidates, high) &&
+                        !isInlineMinus(it, out.toList(), high) &&
+                        !isDigitCap(it, out.toList(), high)
+                }
+                for (bar in bars) {
+                    val (above, below) = fractionParts(bar, pool.filter { it !== bar }, high)
+                    if (above.isEmpty() || below.isEmpty()) continue
+                    for (s in above + below) {
+                        if (out.add(s)) {
+                            grew = true
+                            left = min(left, s.tight.left)
+                            if (s.tight.height > high * .5f) {
+                                tall += s.tight.height
+                                high = tall.sorted()[tall.size * 3 / 4]
+                            }
+                        }
+                    }
+                }
+                for (rad in out.toList()) {
+                    val roof = radicalRoof(rad) ?: continue
+                    for (s in radicalInside(rad, roof, pool)) {
+                        if (out.add(s)) {
+                            grew = true
+                            left = min(left, s.tight.left)
+                            if (s.tight.height > high * .5f) {
+                                tall += s.tight.height
+                                high = tall.sorted()[tall.size * 3 / 4]
+                            }
+                        }
+                    }
+                }
+                if (grew) {
+                    val beforeSweep = out.size
+                    sweepLeft()
+                    if (out.size > beforeSweep) grew = true
+                }
             }
             return all.filter { it in out }
+        }
+
+        /**
+         * Знак корня «√» с горизонтальной крышей над подкоренным выражением:
+         * галочка вниз → крутой подъём до верхнего пика → длинная горизонтальная крыша вправо.
+         * Возвращает `(peakX, roofTop, roofRight)`.
+         */
+        private fun radicalRoof(s: InkStroke): Triple<Float, Float, Float>? {
+            if (s.count < 6) return null
+            val b = s.tight
+            if (b.width <= 0f || b.height <= 0f || b.width < b.height * .85f) return null
+            var total = 0f
+            val dist = FloatArray(s.count)
+            for (i in 1 until s.count) {
+                total += hypot(s.x(i) - s.x(i - 1), s.y(i) - s.y(i - 1))
+                dist[i] = total
+            }
+            if (total <= 0f) return null
+            var valleyIdx = -1
+            var valleyY = Float.NEGATIVE_INFINITY
+            for (i in 0 until s.count) {
+                if (dist[i] <= total * .6f && s.y(i) > valleyY) {
+                    valleyY = s.y(i); valleyIdx = i
+                }
+            }
+            if (valleyIdx < 0 || valleyY < b.top + b.height * .65f) return null
+            var peakIdx = -1
+            for (i in valleyIdx + 1 until s.count) {
+                if (s.y(i) <= b.top + b.height * .22f) {
+                    peakIdx = i; break
+                }
+            }
+            if (peakIdx < 0 || peakIdx >= s.count - 2) return null
+            val peakX = s.x(peakIdx)
+            val endX = s.x(s.count - 1)
+            if (endX - peakX < b.height * .55f || endX < b.right - b.width * .15f) return null
+            var maxTailY = b.top
+            for (i in peakIdx until s.count) {
+                if (s.y(i) > maxTailY) maxTailY = s.y(i)
+            }
+            if (maxTailY - b.top > b.height * .42f) return null
+            return Triple(peakX, b.top, endX)
+        }
+
+        /** Штрихи, лежащие под горизонтальной крышей корня [rad]. Операторы справа от крыши не захватываем. */
+        private fun radicalInside(
+            rad: InkStroke,
+            roof: Triple<Float, Float, Float>,
+            pool: List<InkStroke>,
+        ): List<InkStroke> {
+            val (peakX, roofTop, roofRight) = roof
+            val rb = rad.tight
+            val padRight = rb.height * .18f
+            return pool.filter { s ->
+                if (s === rad) return@filter false
+                val b = s.tight
+                b.left < roofRight &&
+                    b.cx in (peakX - rb.height * .1f)..(roofRight + padRight) &&
+                    b.bottom >= roofTop &&
+                    b.top <= rb.bottom + rb.height * .25f &&
+                    b.cy in (roofTop - rb.height * .25f)..(rb.bottom + rb.height * .35f)
+            }
+        }
+
+        /** Горизонтальная черта, подходящая на роль дробной (прямая и существенно шире своей высоты). */
+        private fun isFractionBar(s: InkStroke): Boolean {
+            val b = s.tight
+            if (b.width <= 0f || b.width < b.height * 2.2f) return false
+            val w = Way2(s)
+            return w.straight > .84f && min(turn(w.angle, 0f), turn(w.angle, 180f)) < 25f
+        }
+
+        /** Есть ли штрих, перечёркивающий черту поперёк (например, вертикальная палочка плюса «+»). */
+        private fun isCrossed(bar: InkStroke, all: List<InkStroke>, refH: Float): Boolean {
+            val bb = bar.tight
+            val eps = refH * .15f
+            return all.any { s ->
+                s !== bar &&
+                    s.tight.left < bb.right &&
+                    s.tight.right > bb.left &&
+                    s.tight.top < bb.top - eps &&
+                    s.tight.bottom > bb.bottom + eps
+            }
+        }
+
+        /** Верхняя «шапочка» цифры (например, верхний штрих «5» или «7»): касается верхнего края штриха под собой и не шире самой цифры. */
+        private fun isDigitCap(bar: InkStroke, peers: List<InkStroke>, refH: Float): Boolean {
+            val bb = bar.tight
+            val tol = refH * .1f
+            return peers.any { s ->
+                s !== bar &&
+                    s.tight.height > refH * .5f &&
+                    abs(s.tight.top - bb.cy) <= tol &&
+                    bb.width <= s.tight.width * 1.25f &&
+                    abs(bb.left - s.tight.left) <= refH * .22f &&
+                    min(s.tight.right, bb.right) - max(s.tight.left, bb.left) > bb.width * .25f
+            }
+        }
+
+        /**
+         * Короткая черта между двумя высокими знаками той же строки (как «−» в «12 − 5») — это минус,
+         * а не дробная черта: не должна подтягивать цифры с соседних плотных строк.
+         */
+        private fun isInlineMinus(bar: InkStroke, peers: List<InkStroke>, refH: Float): Boolean {
+            val bb = bar.tight
+            if (bb.width > refH * 1.15f) return false
+            val hasLeft = peers.any { s ->
+                s !== bar &&
+                    s.tight.height > refH * .5f &&
+                    abs(s.tight.cy - bb.cy) < refH * .45f &&
+                    s.tight.right in (bb.left - refH * .9f)..(bb.left + refH * .2f)
+            }
+            val hasRight = peers.any { s ->
+                s !== bar &&
+                    s.tight.height > refH * .5f &&
+                    abs(s.tight.cy - bb.cy) < refH * .45f &&
+                    s.tight.left in (bb.right - refH * .2f)..(bb.right + refH * .9f)
+            }
+            return hasLeft && hasRight
+        }
+
+        /**
+         * Находит числитель (над [bar]) и знаменатель (под [bar]) внутри горизонтального размаха черты,
+         * наращивая связные кластеры вверх и вниз без прыжка через пустую строку к соседнему примеру.
+         */
+        private fun fractionParts(
+            bar: InkStroke,
+            pool: List<InkStroke>,
+            refH: Float,
+        ): Pair<List<InkStroke>, List<InkStroke>> {
+            val bb = bar.tight
+            val padX = max(refH * .18f, bb.width * .1f)
+            val aligned = pool.filter { s ->
+                val b = s.tight
+                // Штрих числителя или знаменателя должен реально перекрываться по X с самой дробной чертой,
+                // а не лежать целиком справа/слева от неё (как близкий «+» в «4/2 + 3»).
+                b.left < bb.right &&
+                    b.right > bb.left &&
+                    b.cx in (bb.left - padX)..(bb.right + padX)
+            }
+            val rawAbove = aligned.filter {
+                it.tight.cy < bb.cy &&
+                    it.tight.bottom <= bb.bottom + refH * .35f &&
+                    !(isFractionBar(it) && it.tight.width > bb.width * 1.05f)
+            }
+            val rawBelow = aligned.filter {
+                it.tight.cy > bb.cy &&
+                    it.tight.top >= bb.top - refH * .35f &&
+                    !(isFractionBar(it) && it.tight.width > bb.width * 1.05f)
+            }
+            if (rawAbove.isEmpty() || rawBelow.isEmpty()) return emptyList<InkStroke>() to emptyList()
+
+            val firstReach = max(refH * .75f, min(bb.width * .45f, refH * 1.05f))
+            val tightGap = refH * .25f
+            fun attachable(cand: InkStroke, existing: List<InkStroke>, goingUp: Boolean): Boolean {
+                val cb = cand.tight
+                for (prev in existing) {
+                    val pb = prev.tight
+                    val horizNear = cb.left <= pb.right + refH * .45f && cb.right >= pb.left - refH * .45f
+                    if (horizNear) {
+                        val gap = if (goingUp) pb.top - cb.bottom else cb.top - pb.bottom
+                        if (gap <= tightGap) return true
+                    }
+                    // Вложенная дробная черта внутри числителя или знаменателя тянет свой числитель/знаменатель.
+                    if (isFractionBar(prev) && pb.width >= refH * .68f && pb.width <= bb.width * 1.05f) {
+                        val subPad = max(refH * .35f, pb.width * .15f)
+                        if (cb.cx in (pb.left - subPad)..(pb.right + subPad)) {
+                            val subReach = max(refH * .75f, min(pb.width * .45f, refH * 1.05f))
+                            val ok = if (goingUp) cb.bottom >= pb.top - subReach else cb.top <= pb.bottom + subReach
+                            if (ok) return true
+                        }
+                    }
+                    // И наоборот: если сначала взяли знаменатель/числитель вложенной дроби («(8/2)/2»),
+                    // подтягиваем её дробную черту (строго не шире текущей), а затем её вторую половину.
+                    if (isFractionBar(cand) && cb.width >= refH * .68f && cb.width <= bb.width * 1.05f && !isCrossed(cand, pool, refH) && !isDigitCap(cand, pool, refH)) {
+                        val subPad = max(refH * .35f, cb.width * .15f)
+                        if (pb.cx in (cb.left - subPad)..(cb.right + subPad)) {
+                            val subReach = max(refH * .75f, min(cb.width * .45f, refH * 1.05f))
+                            val ok = if (goingUp) pb.top <= cb.bottom + subReach else pb.bottom >= cb.top - subReach
+                            if (ok) return true
+                        }
+                    }
+                }
+                return false
+            }
+
+            val above = ArrayList<InkStroke>()
+            val aboveUsed = HashSet<InkStroke>()
+            for (s in rawAbove) {
+                if (s.tight.bottom >= bb.top - firstReach) { aboveUsed += s; above += s }
+            }
+            var added = true
+            while (added) {
+                added = false
+                for (s in rawAbove) {
+                    if (s !in aboveUsed && attachable(s, above, goingUp = true)) {
+                        aboveUsed += s; above += s; added = true
+                    }
+                }
+            }
+
+            val below = ArrayList<InkStroke>()
+            val belowUsed = HashSet<InkStroke>()
+            for (s in rawBelow) {
+                if (s.tight.top <= bb.bottom + firstReach) { belowUsed += s; below += s }
+            }
+            added = true
+            while (added) {
+                added = false
+                for (s in rawBelow) {
+                    if (s !in belowUsed && attachable(s, below, goingUp = false)) {
+                        belowUsed += s; below += s; added = true
+                    }
+                }
+            }
+
+            // Знак деления «÷» — две мелкие точки сверху и снизу — не дробь.
+            if (above.size == 1 && below.size == 1) {
+                val a = above[0].tight; val b = below[0].tight
+                if (max(a.width, a.height) < refH * .25f && max(b.width, b.height) < refH * .25f) {
+                    return emptyList<InkStroke>() to emptyList()
+                }
+            }
+            return above to below
         }
 
         /** Строка — по записям: между ними широкий просвет. */
