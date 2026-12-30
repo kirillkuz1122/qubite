@@ -168,7 +168,13 @@ fun RecordingBar(activity: EditorActivity, liveOpen: Boolean, onLiveToggle: () -
 
 /** Живая расшифровка прямо во время записи урока: текст бежит в реальном времени и сразу виден Нейту. */
 @Composable
-fun BoxScope.LiveLessonPanel(activity: EditorActivity, wide: Boolean, onAskNate: () -> Unit, close: () -> Unit) {
+fun BoxScope.LiveLessonPanel(
+    activity: EditorActivity,
+    wide: Boolean,
+    sameNotebook: Boolean,
+    onAskNate: () -> Unit,
+    close: () -> Unit,
+) {
     val c = LocalColors.current
     val recording = LessonService.recording.collectAsState().value ?: return
     val modelStatus by TinyAsrModels.status.collectAsState()
@@ -202,7 +208,15 @@ fun BoxScope.LiveLessonPanel(activity: EditorActivity, wide: Boolean, onAskNate:
                 }, Modifier.fillMaxWidth(), ButtonKind.Fill)
             }
             is TinyAsrModels.Status.Ready -> {
-                QText(if (recording.liveAsr) "Слушаю офлайн (TinyASR) · Нейт уже видит этот текст." else "Запускаю распознавание…", QText.small, c.mute)
+                QText(
+                    when {
+                        !recording.liveAsr -> "Запускаю распознавание…"
+                        sameNotebook -> "Слушаю офлайн (TinyASR) · Нейт уже видит этот текст."
+                        else -> "Слушаю офлайн (TinyASR) · запись идёт в другой тетради."
+                    },
+                    QText.small,
+                    c.mute,
+                )
             }
         }
 
@@ -238,7 +252,12 @@ fun BoxScope.LiveLessonPanel(activity: EditorActivity, wide: Boolean, onAskNate:
                 }
             }
         }
-        QButton("Спросить Нейта об уроке", onAskNate, Modifier.fillMaxWidth(), ButtonKind.Fill)
+        QButton(
+            if (sameNotebook) "Спросить Нейта об уроке" else "Открыть тетрадь урока",
+            onAskNate,
+            Modifier.fillMaxWidth(),
+            ButtonKind.Fill,
+        )
     }
 }
 

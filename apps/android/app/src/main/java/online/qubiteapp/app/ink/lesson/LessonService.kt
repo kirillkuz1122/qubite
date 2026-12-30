@@ -207,11 +207,13 @@ class LessonService : Service() {
                 session = openSessionNow(0L)
                 startedFromBeginning = session != null
                 publish(force = true)
+                var expectedEndMs = -1L
 
                 for (chunk in part.channel) {
-                    // Модель докачалась или пользователь переключил язык посреди урока:
-                    // смещение берём строго по позиции аудио этого PCM-буфера, без дрейфа системных часов.
-                    if (part.reloadAsr.getAndSet(false) || (session != null && sessionLang != wantedLang) || (session == null && !failed && TinyAsrEngine.available && TinyAsrModels.ready(app))) {
+                    // Модель докачалась, сменился язык или при переполнении очереди пропали PCM-буферы:
+                    // начинаем новую сессию строго с фактического chunk.startMs, чтобы таймкоды не сдвигались.
+                    val gap = session != null && expectedEndMs >= 0L && kotlin.math.abs(chunk.startMs - expectedEndMs) > 250L
+                    if (gap || part.reloadAsr.getAndSet(false) || (session != null && sessionLang != wantedLang) || (session == null && !failed && TinyAsrEngine.available && TinyAsrModels.ready(app))) {
                         session?.let { old ->
                             try { part.builder.applyEvents(old.finish()) } catch (_: Exception) {}
                             old.close()
@@ -223,9 +225,11 @@ class LessonService : Service() {
                     val activeSession = session
                     if (activeSession == null) {
                         pushedBeforeSession = true
+                        expectedEndMs = -1L
                         continue
                     }
                     val events = activeSession.push(chunk.samples, chunk.samples.size)
+                    expectedEndMs = chunk.startMs + chunk.samples.size * 1_000L / AudioCapturer.SAMPLE_RATE
                     if (part.builder.applyEvents(events)) {
                         val hasCommit = events != null && events.contains("\"commit\"")
                         publish(force = hasCommit)
