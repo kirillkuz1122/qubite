@@ -328,14 +328,14 @@ class InkViewTest : TabletTest() {
         pause(3_000); assertTrue("место занято", items.none { it.place.by == By.Machine }); shot("t21-zanyato")
     }
 
-    /** Два пальца задержали — отменяется шаг за шагом, пока их не отпустят. */
+    /** Удержание двух пальцев не запускает серию отмен: при перемещении листа ничего не пропадает. */
     @Test fun heldFingersUndoStepByStep() = open(emptyList()) {
         repeat(6) { i -> pen(line(width * .3f, height * (.35f + i * .06f), width * .6f, height * (.35f + i * .06f))) }
         assertEquals(6, items.size); val two = listOf(width * .45f to height * .55f, width * .52f to height * .55f)
         pause(1_000); touch(MotionEvent.ACTION_DOWN, two.take(1), MotionEvent.TOOL_TYPE_FINGER); touch(MotionEvent.ACTION_POINTER_DOWN, two, MotionEvent.TOOL_TYPE_FINGER, 1)
-        until("отменяется, пока держат") { items.size <= 3 }
+        pause(1_200); assertEquals("удержание не отменяет серией", 6, items.size)
         touch(MotionEvent.ACTION_POINTER_UP, two, MotionEvent.TOOL_TYPE_FINGER, 1); touch(MotionEvent.ACTION_UP, two.take(1), MotionEvent.TOOL_TYPE_FINGER)
-        val left = items.size; pause(900); assertEquals("отпустили — остановилось", left, items.size)
+        pause(500); assertEquals("долгое касание не отменяет", 6, items.size)
     }
 
     /** Пока держат палец, в руке ластик: и когда планшет отобрал палец, едва подошло перо, — пока перо не убрали. */
