@@ -1761,16 +1761,12 @@ html[data-lite] .q-grid {
   background: transparent;
 }
 
-/* своя прокрутка: точки заголовков у правого края (EdgeScroll), без системных ползунков */
-html.q-own-scroll,
-html.q-own-scroll :where(*) {
+/* своя прокрутка: точки заголовков у правого края (EdgeScroll) */
+html.q-own-scroll {
   scrollbar-width: none;
 }
-html.q-own-scroll::-webkit-scrollbar,
-html.q-own-scroll :where(*)::-webkit-scrollbar {
+html.q-own-scroll::-webkit-scrollbar {
   display: none;
-  width: 0;
-  height: 0;
 }
 .q-edge {
   --open: 0;
