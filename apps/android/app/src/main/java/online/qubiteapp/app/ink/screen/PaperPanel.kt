@@ -58,8 +58,10 @@ import online.qubiteapp.app.ui.sideways
 
 /** Размеры листов, мм: стоя. */
 private val SIZES = listOf("A4" to (210 to 297), "A5" to (148 to 210), "B5" to (176 to 250), "Квадрат" to (210 to 210), "Экран" to (180 to 288))
-/** Цвета бумаги: неяркие, чтобы чернила читались. */
-private val TINTS = listOf(0, 0xFFFFFF, 0xF7EFD9, 0xEAF3E4, 0xE4EFF7, 0xF8E8E8, 0xEEE8F5, 0xE7E5E1)
+/** Цвета бумаги: светлые и тёмные для ночного письма. */
+private val TINTS = listOf(0, 0xFFFFFF, 0xF7EFD9, 0xEAF3E4, 0xE4EFF7, 0x1A1816, 0x101824, 0x1B241E, 0x241B24)
+/** Встроенные процедурные шаблоны (без лишних файлов). */
+private val PRESETS = listOf("" to "Нет", "preset:cornell" to "Корнелл", "preset:planner" to "Планер", "preset:meeting" to "Встреча", "preset:staff" to "Ноты")
 
 /** Бумага листа: размер, разлиновка, шаг, поле, цвет и своя основа из файла. */
 @Composable
@@ -111,6 +113,21 @@ fun PaperPanel(activity: EditorActivity, doc: InkDocument, page: DocPage, settin
     }
 
     if (!pdf && Copybook.sheet(style.template) < 0) {
+        QText("Шаблоны", QText.small, c.ink, Modifier.padding(top = 12.dp, bottom = 8.dp))
+        Row(Modifier.sideways(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((key, title) in PRESETS) {
+                val on = style.template == key
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    Modifier.height(40.dp).clip(shape)
+                        .background(if (on) c.panel2 else Color.Transparent)
+                        .border(if (on) 2.dp else 1.dp, if (on) c.orange else c.line2, shape)
+                        .clickable { restyle(style.copy(template = key)) }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { QText(title, QText.small, if (on) c.ink else c.mute, maxLines = 1) }
+            }
+        }
         QText("Своя основа", QText.small, c.ink, Modifier.padding(top = 12.dp, bottom = 8.dp))
         Row(Modifier.sideways(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Base("Нет", style.template.isEmpty(), { restyle(style.copy(template = "")) }) {}

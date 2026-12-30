@@ -80,13 +80,38 @@ fun ColumnScope.PagesTab(doc: InkDocument, view: InkView, store: InkStore, curre
     val trash = books[doc.id]?.trash.orEmpty()
     var bin by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     doc.pagesVersion // листов стало больше или меньше
     if (trash.isEmpty()) bin = false
-    if (trash.isNotEmpty()) Segmented(listOf(false to "${doc.pages.size} в тетради", true to "Корзина: ${trash.size}"), bin, { bin = it }, Modifier.widthIn(max = 480.dp).fillMaxWidth())
+    if (trash.isNotEmpty()) Segmented(listOf(false to "${doc.pages.size} в тетради", true to "Корзина: ${trash.size}"), bin, { bin = it; picking = false; selected = emptySet() }, Modifier.widthIn(max = 480.dp).fillMaxWidth())
     if (bin) { Bin(doc, store, trash, Modifier.weight(1f)); return }
-    Sheets(doc, view, current, chosen, { chosen = if (chosen == it) null else it }, picked, Modifier.weight(1f))
+    val validSel = selected.filter { id -> doc.pages.any { it.info.id == id } }.toSet()
+    if (validSel.size != selected.size) selected = validSel
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        QButton(if (picking) "Готово (${selected.size})" else "Выбрать", { picking = !picking; selected = emptySet(); chosen = null }, kind = if (picking) ButtonKind.Fill else ButtonKind.Quiet)
+        if (picking && selected.isNotEmpty()) {
+            QButton("Копии", {
+                doc.pages.filter { it.info.id in selected }.forEach { doc.copyPage(it) }
+                picking = false; selected = emptySet()
+            }, kind = ButtonKind.Quiet)
+            QButton("В корзину", {
+                val keepOne = doc.pages.size - selected.size >= 1
+                val drop = doc.pages.filter { it.info.id in selected }.let { if (keepOne) it else it.dropLast(1) }
+                drop.forEach { doc.removePage(it) }
+                if (drop.isNotEmpty()) say(Said("В корзине листов: ${drop.size}"))
+                picking = false; selected = emptySet()
+            }, kind = ButtonKind.Quiet)
+        }
+    }
+    Sheets(doc, view, current, chosen, picking, if (picking) selected else emptySet(), { id ->
+        if (picking) selected = if (id in selected) selected - id else selected + id
+        else chosen = if (chosen == id) null else id
+    }, picked, Modifier.weight(1f))
     val at = doc.pages.indexOfFirst { it.info.id == chosen }
-    if (at < 0) {
+    if (picking) {
+        QText("Отметьте несколько листов, чтобы сделать копии или убрать в корзину.", QText.small, c.mute)
+    } else if (at < 0) {
         QText("Нажмите, чтобы открыть. Задержите и перетащите, чтобы переставить.", QText.small, c.mute)
         if (more != null) QButton("Все листы крупно", more, Modifier.fillMaxWidth(), ButtonKind.Quiet)
     } else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -107,7 +132,7 @@ fun ColumnScope.PagesTab(doc: InkDocument, view: InkView, store: InkStore, curre
 private fun LazyGridItemInfo.has(at: Offset) = at.x >= offset.x && at.x < offset.x + size.width && at.y >= offset.y && at.y < offset.y + size.height
 
 @Composable
-private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String?, choose: (String) -> Unit, picked: () -> Unit, modifier: Modifier) {
+private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String?, picking: Boolean, selected: Set<String>, choose: (String) -> Unit, picked: () -> Unit, modifier: Modifier) {
     val c = LocalColors.current
     val grid = rememberLazyGridState()
     var held by remember { mutableStateOf<String?>(null) }
@@ -164,7 +189,9 @@ private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Mini(doc, page.info, page.content, page.picture, up || i == current || page.info.id == chosen) { view.showPage(i); picked() }
+                Mini(doc, page.info, page.content, page.picture, up || i == current || page.info.id == chosen || page.info.id in selected) {
+                    if (picking) choose(page.info.id) else { view.showPage(i); picked() }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     QText("${i + 1}", QText.small, if (i == current) c.orangeInk else c.mute)
                     IconButton(DotIcons.More, "Действия с листом ${i + 1}", { choose(page.info.id) }, chosen = page.info.id == chosen)

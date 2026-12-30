@@ -243,7 +243,7 @@
   gap: 20px 12px;
 }
 .drive-items--grid.drive-folders {
-  gap: 8px 12px;
+  gap: 20px 12px;
 }
 .drive-items--list {
   display: flex;
@@ -345,36 +345,35 @@
  * считает ряды по высоте первой карточки, поэтому место у всех одно, а размер и дата идут сразу
  * под именем: пустая строка остаётся снизу.
  */
-.drive-items--grid:not(.drive-folders) .drive-info {
+.drive-items--grid .drive-info {
   align-content: start;
   height: 60px;
   padding: 0 2px;
 }
-.drive-items--grid:not(.drive-folders) .drive-name {
+.drive-items--grid .drive-name {
   max-height: 40px;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.drive-items--grid:not(.drive-folders) .drive-item:has(.drive-more) .drive-name::before {
+.drive-items--grid .drive-item:has(.drive-more) .drive-name::before {
   content: '';
   float: right;
   width: 28px;
   height: 20px;
 }
 /* видно сокращённое имя, а читалка экрана читает полное */
-.drive-items--grid:not(.drive-folders) .drive-name > span {
+.drive-items--grid .drive-name > span {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
 }
-.drive-items--grid:not(.drive-folders) .drive-name::after {
+.drive-items--grid .drive-name::after {
   content: attr(data-short);
   content: attr(data-short) / '';
   white-space: pre-line;
 }
-.drive-folders .drive-name,
 .drive-items--list .drive-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -423,7 +422,7 @@
 .drive-more .q-icon-btn {
   color: var(--q-dim);
 }
-.drive-items--grid:not(.drive-folders) .drive-more .q-icon-btn {
+.drive-items--grid .drive-more .q-icon-btn {
   justify-items: end;
   padding-right: 2px;
 }
@@ -432,50 +431,30 @@
   height: 16px;
 }
 
-/* папка сеткой: узкая строчка, картинки у неё не бывает */
-.drive-folders .drive-card.q-btn,
+/* папка сеткой: такая же карточка, как у файлов, с крупным значком папки */
+.drive-items--grid.drive-folders .drive-pic {
+  aspect-ratio: 1 / 1;
+}
+.drive-items--grid.drive-folders .drive-glyph svg {
+  width: 48px;
+  height: 48px;
+  color: var(--q-orange);
+}
 .drive-items--list .drive-card.q-btn {
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 12px;
   align-items: center;
   align-content: center;
 }
-.drive-items--grid.drive-folders .drive-card.q-btn {
-  height: 48px;
-  padding: 0 12px;
-  border: 1px solid var(--q-line);
-  background: var(--q-panel);
-}
-.drive-items--grid.drive-folders .drive-pic {
-  width: 20px;
-  aspect-ratio: auto;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-.drive-items--grid.drive-folders .drive-glyph svg {
-  width: 20px;
-  height: 20px;
-}
-.drive-items--grid.drive-folders .drive-meta {
-  display: none;
-}
-.drive-items--grid.drive-folders .drive-item:has(.drive-more) .drive-card.q-btn {
-  padding-right: 40px;
-}
-.drive-folders .drive-marks,
 .drive-items--list .drive-marks {
   position: static;
 }
-.drive-folders .drive-star,
-.drive-folders .drive-link-badge,
 .drive-items--list .drive-star,
 .drive-items--list .drive-link-badge {
   width: 14px;
   height: 14px;
   background: none;
 }
-.drive-folders .drive-more,
 .drive-items--list .drive-more {
   top: 50%;
   right: 0;
@@ -521,18 +500,9 @@
 .drive-item.is-drop .drive-pic {
   background: var(--q-panel-2);
 }
-.drive-items--grid.drive-folders .drive-item:is(.is-selected, .is-drop) .drive-card.q-btn {
-  outline: 2px solid var(--q-orange);
-  outline-offset: -2px;
-}
-.drive-items--grid.drive-folders .drive-item:is(.is-selected, .is-drop) .drive-pic {
-  outline: 0;
-  background: none;
-}
 .drive-items--list .drive-item.is-selected .drive-card.q-btn {
   background: var(--q-panel);
 }
-.drive-folders .drive-card.q-btn:active:not(:disabled, [aria-disabled='true']),
 .drive-items--list .drive-card.q-btn:active:not(:disabled, [aria-disabled='true']),
 .drive-pick-row.q-btn:active:not(:disabled, [aria-disabled='true']) {
   background: var(--q-panel-2);
@@ -553,7 +523,6 @@
   .drive-card.q-btn:hover:not(:disabled, [aria-disabled='true']) .drive-pic {
     border-color: var(--q-mute);
   }
-  .drive-folders .drive-card.q-btn:hover:not(:disabled, [aria-disabled='true']),
   .drive-items--list .drive-card.q-btn:hover:not(:disabled, [aria-disabled='true']),
   .drive-pick-row.q-btn:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--q-panel-2);
