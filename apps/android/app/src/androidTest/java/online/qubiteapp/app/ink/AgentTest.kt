@@ -66,7 +66,8 @@ class AgentTest : ServerTest() {
         assumeTrue("нет сервера рядом", server())
         enter(Person("kirill@qubite.test")); val store = InkStore.of(app); val id = book(store)
         edit(id) {
-            lasso(); for (label in listOf("Реши", "Проверь", "Подскажи", "Объясни", "Удалить")) assertNotNull(label, see(label)); shot("n4-vydeleno")
+            lasso(); for (label in listOf("Нейт", "Цвет выделенного", "Копия", "Удалить")) assertNotNull(label, see(label)); shot("n4-vydeleno")
+            press("Нейт"); for (label in listOf("Реши", "Проверь", "Подскажи", "Объясни", "Спросить…")) assertNotNull(label, see(label)); shot("n4b-neit-menu")
             press("Реши"); assertNotNull("говорит про обведённое", heard("вижу обведённое")); assertNotNull(see("Говорим про обведённое")); shot("n5-reshil")
             press("Проверь"); assertNotNull(heard("200 · 0,03 = 6, а не 60")); shot("n6-proveril")
             assertEquals("пометки — своим слоем", listOf("Слой 1", "Проверка"), on { it.doc.pages[0].content!!.layers.map { l -> l.name } })

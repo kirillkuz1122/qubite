@@ -98,7 +98,8 @@ val LocalMenus = staticCompositionLocalOf { Menus() }
 @Composable
 fun Many(
     icon: FloatArray, label: String, options: List<Option>, onClick: (() -> Unit)?, modifier: Modifier = Modifier,
-    chosen: Boolean = false, columns: Int = 1, content: (@Composable BoxScope.(Boolean) -> Unit)? = null,
+    chosen: Boolean = false, columns: Int = 1, corner: Boolean = onClick != null, fill: Boolean = false,
+    content: (@Composable BoxScope.(Boolean) -> Unit)? = null,
 ) {
     val c = LocalColors.current; val menus = LocalMenus.current; val view = LocalView.current; val touch = remember { MutableInteractionSource() }
     val hovered by touch.collectIsHoveredAsState(); var pressed by remember { mutableStateOf(false) }; var place by remember { mutableStateOf(Rect.Zero) }
@@ -106,13 +107,19 @@ fun Many(
     val scale by animateFloatAsState(if (pressed) .86f else 1f, Motion.button, label = "press")
     fun drop(): Menu { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); return Menu(place, all, columns).also { menus.open = it } }
     fun press() { val mine = menus.open?.anchor == place; menus.open = null; val act = click; if (act != null) act() else if (!mine) menus.open = Menu(place, all, columns) }
+    val bg = when {
+        fill -> if (hovered) c.orangeHover else c.orange
+        chosen -> c.panel2
+        else -> Color.Transparent
+    }
     Box(
-        modifier.size(44.dp).pointed(label).onGloballyPositioned { place = it.boundsInWindow() }.graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(10.dp)).background(if (chosen) c.panel2 else Color.Transparent).drawWithContent {
+        modifier.then(if (fill) Modifier.heightIn(min = 44.dp) else Modifier.size(44.dp)).pointed(label).onGloballyPositioned { place = it.boundsInWindow() }.graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(10.dp)).background(bg).drawWithContent {
                 drawContent()
-                if (click == null) return@drawWithContent
+                if (!corner) return@drawWithContent
                 val r = 1.1.dp.toPx(); val x = size.width - 6.dp.toPx(); val y = size.height - 6.dp.toPx(); val step = 3.4.dp.toPx()
-                for ((dx, dy) in CORNER) drawCircle(c.dim, r, Offset(x - dx * step, y - dy * step))
+                val dot = if (fill) c.onAccent.copy(alpha = .55f) else c.dim
+                for ((dx, dy) in CORNER) drawCircle(dot, r, Offset(x - dx * step, y - dy * step))
             }
             .hoverable(touch).pointerInput(Unit) {
                 awaitEachGesture {
@@ -132,7 +139,10 @@ fun Many(
             }
             .semantics { role = Role.Button; contentDescription = label; selected = chosen; onClick { press(); true }; onLongClick { drop(); true } },
         contentAlignment = Alignment.Center,
-    ) { if (content != null) content(hovered) else DotIcon(icon, if (chosen || hovered) c.ink else c.mute); Tip(label, touch, false) {} }
+    ) {
+        if (content != null) content(hovered) else DotIcon(icon, if (fill) c.onAccent else if (chosen || hovered) c.ink else c.mute)
+        if (!fill) Tip(label, touch, false) {}
+    }
 }
 private val CORNER = listOf(0 to 0, 1 to 0, 0 to 1)
 /** Зажали — это уже не нажатие. Короче системного: список должен открываться сразу. */

@@ -8,6 +8,7 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -77,11 +79,13 @@ import kotlinx.coroutines.withContext
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.agent.Agent
 import online.qubiteapp.app.ink.agent.Want
+import online.qubiteapp.app.ink.engine.Brushes
 import online.qubiteapp.app.ink.lesson.Lesson
 import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.lesson.Lessons
 import online.qubiteapp.app.ink.lesson.Timeline
 import online.qubiteapp.app.ink.model.Access
+import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Card
 import online.qubiteapp.app.ink.model.Deed
 import online.qubiteapp.app.ink.model.Graph
@@ -94,6 +98,7 @@ import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Scheme
 import online.qubiteapp.app.ink.model.Stamps
 import online.qubiteapp.app.ink.model.Table
+import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
 import online.qubiteapp.app.ink.sync.InkSync
@@ -512,7 +517,7 @@ fun ShareRow(context: Context, book: Notebook) {
     else SheetRow(DotIcons.Team, "Открыть другому", "Сначала рисунок должен дойти до сервера: войдите в Qubite и дождитесь сети", {}, LocalColors.current.dim)
 }
 
-/** Что сделать с обведённым: сверху — просьбы Нейту в одно касание, под ними — правка. */
+/** Что сделать с обведённым: один компактный ряд — большая кнопка «Нейт» (нажать или зажать) и значки правки. */
 @Composable
 private fun BoxScope.SelectionBar(
     activity: EditorActivity, view: InkView, settings: InkSettings, box: RectF, screenWidth: Dp, screenHeight: Dp,
@@ -521,41 +526,68 @@ private fun BoxScope.SelectionBar(
     val c = LocalColors.current; val density = LocalDensity.current; val scope = rememberCoroutineScope(); val context = LocalContext.current
     val items = view.selection?.items.orEmpty(); val one = items.singleOrNull()
     /** Есть что решать и объяснять, а не карточка или график. */
-    val asks = one !is Card && one !is Graph; val rows = if (asks) 2 else 1
-    val bar = minOf(BAR, screenWidth - 16.dp)
+    val asks = one !is Card && one !is Graph
+    val bar = minOf(if (settings.fullBar) BAR else 460.dp, screenWidth - 16.dp)
     val x = with(density) { ((box.left + box.right) / 2).toDp() - bar / 2 }.coerceIn(8.dp, (screenWidth - bar - 8.dp).coerceAtLeast(8.dp))
     // Выше ручки поворота: она на 26 dp над рамкой.
-    val above = with(density) { box.top.toDp() } - 50.dp - 48.dp * rows
-    val y = if (above > 96.dp) above else (with(density) { box.bottom.toDp() } + 16.dp).coerceAtMost(screenHeight - 82.dp - 48.dp * rows)
+    val above = with(density) { box.top.toDp() } - 98.dp
+    val y = if (above > 96.dp) above else (with(density) { box.bottom.toDp() } + 16.dp).coerceAtMost(screenHeight - 130.dp)
     fun ask(does: (Agent) -> Unit) { view.selectionPicture()?.let { ask(it, does) } }
+    val mate = (one as? Card)?.mate
+    val hasLead = asks || (mate != null && !mate.gone) || (one is Card && mate == null) || one is Graph
+    val swatchColor = items.firstNotNullOfOrNull {
+        when (it) {
+            is InkStroke -> it.color; is Area -> it.color; is TextBox -> it.color
+            is Table -> it.color; is Tape -> it.color; is Scheme -> it.color
+            else -> null
+        }
+    }
     Box(Modifier.offset { IntOffset(x.roundToPx(), y.roundToPx()) }.width(bar), contentAlignment = Alignment.Center) {
-        FloatingPanel { Column(Modifier.padding(4.dp), Arrangement.spacedBy(4.dp)) {
-            if (asks) Row(Modifier.sideways(), verticalAlignment = Alignment.CenterVertically) {
-                QButton("Реши", { ask { it.ask(Want.Solve.title, Want.Solve) } }, kind = ButtonKind.Fill)
-                QButton("Проверь", { ask { it.check() } }, kind = ButtonKind.Quiet)
-                QButton("Подскажи", { ask { it.hint() } }, kind = ButtonKind.Quiet)
-                QButton("Объясни", { ask { it.ask(Want.Explain.title, Want.Explain) } }, kind = ButtonKind.Quiet)
-                QButton("Спросить…", { ask { } }, kind = ButtonKind.Quiet)
-            }
-            Row(Modifier.sideways(), verticalAlignment = Alignment.CenterVertically) {
-                val mate = (one as? Card)?.mate
-                if (mate != null) {
+        FloatingPanel {
+            Row(Modifier.sideways().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (asks) {
+                    val neit = listOf(
+                        Option(DotIcons.Check, "Реши", "Решить пример или задачу") { ask { it.ask(Want.Solve.title, Want.Solve) } },
+                        Option(DotIcons.Eye, "Проверь", "Найти ошибки и отметить на слое проверки") { ask { it.check() } },
+                        Option(DotIcons.Learn, "Подскажи", "Намекнуть на следующий шаг") { ask { it.hint() } },
+                        Option(DotIcons.Talk, "Объясни", "Разобрать шаг за шагом") { ask { it.ask(Want.Explain.title, Want.Explain) } },
+                        Option(DotIcons.Agent, "Спросить…", "Написать Нейту свой вопрос") { ask { } },
+                    )
+                    Many(DotIcons.Agent, "Нейт", neit, null, corner = true, fill = true) {
+                        Row(Modifier.padding(start = 14.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(c.onAccent))
+                            QText("Нейт", QText.ui, c.onAccent, maxLines = 1)
+                        }
+                    }
+                } else if (mate != null) {
                     if (!mate.gone) QButton("Открыть", { if (mate.kind == Mate.Kind.Ink) EditorActivity.open(activity, mate.id) else MainActivity.open(activity, mate.path) }, kind = ButtonKind.Fill)
                     if (mate.kind == Mate.Kind.Task && !mate.gone) QButton(if (mate.done) "Вернуть" else "Готово", { view.onRing(one) }, kind = ButtonKind.Quiet)
                 } else if (one is Card) QButton(if (one.film) "Смотреть" else "Открыть", {
                     try { context.startActivity(Intent(Intent.ACTION_VIEW, one.url.toUri())) } catch (_: ActivityNotFoundException) { say("Нет приложения, чтобы открыть ссылку") }
                 }, kind = ButtonKind.Fill)
                 else if (one is Graph) QButton("Двигать числа", { pop(Pop.Graph) }, kind = ButtonKind.Fill)
+
+                if (hasLead) Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(c.line))
+
                 when {
-                    one is TextBox -> { QButton("Править", { view.retype() }, kind = ButtonKind.Quiet); IconButton(DotIcons.Ink, "Моим почерком", { open(Window.Hand(one.text)) }) }
-                    one is Table -> QButton("Править", { open(Window.Cells(one)) }, kind = ButtonKind.Quiet)
-                    one is Scheme -> QButton("Править", { open(Window.Blocks(one)) }, kind = ButtonKind.Quiet)
+                    one is TextBox -> { IconButton(DotIcons.Edit, "Править", { view.retype() }); IconButton(DotIcons.Ink, "Моим почерком", { open(Window.Hand(one.text)) }) }
+                    one is Table -> IconButton(DotIcons.Edit, "Править", { open(Window.Cells(one)) })
+                    one is Scheme -> IconButton(DotIcons.Edit, "Править", { open(Window.Blocks(one)) })
                     one is Picture -> IconButton(DotIcons.Crop, "Обрезать", { open(Window.Crop(one)) })
                     items.any { it is InkStroke } -> IconButton(DotIcons.Text, "Печатным текстом", { view.selectionPicture()?.let(read) })
                 }
-                Spacer(Modifier.width(4.dp))
-                if (one !is Picture && one !is Card && one !is Graph) for (color in settings.palette.colors.ifEmpty { InkSettings.PALETTE }.take(5)) Swatch(color, false, settings.darkPaper, 30) { view.paintSelection(color) }
-                if (view.outline != null) QButton("Оставить фигурой", { view.keepOutline() })
+                if (swatchColor != null) {
+                    val palette = settings.palette.colors.ifEmpty { InkSettings.PALETTE }.take(5)
+                    val colorOptions = palette.map { color ->
+                        Option(null, colorName(color), null, swatchColor == color, {
+                            Box(Modifier.size(24.dp).clip(CircleShape).background(Color(Brushes.visible(color, settings.darkPaper))).border(1.dp, c.line2, CircleShape))
+                        }) { view.paintSelection(color) }
+                    }
+                    Many(DotIcons.Palette, "Цвет выделенного", colorOptions, null, columns = 3, corner = true) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(Color(Brushes.visible(swatchColor, settings.darkPaper))).border(1.dp, c.line2, CircleShape))
+                    }
+                }
+                if (view.outline != null) IconButton(DotIcons.Shapes, "Оставить фигурой", { view.keepOutline() }, chosen = true, tint = c.orange)
                 val grouped = view.selection?.grouped == true
                 // Нужное не каждый раз: в главном наборе — за «Ещё», словами.
                 val rest = listOfNotNull(
@@ -569,11 +601,11 @@ private fun BoxScope.SelectionBar(
                 )
                 IconButton(DotIcons.Copy, "Копия", { view.copySelection() })
                 if (view.lined) IconButton(DotIcons.Steady, "Линия: толщина, плавность, нажим", { pop(Pop.Line) })
-                if (settings.fullBar) for (one in rest) one.icon?.let { IconButton(it, one.title, one.pick, chosen = one.on) }
+                if (settings.fullBar) for (extra in rest) extra.icon?.let { IconButton(it, extra.title, extra.pick, chosen = extra.on) }
                 IconButton(DotIcons.Trash, "Удалить", { view.deleteSelection() }, tint = c.redInk)
                 if (!settings.fullBar) Many(DotIcons.More, "Ещё с выделенным", rest, null)
             }
-        } }
+        }
     }
 }
 

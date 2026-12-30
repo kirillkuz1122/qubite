@@ -147,8 +147,8 @@ object Topics {
                 Step("Проведите пальцем по листу влево и выберите «Слои»", { "Слои".takeIf { settings.fullBar } }) { side.shows(SideTab.Layers) }, Step("Спрячьте слой: нажмите на глаз") { content?.layers.orEmpty().any { !it.visible } })) { word("груз") }),
         )),
         Chapter("Учиться", listOf(
-            Topic("ask", DotIcons.Agent, "Нейт решит и проверит", "Обведите пример и выберите, что нужно: решить, проверить, подсказать, объяснить. Он ответит справа, а нужную строку положит на лист.", Scenes.ask, Task(listOf(
-                Step("Обведите уравнение и замрите") { chosen }, Step("Нажмите «Реши»", { "Реши".takeIf { chosen } }) { side.shows(SideTab.Agent) })) { word("2х + 6 = 14") }),
+            Topic("ask", DotIcons.Agent, "Нейт решит и проверит", "Обведите пример, нажмите или зажмите «Нейт» и выберите: решить, проверить, подсказать, объяснить. Он ответит справа, а нужную строку положит на лист.", Scenes.ask, Task(listOf(
+                Step("Обведите уравнение и замрите") { chosen }, Step("Нажмите или зажмите «Нейт» и выберите «Реши»", { if (!chosen) null else if (menu()) "Реши" else "Нейт" }) { side.shows(SideTab.Agent) })) { word("2х + 6 = 14") }),
             Topic("sums", DotIcons.Graph, "Счёт на листе", "Напишите пример и «=» — ответ допишется сам, оранжевым. Поправите число — пересчитается. «х = 5» запомнит и подставит ниже. Выключается в «Ещё».", Scenes.sums, Task(listOf(
                 Step("Напишите 12 + 5 = и чуть подождите") { fresh.any { it.place.by == By.Machine } }))),
             Topic("type", DotIcons.Text, "Печатный и рукописный", "Выделенную рукопись «Печатным текстом» превратит в буквы, а печатное «Моим почерком» — обратно в вашу руку.", Scenes.type, Task(listOf(
@@ -192,7 +192,7 @@ object Topics {
             Sign(DotIcons.Loupe, "Окно для мелкого письма", "пишете крупно — выходит мелко", "loupe"), Sign(DotIcons.Steady, "Стабилизация", "в окошке кисти: убирает дрожь", "steady"),
         ),
         "У выделенного" to listOf(
-            Sign(DotIcons.Text, "Печатным текстом", "прочитать рукопись", "type"), Sign(DotIcons.Ink, "Моим почерком", "печатное — вашей рукой", "type"), Sign(DotIcons.Copy, "Копия", "сразу рядом", "marks"), Sign(DotIcons.Paste, "Скопировать", "чтобы вставить в другом месте", "pinch"),
+            Sign(DotIcons.Agent, "Нейт", "решить, проверить, подсказать, объяснить — нажатием или зажатием", "ask"), Sign(DotIcons.Text, "Печатным текстом", "прочитать рукопись", "type"), Sign(DotIcons.Ink, "Моим почерком", "печатное — вашей рукой", "type"), Sign(DotIcons.Palette, "Цвет выделенного", "перекрасить обведённое", "marks"), Sign(DotIcons.Shapes, "Оставить фигурой", "выровнять обведённый контур", "hold"), Sign(DotIcons.Copy, "Копия", "сразу рядом", "marks"), Sign(DotIcons.Paste, "Скопировать", "чтобы вставить в другом месте", "pinch"),
             Sign(DotIcons.Group, "Сгруппировать", "двигается как одно целое", "marks"), Sign(DotIcons.Steady, "Линия", "толщина, плавность, нажим готового", "line"), Sign(DotIcons.Star, "В мою библиотеку", "потом вставить через «+»", "marks"),
             Sign(DotIcons.Lock, "Закрепить", "не сдвинется и не сотрётся", "marks"), Sign(DotIcons.Trash, "Удалить", "вернуть — «Отменить»", "marks"), Sign(DotIcons.Mic, "Что говорили", "если писали на записанном уроке", "lesson"),
         ),

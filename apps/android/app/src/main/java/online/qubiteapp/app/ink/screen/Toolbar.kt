@@ -283,14 +283,16 @@ fun NearPalette(settings: InkSettings, doc: InkDocument, picker: Picker, does: (
     }
 }
 
+internal fun colorName(color: Int) = when (color) {
+    0 -> "Чернила"; InkSettings.PALETTE[1] -> "Оранжевый"; InkSettings.PALETTE[2] -> "Голубой"; InkSettings.PALETTE[3] -> "Зелёный"; InkSettings.PALETTE[4] -> "Красный"; InkSettings.YELLOW -> "Жёлтый"
+    else -> "Цвет " + String.format(Locale.ROOT, "%06X", color and 0xFFFFFF)
+}
+
 @Composable
 fun Swatch(color: Int, on: Boolean, dark: Boolean, zone: Int, pick: () -> Unit) {
     val c = LocalColors.current
     val scale by animateFloatAsState(if (on) 1f else .68f, spring(.44f, 314f), label = "swatch")
-    val name = when (color) {
-        0 -> "Чернила"; InkSettings.PALETTE[1] -> "Оранжевый"; InkSettings.PALETTE[2] -> "Голубой"; InkSettings.PALETTE[3] -> "Зелёный"; InkSettings.PALETTE[4] -> "Красный"; InkSettings.YELLOW -> "Жёлтый"
-        else -> "Цвет " + String.format(Locale.ROOT, "%06X", color and 0xFFFFFF)
-    }
+    val name = colorName(color)
     Box(
         Modifier.size(zone.dp, 44.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.RadioButton, onClick = pick)
             .semantics { contentDescription = name; selected = on },
