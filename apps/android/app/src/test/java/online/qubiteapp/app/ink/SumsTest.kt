@@ -212,6 +212,26 @@ class SumsTest {
         val zEq = row("=", 30f, 54, x0 = 218f, y0 = 728f).mapIndexed { i, s -> s.at(Place(born = 44_000L + i * 100L)) }
         val gotZero = Sums.before(zEq, zNum + zBar + zDen + zEq)
         assertNull("(5:0)/2 не даёт ответа", sums.read(gotZero) { Count.answer(it) })
+
+        // Компактная дробь: знаменатель всего в 5 px под чертой не принимается за «шапочку» цифры.
+        val cNum = row("4", 30f, 55, x0 = 107f, y0 = 890f).mapIndexed { i, s -> s.at(Place(born = 51_000L + i * 100L)) }
+        val cBar = bar(100f, 130f, 900f, born = 52_000L)
+        val cDen = row("2", 30f, 56, x0 = 107f, y0 = 935f).mapIndexed { i, s -> s.at(Place(born = 53_000L + i * 100L)) }
+        val cEq = row("=", 30f, 57, x0 = 148f, y0 = 915f).mapIndexed { i, s -> s.at(Place(born = 54_000L + i * 100L)) }
+        val gotCompact = Sums.before(cEq, cNum + cBar + cDen + cEq)
+        assertEquals("компактная 4/2 = 2", "2", sums.read(gotCompact) { Count.answer(it) }?.meaning)
+
+        // Вложенная вертикальная дробь в числителе: «(8/2)/2 = 2».
+        val inNum = row("8", 30f, 58, x0 = 160f, y0 = 1038f).mapIndexed { i, s -> s.at(Place(born = 61_000L + i * 100L)) }
+        val inBar = bar(150f, 194f, 1050f, born = 62_000L)
+        val inDen = row("2", 30f, 59, x0 = 160f, y0 = 1092f).mapIndexed { i, s -> s.at(Place(born = 63_000L + i * 100L)) }
+        val outBar = bar(140f, 204f, 1100f, born = 64_000L)
+        val outDen = row("2", 30f, 60, x0 = 160f, y0 = 1142f).mapIndexed { i, s -> s.at(Place(born = 65_000L + i * 100L)) }
+        val nestEq = row("=", 30f, 64, x0 = 220f, y0 = 1115f).mapIndexed { i, s -> s.at(Place(born = 66_000L + i * 100L)) }
+        val nestBody = inNum + inBar + inDen + outBar + outDen
+        val gotNest = Sums.before(nestEq, nestBody + nestEq)
+        assertEquals("вложенная дробь собрана целиком", nestBody.map { it.id }.toSet(), gotNest.map { it.id }.toSet())
+        assertEquals("(8/2)/2 = 2", "2", sums.read(gotNest) { Count.answer(it) }?.meaning)
     }
 
     /** Снимок владельца 30.12.2026: «5/0 =» и «5:0 =» не превращаются в «5/4 = 1,25», а «√((-1)²) = 1». */

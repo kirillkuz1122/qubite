@@ -642,14 +642,16 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             }
         }
 
-        /** Верхняя «шапочка» цифры (например, верхний штрих «5» или «7»): касается верхнего края штриха под собой. */
+        /** Верхняя «шапочка» цифры (например, верхний штрих «5» или «7»): касается верхнего края штриха под собой и не шире самой цифры. */
         private fun isDigitCap(bar: InkStroke, peers: List<InkStroke>, refH: Float): Boolean {
             val bb = bar.tight
-            val tol = refH * .2f
+            val tol = refH * .1f
             return peers.any { s ->
                 s !== bar &&
                     s.tight.height > refH * .5f &&
                     abs(s.tight.top - bb.cy) <= tol &&
+                    bb.width <= s.tight.width * 1.25f &&
+                    abs(bb.left - s.tight.left) <= refH * .22f &&
                     min(s.tight.right, bb.right) - max(s.tight.left, bb.left) > bb.width * .25f
             }
         }
@@ -713,6 +715,16 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                         if (cb.cx in (pb.left - subPad)..(pb.right + subPad)) {
                             val subReach = max(refH * .75f, min(pb.width * .45f, refH * 1.05f))
                             val ok = if (goingUp) cb.bottom >= pb.top - subReach else cb.top <= pb.bottom + subReach
+                            if (ok) return true
+                        }
+                    }
+                    // И наоборот: если сначала взяли знаменатель/числитель вложенной дроби («(8/2)/2»),
+                    // подтягиваем её дробную черту (а на следующем шаге она подтянет свою вторую половину).
+                    if (isFractionBar(cand) && cb.width >= refH * .68f && !isCrossed(cand, pool, refH) && !isDigitCap(cand, pool, refH)) {
+                        val subPad = max(refH * .35f, cb.width * .15f)
+                        if (pb.cx in (cb.left - subPad)..(cb.right + subPad)) {
+                            val subReach = max(refH * .75f, min(cb.width * .45f, refH * 1.05f))
+                            val ok = if (goingUp) pb.top <= cb.bottom + subReach else pb.bottom >= cb.top - subReach
                             if (ok) return true
                         }
                     }
