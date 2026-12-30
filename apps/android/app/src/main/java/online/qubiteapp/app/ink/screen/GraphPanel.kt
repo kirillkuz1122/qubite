@@ -10,24 +10,35 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 import online.qubiteapp.app.ink.engine.Brushes
+import online.qubiteapp.app.ink.hand.HandPanel
+import online.qubiteapp.app.ink.hand.HandWriting
 import online.qubiteapp.app.ink.math.Expr
 import online.qubiteapp.app.ink.math.ExprError
 import online.qubiteapp.app.ink.math.Plot
@@ -83,22 +94,65 @@ object Graphs {
     }
 }
 
-/** Новый график: формула словами клавиатуры. */
+/** Новый график: формулу можно напечатать или написать стилусом прямо в окошке. */
 @Composable
 fun NewGraph(view: InkView, close: () -> Unit) {
     val c = LocalColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
-    fun add() {
+    var hand by remember { mutableStateOf<HandWriting?>(null) }
+    fun openHand() {
+        if (hand == null) hand = HandWriting(context, scope, math = true) { text = it; problem = null }
+    }
+    fun build() {
         try {
             val curves = text.split(';', '\n').filter { it.isNotBlank() }.mapIndexed { i, one -> Graph.Curve(one.trim(), Graphs.COLORS[i % Graphs.COLORS.size]) }
             if (curves.isEmpty()) return
             val draft = Graphs.make(curves); close(); view.insertGraph(draft.curves, draft.params, draft.span)
         } catch (error: ExprError) { problem = error.message }
     }
-    QField(text, { text = it; problem = null }, "y = a·x² + b", Modifier.fillMaxWidth(), action = ImeAction.Done, onAction = ::add)
-    QText(problem ?: "Степень — ^2 или ², корень — sqrt(x), несколько формул — через «;». Буквы a, b, k станут ползунками. Можно x² + y² = 25 и r = 2·cos(t).", QText.small, if (problem != null) c.redInk else c.mute, Modifier.padding(vertical = 12.dp))
-    QButton("Построить", ::add, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = text.isNotBlank())
+    fun add() {
+        scope.launch {
+            hand?.settle()
+            build()
+        }
+    }
+    val writing = hand
+    if (writing != null) {
+        HandPanel(
+            writing = writing,
+            onKeyboard = { hand = null },
+            onSend = ::add,
+            onClose = { hand = null },
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)),
+            narrow = true,
+            text = text,
+            sendLabel = "Построить",
+        )
+        if (problem != null) QText(problem!!, QText.small, c.redInk, Modifier.padding(top = 8.dp))
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QField(
+                text,
+                { text = it; problem = null },
+                "y = a·x² + b",
+                // Коснулись поля стилусом — сразу открывается поле для письма от руки, без клавиатуры.
+                Modifier.weight(1f).pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (down.type == PointerType.Stylus) { down.consume(); openHand() }
+                    }
+                },
+                action = ImeAction.Done,
+                onAction = ::add,
+            )
+            IconButton(DotIcons.Ink, "Написать формулу стилусом", ::openHand)
+        }
+        QText(problem ?: "Напишите формулу стилусом или с клавиатуры: ^2 или ², корень — sqrt(x), несколько — через «;». Буквы a, b, k станут ползунками.", QText.small, if (problem != null) c.redInk else c.mute, Modifier.padding(vertical = 12.dp))
+        QButton("Построить", ::add, Modifier.fillMaxWidth(), ButtonKind.Fill, enabled = text.isNotBlank())
+    }
 }
 
 /** Живой график: двигаешь число — кривая меняется прямо на листе. */

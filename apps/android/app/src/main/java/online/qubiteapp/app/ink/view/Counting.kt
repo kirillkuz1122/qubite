@@ -2,11 +2,16 @@ package online.qubiteapp.app.ink.view
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.IOException
 import java.util.UUID
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
@@ -64,20 +69,32 @@ class Counting(private val context: Context, private val view: InkView, private 
     /** Прочитанное планшетом: [text] — пример без «=», [sure] — другого смысла в нём нет, [guesses] — черновик для модели. */
     private class Seen(val text: String?, val sure: Boolean, val guesses: List<String>)
     private val seen = object : LinkedHashMap<Pair<Set<Long>, Map<String, Double>>, Seen>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Pair<Set<Long>, Map<String, Double>>, Seen>) = size > SEEN }
-    /** Что сказано в записи «x = 5»: пусто — ничего. */
-    private val said = object : LinkedHashMap<Set<Long>, Map<String, Double>>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Set<Long>, Map<String, Double>>) = size > SEEN }
     /** О чём уже спросили модель, не дожидаясь «=». */
     private val asked = object : LinkedHashMap<Set<Long>, Deferred<String?>>() { override fun removeEldestEntry(eldest: Map.Entry<Set<Long>, Deferred<String?>>) = (size > ASKED).also { if (it) eldest.value.cancel() } }
     private var ahead: Job? = null
 
     init { if (settings.counts) scope.launch(MyHand.swift) { MyHand.sums(context) } }
 
+    /** Предложение построить график по формуле, написанной прямо на листе («y = x²»). */
+    data class GraphOffer(val page: String, val area: Box, val formula: String, val look: Set<Long>)
+    var graphOffer by mutableStateOf<GraphOffer?>(null); private set
+    private val dismissedGraphs = HashSet<Set<Long>>()
+    fun clearGraphOffer() { graphOffer = null }
+    fun dismissGraphOffer(offer: GraphOffer) { dismissedGraphs += offer.look; if (graphOffer?.look == offer.look) graphOffer = null }
+
     /** Написан штрих. */
     fun wrote(page: DocPage, stroke: InkStroke) {
         if (!settings.counts || page.content == null) return
         val area = stroke.tight; meet(page, area)
+        graphOffer?.let { offer ->
+            if (offer.page != page.info.id || area.top > offer.area.bottom + offer.area.height * 2.5f || area.bottom < offer.area.top - offer.area.height * 2.5f) {
+                graphOffer = null
+            }
+        }
         val ink = ink(page); val last = ink.takeLast(2); ahead?.cancel()
-        if (last.size == 2 && last[1].id == stroke.id && stroke.place.born - last[0].place.born < PAIR_MS && Sums.equals(last[0], last[1])) { count(page, last, SETTLE_MS); return }
+        if (last.size == 2 && last[1].id == stroke.id && stroke.place.born - last[0].place.born < PAIR_MS && Sums.equals(last[0], last[1])) {
+            graphOffer = null; count(page, last, SETTLE_MS); return
+        }
         // Пишут дальше сразу за «=» — ответ не нужен; дописали в сам пример — пересчитать.
         for ((key, job) in jobs) if (job.isActive && done[key] == null && follows(ink, key, area)) job.cancel()
         again(page, listOf(area)); prepare(page, ink)
@@ -89,6 +106,9 @@ class Counting(private val context: Context, private val view: InkView, private 
         val areas = gone?.map { it.bounds }
         if (areas == null) { met -= page.info.id; meet(page, null) } else areas.reduceOrNull(Box::union)?.let { meet(page, it) }
         val ink = ink(page); val shown = page.items.mapNotNullTo(HashSet()) { it.place.group }
+        graphOffer?.let { offer ->
+            if (offer.page == page.info.id && (areas == null || !offer.look.all { it in look(ink) })) graphOffer = null
+        }
         for ((key, one) in done.toMap()) {
             if (one.page != page.info.id) continue
             // Ластик мог оставить от черты огрызок: время у него прежнее, а знака «=» уже нет.
@@ -140,17 +160,53 @@ class Counting(private val context: Context, private val view: InkView, private 
         }
     }
 
-    /** Пример ещё пишут, а он уже читается: к «=» ответ готов. Планшет не уверен — заодно спросить и модель. */
+    /** Пример ещё пишут, а он уже читается: к «=» ответ готов. А если написали формулу графика («y = x²») — предложить построить. */
     private fun prepare(page: DocPage, ink: List<InkStroke>) {
         val last = ink.lastOrNull() ?: return
         ahead = scope.launch {
             delay(AHEAD_MS)
             val body = withContext(MyHand.swift) { Sums.before(listOf(last), ink, ink.takeLast(8).maxOf { it.tight.height }) + last }
             if (body.size !in 3..MOST) return@launch
-            val area = body.box() ?: return@launch; val look = look(body); val one = glance(body, look, givens(page, area))
+            val area = body.box() ?: return@launch; val look = look(body)
+            if (body.size >= 4 && Sums.equal(body) && look !in dismissedGraphs) {
+                val hasGraphNear = page.items.any { it is Graph && abs(it.bounds.top - area.bottom) < area.height * 4f && it.bounds.left < area.right + 500f && it.bounds.right > area.left - 100f }
+                if (!hasGraphNear) {
+                    val formula = detectGraphFormula(body)
+                    if (formula != null) {
+                        graphOffer = GraphOffer(page.info.id, area, formula, look)
+                        return@launch
+                    } else if (graphOffer?.page == page.info.id) {
+                        graphOffer = null
+                    }
+                }
+            }
+            val one = glance(body, look, givens(page, area))
             if (one.sure || !counted(one) || look in asked) return@launch
             delay(THINK_MS)
             asked[look] = scope.async { exact(body, one) }
+        }
+    }
+
+    /** Проверить строку с «=» на формулу графика без ложных срабатываний на линейные уравнения («5x + 2 = 0»). */
+    private suspend fun detectGraphFormula(body: List<InkStroke>): String? {
+        val cached = withContext(Dispatchers.IO) { Reading.known(context, listOf(body)).first().singleOrNull()?.second }
+        if (cached != null) return Count.plottable(cached)
+        val local = withContext(MyHand.swift) {
+            val sums = MyHand.sumsNow(context)
+            // Допускаем и уравнения, и обычные примеры, чтобы «5x + 2 = 0» честно победил «5x + y = 0».
+            val read = sums.read(body, GRAPH_VARS, whole = true) { candidate ->
+                Count.plottable(candidate)
+                    ?: Count.facts(candidate).takeIf { it.isNotEmpty() }?.let { "eq" }
+                    ?: Count.sense(candidate)?.let { "ok" }
+            }
+            read?.takeIf { it.cost < GRAPH_COST }?.let { Count.plottable(it.text) }
+        }
+        if (local != null) return local
+        return withContext(Dispatchers.IO) {
+            Handwriting.open(waitDownload = false).use { reader ->
+                if (!reader.able) null
+                else reader.lines(body, most = 2).singleOrNull()?.variants?.firstOrNull()?.let(Count::plottable)
+            }
         }
     }
 
@@ -166,10 +222,18 @@ class Counting(private val context: Context, private val view: InkView, private 
             var known = givens(page, area); val was = done[key]
             // Пример тот же, и буквы равны тому же — ответ верен.
             if (was != null && was.body == own && was.uses == known) return@launch
-            val text = try { read(body, own, known) { view.wondering(key, page, now) } } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.w("QubiteSums", "пример не прочитан", error); null } finally { view.wondering(key, null, now) }
+            var text = try { read(body, own, known) { view.wondering(key, page, now) } } catch (error: CancellationException) { throw error } catch (error: Exception) { Log.w("QubiteSums", "пример не прочитан", error); null } finally { view.wondering(key, null, now) }
             var answer = text?.let { Count.answer(it, known) }; var waits = 0
-            // Буква пока ничему не равна — может быть, строку с её значением ещё читают.
-            while (answer == null && text?.any(Char::isLetter) == true && waits++ < WAITS) { delay(WAIT_MS); known = givens(page, area); answer = Count.answer(text, known) }
+            // Буква пока ничему не равна (или уравнение выше ещё дочитывается) — подождать чуть-чуть.
+            while (answer == null && (text?.any(Char::isLetter) == true || text == null && hasEquationAbove(ink, area)) && waits++ < WAITS) {
+                delay(WAIT_MS)
+                val nextKnown = givens(page, area)
+                if (nextKnown != known) {
+                    known = nextKnown
+                    if (text == null) text = try { read(body, own, known) {} } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
+                }
+                answer = text?.let { Count.answer(it, known) }
+            }
             // Пока читали, «=» могли стереть, а пример поправить: прежний ответ уже не про него.
             val fresh = ink(page); val still = pick(fresh, times)
             if (still.size != 2) return@launch
@@ -178,6 +242,11 @@ class Counting(private val context: Context, private val view: InkView, private 
             if (answer == null) { if (done.remove(key) != null) drop(page, key) } else put(page, now, body, answer, key, uses)
         }
     }
+
+    private fun hasEquationAbove(ink: List<InkStroke>, area: Box): Boolean =
+        Handwriting.lines(ink).flatMap(Sums::phrases).any { row ->
+            row.size in 3..GIVEN && Sums.equal(row) && row.box()?.let { it.cy < area.cy - area.height * .4f && it.bottom < area.bottom } == true
+        }
 
     /** Прочитать пример [line]: свои буквы — сразу, а когда они не уверены, спросить модель; [waits] — ответа придётся подождать. */
     private suspend fun read(line: List<InkStroke>, look: Set<Long>, known: Map<String, Double>, waits: () -> Unit): String? {
@@ -216,22 +285,39 @@ class Counting(private val context: Context, private val view: InkView, private 
     }
 
     /**
-     * Чему равны буквы: «x = 5» выше на этом листе или левее в той же строке. Написанное читает сам планшет, тут же; чего он не
-     * разобрал, берём из прочитанного моделью, остальное — из напечатанного.
+     * Чему равны буквы: «x = 5» или линейное уравнение «5x + 2 = 0» выше на этом листе или левее в той же строке. Написанное
+     * читает сам планшет, тут же; чего он не разобрал, берём из прочитанного моделью, остальное — из напечатанного.
      */
     private suspend fun givens(page: DocPage, area: Box): Map<String, Double> {
         fun before(box: Box) = box.cy < area.cy - area.height * .4f && box.bottom < area.bottom || box.right < area.left && box.cy in area.top..area.bottom
-        val ink = ink(page); val typed = page.items.filterIsInstance<TextBox>().map { it.bounds to it.text.lines().mapNotNull(Count::given).toMap() }
+        val ink = ink(page)
+        val typed = page.items.filterIsInstance<TextBox>().flatMap { item ->
+            item.text.lines().filter { it.isNotBlank() }.map { item.bounds to it }
+        }
         return withContext(MyHand.swift) {
-            val told = Reading.known(context, listOf(ink)).first().mapNotNull { (box, text) -> text?.let(Count::givens)?.let { box to it } }
-            val own = Handwriting.lines(ink).flatMap(Sums::phrases).filter { it.size in 3..GIVEN }.mapNotNull { row -> row.box()?.takeIf { before(it) && Sums.equal(row) }?.let { it to given(row) } }
-            Count.twins((told + typed + own).filter { (box, _) -> before(box) }.sortedBy { (box, _) -> box.cy }.fold(emptyMap()) { all, (_, one) -> all + one })
+            val told = Reading.known(context, listOf(ink)).first().mapNotNull { (box, text) -> text?.let { box to it } }
+            val own = Handwriting.lines(ink).flatMap(Sums::phrases).filter { it.size in 3..GIVEN }.mapNotNull { row ->
+                row.box()?.takeIf { before(it) && Sums.equal(row) }?.let { box -> givenText(row)?.let { box to it } }
+            }
+            val statements = (own + typed + told).filter { (box, _) -> before(box) }.sortedBy { (box, _) -> box.cy }
+            val acc = LinkedHashMap<String, Double>()
+            for ((_, text) in statements) {
+                val found = Count.facts(text, acc)
+                if (found.isNotEmpty()) acc.putAll(Count.twins(found))
+            }
+            Count.twins(acc)
         }
     }
-    /** Букву потом ищут среди названных, поэтому сомнение в ней не страшно, а вот число должно быть одно. */
-    private fun given(row: List<InkStroke>): Map<String, Double> = said.getOrPut(look(row)) {
-        MyHand.sumsNow(context).read(row, LETTERS, whole = true) { Count.givens(it)?.values?.joinToString() }?.takeIf { it.sure > SURE }?.let { Count.givens(it.text) }.orEmpty()
-    }
+    /** Что сказано в строке с «=»: пусто — не определение и не уравнение. */
+    private val saidText = object : LinkedHashMap<Set<Long>, String>(64, .75f, true) { override fun removeEldestEntry(eldest: Map.Entry<Set<Long>, String>) = size > SEEN }
+    private fun givenText(row: List<InkStroke>): String? = saidText.getOrPut(look(row)) {
+        // Принимаем и обычные числовые равенства («2 + 2 = 4»), чтобы они честно побеждали ложные «2 + z = 4».
+        val read = MyHand.sumsNow(context).read(row, LETTERS, whole = true) { candidate ->
+            Count.facts(candidate).takeIf { it.isNotEmpty() }?.entries?.joinToString()
+                ?: Count.sense(candidate)?.let { "ok" }
+        }
+        read?.takeIf { it.sure > SURE && Count.facts(it.text).isNotEmpty() }?.text.orEmpty()
+    }.ifEmpty { null }
 
     private suspend fun put(page: DocPage, mark: List<InkStroke>, body: List<InkStroke>, answer: String, key: UUID, uses: Map<String, Double>) {
         val was = done[key]; val now = Done(page.info.id, mark.map { it.place.born }, look(body), answer, uses)
@@ -281,9 +367,11 @@ class Counting(private val context: Context, private val view: InkView, private 
         const val THINK_MS = 500L
         const val SEEN = 300
         const val ASKED = 3
-        /** Столько штрихов бывает в примере и в «x = 12,5». */
+        /** Столько штрихов бывает в примере и в уравнении («5x + 2 = 0», «12x − 5 = 19»). */
         const val MOST = 40
-        const val GIVEN = 14
+        const val GIVEN = 24
+        val GRAPH_VARS = setOf('x', 'y', 'a', 'b', 'k', 'r', 't', 'f')
+        const val GRAPH_COST = .55f
         /** Имена величин. Прописные, похожие на строчные, — те же ([Count.twins]). */
         val LETTERS = ("abcdefghijklmnpqrstuvwxyz" + "ABDEFGHILNQRT").toSet()
         const val EDIT_MS = 700L

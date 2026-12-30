@@ -150,11 +150,11 @@ fun ToText(cut: Cut, view: InkView, wide: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember(cut) { mutableStateOf<String?>(null) }
-    // Прочитано ещё пока писали: показать сразу, а модель тем временем оформит — заголовки, формулы, таблицы.
+    // Прочитано ещё пока писали (или мгновенно на устройстве): показать сразу, а модель тем временем оформит — заголовки, формулы, таблицы.
     // Только для чисто рукописного выделения: иначе при замене кэш штрихов потерял бы печатный текст и таблицы.
     val early by produceState<String?>(null, cut) {
         value = if (cut.strokes.isNotEmpty() && cut.strokes.size == cut.ids.size) {
-            withContext(Dispatchers.IO) { Reading.known(context, listOf(cut.strokes)).first().takeIf { rows -> rows.isNotEmpty() && rows.all { it.second != null } }?.joinToString("\n") { it.second.orEmpty() } }
+            withContext(Dispatchers.IO) { Reading.instant(context, cut.strokes) }
         } else null
     }
     var error by remember(cut) { mutableStateOf<String?>(null) }

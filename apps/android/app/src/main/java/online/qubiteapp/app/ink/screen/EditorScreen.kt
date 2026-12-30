@@ -113,6 +113,7 @@ import online.qubiteapp.app.ink.view.copyOut
 import online.qubiteapp.app.ink.view.copySelection
 import online.qubiteapp.app.ink.view.deleteSelection
 import online.qubiteapp.app.ink.view.group
+import online.qubiteapp.app.ink.view.insertGraph
 import online.qubiteapp.app.ink.view.lined
 import online.qubiteapp.app.ink.view.lock
 import online.qubiteapp.app.ink.view.newScheme
@@ -246,18 +247,19 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     val keys = LocalSoftwareKeyboardController.current; val focus = LocalFocusManager.current
     fun hush() { focus.clearFocus(); keys?.hide() }
     LaunchedEffect(pop, window, typing, side.right.goal) { if (window == null && typing == null) hush() }
+    val counting = remember(view) { Counting(activity, view, settings, activity.lifecycleScope) }
     LaunchedEffect(view) {
         view.onSelection = { selection = it }
         view.onViewport = { p, z -> page = p; zoom = z }
         view.onNote = { say(it) }
         view.onCopied = { said = Said("Скопировано. Разведите три пальца там, куда вставить", label = "Вставить") { view.paste() } }
         // Взялись за лист — окошко инструмента больше не нужно. Ползунки графика ждут: сам график ещё двигают.
-        view.onHand = { writes -> near = null; menus.open = null; if (typing == null) hush(); if (pop != null && (writes || pop != Pop.Graph)) pop = null }
+        view.onHand = { writes -> near = null; menus.open = null; if (!writes) counting.clearGraphOffer(); if (typing == null) hush(); if (pop != null && (writes || pop != Pop.Graph)) pop = null }
         // Обвели при открытом агенте — дальше разговор про обведённое.
         view.onChosen = { if (side.shows(SideTab.Agent)) view.selectionPicture()?.let { agent.cut = it } }
         view.onText = { typing = it }
         view.onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) }
-        val counting = Counting(activity, view, settings, activity.lifecycleScope); val ahead = ReadAhead(activity, activity.lifecycleScope)
+        val ahead = ReadAhead(activity, activity.lifecycleScope)
         view.onWrote = { at, stroke -> counting.wrote(at, stroke); if (coach == null) ahead.wrote(at) }; view.onChanged = counting::changed; doc.onTurned = { counting.changed(it, null) }
         view.onRing = { card -> scope.launch { activity.board.tick(card)?.let(::say) } }
         view.onDeed = { deed ->
@@ -401,6 +403,35 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 { page -> said = Said("Рисунок в библиотеке: «+» → «Из моей библиотеки»", label = "Назвать") { window = Window.Saved(page) } },
                 // Обведённое написано на уроке — можно услышать, что тогда говорили.
                 view.selection?.items?.mapNotNull { it.place.born.takeIf { t -> t > 0 } }?.minOrNull()?.let { born -> lessons.firstOrNull { born in it.start..it.end + 5_000 }?.let { { listen(it, born - it.start - 6_000) } } })
+        }
+
+        // Написали формулу кривой прямо на листе («y = x²») — предложить построить график в одно касание.
+        counting.graphOffer?.let { offer ->
+            val offerPage = doc.pages.firstOrNull { it.info.id == offer.page }
+            if (offerPage != null && selection == null && typing == null && pop == null && window == null && !bare && !loupe) {
+                val (sx, sy) = view.toScreen(offerPage, offer.area.cx, offer.area.bottom)
+                val sw = with(density) { (if (opened) screenWidth - 408.dp else screenWidth).toPx() }
+                val sh = with(density) { screenHeight.toPx() }
+                if (sx in -80f..(sw + 80f) && sy in 0f..(sh + 80f)) {
+                    val chipW = 196.dp
+                    val cx = with(density) { sx.toDp() - chipW / 2 }.coerceIn(8.dp, ((if (opened) screenWidth - 408.dp else screenWidth) - chipW - 8.dp).coerceAtLeast(8.dp))
+                    val cy = (with(density) { sy.toDp() } + 10.dp).coerceIn(80.dp, (screenHeight - 96.dp).coerceAtLeast(80.dp))
+                    Box(Modifier.offset { IntOffset(cx.roundToPx(), cy.roundToPx()) }) {
+                        FloatingPanel {
+                            Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                QButton("Построить", {
+                                    counting.dismissGraphOffer(offer)
+                                    try {
+                                        val draft = Graphs.make(listOf(Graph.Curve(offer.formula, Graphs.COLORS.first())))
+                                        view.insertGraph(draft.curves, draft.params, draft.span, near = offer.area, on = offerPage)
+                                    } catch (_: Exception) {}
+                                }, kind = ButtonKind.Fill)
+                                IconButton(DotIcons.Close, "Скрыть предложение графика", { counting.dismissGraphOffer(offer) })
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Keep(pop) { kind ->

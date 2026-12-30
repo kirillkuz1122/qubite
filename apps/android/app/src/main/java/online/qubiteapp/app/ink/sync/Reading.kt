@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.withContext
 import online.qubiteapp.app.ink.hand.MyHand
 import online.qubiteapp.app.ink.model.Box
@@ -37,6 +38,12 @@ object Reading {
         val found = reader.lines(strokes, most = 2).mapNotNull { line -> line.strokes.box()?.let { line to it } }
         if (found.isEmpty()) return Read(emptyList(), true)
         val memory = memory(context); var whole = true
+        // Сразу складываем быстрые прочтения планшета в оперативный кэш: «Печатным текстом» не будет ждать сеть.
+        for ((line, _) in found) {
+            val saved = memory[key(line.strokes)]
+            if (saved != null) rememberLine(line.strokes, saved, exact = true)
+            else line.variants.firstOrNull()?.takeIf { it.isNotBlank() }?.let { rememberLine(line.strokes, it, exact = false) }
+        }
         val unread = found.filter { (line, _) -> key(line.strokes) !in memory }
         for (part in unread.chunked(PER_PICTURE * PICTURES)) {
             val own = withContext(MyHand.shade) { part.map { MyHand.draft(context, it.first.strokes) } }
@@ -48,7 +55,11 @@ object Reading {
                 // Модель этому человеку не открыта — ждать нечего; остальное пройдёт.
                 whole = (error as? ApiException)?.status in setOf(400, 401, 403); break
             }
-            for (one in answer.data?.optJSONArray("lines")?.objects().orEmpty()) part.getOrNull(one.optInt("n") - 1)?.let { memory[key(it.first.strokes)] = one.optString("t").trim() }
+            for (one in answer.data?.optJSONArray("lines")?.objects().orEmpty()) part.getOrNull(one.optInt("n") - 1)?.let {
+                val clean = one.optString("t").trim()
+                memory[key(it.first.strokes)] = clean
+                rememberLine(it.first.strokes, clean, exact = true)
+            }
         }
         memory.save()
         return Read(found.map { (line, box) -> val draft = line.variants.take(2); val exact = memory[key(line.strokes)]; Line(exact ?: draft.firstOrNull().orEmpty(), draft.joinToString("\n"), box, line.strokes, exact != null) }, whole)
@@ -61,6 +72,70 @@ object Reading {
     fun known(context: Context, sheets: List<List<InkStroke>>): List<List<Pair<Box, String?>>> {
         val memory = memory(context)
         return sheets.map { strokes -> Handwriting.lines(strokes.filter(Handwriting::reads)).mapNotNull { line -> line.box()?.let { it to memory[key(line)] } } }
+    }
+
+    /**
+     * Мгновенное чтение выделенной рукописи для «Печатным текстом»: берёт точный кэш, близкую строку из оперативной памяти
+     * (если лассо не захватило 1–2 штриха), а пропущенные строки тут же читает на устройстве без ожидания сети.
+     */
+    suspend fun instant(context: Context, strokes: List<InkStroke>): String? {
+        val rows = Handwriting.lines(strokes.filter(Handwriting::reads))
+        if (rows.isEmpty()) return null
+        val memory = memory(context)
+        val out = arrayOfNulls<String>(rows.size)
+        val missing = ArrayList<Int>()
+        for (i in rows.indices) {
+            val line = rows[i]
+            val hit = memory[key(line)] ?: fuzzy(line)
+            if (!hit.isNullOrBlank()) out[i] = hit else missing += i
+        }
+        if (missing.isNotEmpty()) {
+            Handwriting.open(waitDownload = false).use { reader ->
+                for (i in missing) {
+                    val line = rows[i]
+                    val quick = if (reader.able) reader.lines(line, most = 1).firstOrNull()?.variants?.firstOrNull() else null
+                    val found = quick?.takeIf { it.isNotBlank() } ?: withContext(MyHand.shade) { MyHand.draft(context, line).takeIf { it.isNotBlank() } }
+                    if (found != null) {
+                        out[i] = found
+                        rememberLine(line, found, exact = false)
+                    }
+                }
+            }
+        }
+        return out.filterNotNull().filter { it.isNotBlank() }.joinToString("\n").takeIf { it.isNotEmpty() }
+    }
+
+    private class Recent(val ids: Set<UUID>, val text: String, val exact: Boolean)
+    private val recent = ArrayDeque<Recent>()
+
+    private fun rememberLine(strokes: List<InkStroke>, text: String, exact: Boolean) {
+        if (strokes.isEmpty() || text.isBlank()) return
+        val ids = strokes.mapTo(HashSet()) { it.id }
+        synchronized(recent) {
+            recent.removeAll { it.ids == ids }
+            recent.addLast(Recent(ids, text, exact))
+            while (recent.size > 400) recent.removeFirst()
+        }
+    }
+
+    private fun fuzzy(strokes: List<InkStroke>): String? {
+        val ids = strokes.mapTo(HashSet()) { it.id }
+        if (ids.isEmpty()) return null
+        var best: Recent? = null
+        var bestScore = 0f
+        synchronized(recent) {
+            for (entry in recent) {
+                var shared = 0
+                for (id in ids) if (id in entry.ids) shared++
+                if (shared == 0) continue
+                val smaller = minOf(ids.size, entry.ids.size)
+                val larger = maxOf(ids.size, entry.ids.size)
+                if (shared * 4 < smaller * 3 || shared * 2 < larger) continue
+                val score = shared.toFloat() / larger + if (entry.exact) 0.5f else 0f
+                if (score > bestScore) { bestScore = score; best = entry }
+            }
+        }
+        return best?.text
     }
 
     private fun key(strokes: List<InkStroke>) = strokes.fold(17L) { hash, s -> hash * 31 + s.id.hashCode() }.toString(36)
