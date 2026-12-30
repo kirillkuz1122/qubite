@@ -15,6 +15,7 @@ import online.qubiteapp.app.ink.lesson.LessonService
 import online.qubiteapp.app.ink.lesson.Lessons
 import online.qubiteapp.app.ink.lesson.Sound
 import online.qubiteapp.app.ink.lesson.Timeline
+import online.qubiteapp.app.ink.lesson.TinyAsrNative
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.Graph
 import online.qubiteapp.app.ink.model.InkSettings
@@ -129,8 +130,10 @@ class StudyViewTest : TabletTest() {
         assertEquals(6, items.size)
     }
 
-    /** Запись урока: служба пишет звук, закладка на месте, файл читается и режется на куски. */
+    /** Запись урока: служба пишет звук, закладка на месте, файл читается, режется на куски и декодируется под TinyASR. */
     @Test fun lessonIsRecorded() = open(emptyList(), canvas = false) {
+        assertTrue("нативная библиотека TinyASR не загрузилась", TinyAsrNative.available)
+        assertTrue("версия TinyASR ${TinyAsrNative.nativeVersion()}", TinyAsrNative.nativeVersion() >= 10)
         for (one in listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) try { tools.uiAutomation.grantRuntimePermission(app.packageName, one) } catch (_: SecurityException) {}
         val id = on { it.doc.id }; val store = InkStore.of(app)
         LessonService.start(app, id)
@@ -143,5 +146,8 @@ class StudyViewTest : TabletTest() {
         val sound = checkNotNull(Lessons.sound(store, id, lesson)); assertTrue(sound.name in store[id]!!.newFiles || store[id]!!.created)
         val piece = File(app.cacheDir, "piece.m4a"); val length = Sound.copy(sound, piece, 1_000_000, 2_000_000)
         assertTrue("кусок $length мс", length in 800..1_100); piece.delete()
+        var decoded = 0
+        Sound.decodeTo16kFloat(sound) { pcm, _ -> decoded += pcm.size }
+        assertTrue("декодировано мало отсчётов: $decoded", decoded > 32_000)
     }
 }
