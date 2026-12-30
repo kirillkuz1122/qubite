@@ -23,9 +23,9 @@ import org.json.JSONObject
 
 /**
  * Расшифровка урока и краткий пересказ.
- * 1) Если урок уже расшифрован в реальном времени на устройстве ([Lesson.transcribed]), звук повторно не гоняется — сразу пересказ.
- * 2) Если модель Telegram TinyASR скачана — весь файл разбирается локально на устройстве (~48× быстрее реального времени, без сети).
- * 3) Если модели нет — запасной разбор кусками через `/api/v1/ink/listen`.
+ * Во время урока живой текст идёт локально (Telegram TinyASR), а после остановки весь файл всегда
+ * проходит через бесплатный `ds-free` (`/api/v1/ink/listen`, `ds_free:gigachat-asr`) и следом
+ * собирается пересказ. При отсутствии сети локальный черновик остаётся на месте.
  */
 object Transcript {
     /** Что делается сейчас: урок и доля 0…1; доля 1 — составляется пересказ. */
@@ -54,17 +54,7 @@ object Transcript {
 
         if (!lesson.transcribed) {
             val sound = Lessons.sound(store, notebook, lesson) ?: throw IOException("звука ещё нет на этом устройстве")
-            val localOk = TinyAsrEngine.available && TinyAsrModels.ready(context)
-            lesson = if (localOk) {
-                try {
-                    runLocal(context, store, notebook, lesson, sound)
-                } catch (error: Exception) {
-                    Log.w("QubiteLesson", "локальный TinyASR не справился с файлом, откатываюсь на сервер", error)
-                    runRemote(context, store, notebook, lesson, sound)
-                }
-            } else {
-                runRemote(context, store, notebook, lesson, sound)
-            }
+            lesson = runRemote(context, store, notebook, lesson, sound)
         }
 
         progress.value = Progress(lesson.id, 1f)
@@ -92,39 +82,13 @@ object Transcript {
         }
     }
 
-    /** Полная офлайн-расшифровка сохранённого `.m4a` локальным Telegram TinyASR (второй проход beam=4). */
-    private fun runLocal(context: Context, store: InkStore, notebook: String, lesson: Lesson, sound: File): Lesson {
-        val lang = TinyAsrModels.language(context)
-        val book = store[notebook]
-        val title = listOfNotNull(book?.title?.takeIf { it.isNotBlank() }, book?.folder?.takeIf { it.isNotBlank() }).joinToString(" · ")
-        val builder = AsrTranscriptBuilder()
-        TinyAsrEngine.openFile(context, lang, title = title).use { decoder ->
-            Sound.decodeTo16kFloat(sound) { pcm, p ->
-                decoder.push(pcm, pcm.size)
-                while (true) {
-                    val next = decoder.next() ?: break
-                    builder.applyFileWords(next)
-                }
-                progress.value = Progress(lesson.id, (p * 0.9f).coerceIn(0f, 0.9f))
-            }
-            decoder.finish()
-            while (true) {
-                val next = decoder.next() ?: break
-                builder.applyFileWords(next)
-            }
-        }
-        val saved = Lessons.save(store, notebook, lesson.copy(said = builder.segments(), transcribed = true))
-        LessonService.changed.value++
-        return saved
-    }
-
-    /** Запасной путь через сервер, когда офлайн-модель ещё не скачана. */
+    /** Точная расшифровка сохранённого `.m4a` через бесплатный `ds-free` (`/api/v1/ink/listen`). */
     private fun runRemote(context: Context, store: InkStore, notebook: String, from: Lesson, sound: File): Lesson {
         val api = Api(context)
         var lesson = from
         val piece = File(context.cacheDir, "piece-${lesson.id}.m4a")
         // Продолжаем с середины только если прошлый раз уже шёл серверный разбор (remoteOffsetMs > 0);
-        // иначе (например, после неполной живой расшифровки с произвольными таймкодами фраз) разбираем файл целиком с нуля.
+        // иначе (после живого черновика TinyASR) разбираем файл с нуля, не затирая черновик до успеха.
         val startAt = lesson.remoteOffsetMs.coerceAtLeast(0L)
         val said = if (startAt > 0L) lesson.said.toMutableList() else ArrayList()
         var at = startAt
@@ -136,7 +100,11 @@ object Transcript {
                 val text = api.send("POST", "/api/v1/ink/listen", body, slow = true).getString("text").trim()
                 said += Lesson.Said(at, text)
                 at += PIECE_MS
-                if (said.size % 8 == 0) { lesson = Lessons.save(store, notebook, lesson.copy(said = said.toList(), remoteOffsetMs = at)); LessonService.changed.value++ }
+                // Короткий урок не трогаем до конца (черновик TinyASR цел при обрыве); длинный сохраняем точками.
+                if (said.size % 8 == 0 && (startAt > 0L || lesson.length > 10 * 60_000L)) {
+                    lesson = Lessons.save(store, notebook, lesson.copy(said = said.toList(), remoteOffsetMs = at))
+                    LessonService.changed.value++
+                }
             }
         } finally {
             piece.delete()

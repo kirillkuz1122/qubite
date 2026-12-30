@@ -113,6 +113,10 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
     /** Обвёл написанное и задержал перо — оно выделилось. */
     var loopSelects by flag("loopSelects", true)
     var scribbleErases by flag("scribbleErases", true)
+    /** На черновике и холсте штриховка не должна стирать рисунок — выключено по умолчанию. */
+    var scribbleInCanvas by flag("scribbleInCanvas", false)
+    /** Круговое меню из 8 слотов при удержании пера вместо плоской палитры. */
+    var radialMenu by flag("radialMenu", true)
     var darkPaper by flag("darkPaper", false)
     /** Ластик убирает штрих целиком (иначе — только под собой). */
     var eraseWhole by flag("eraseWhole", true)

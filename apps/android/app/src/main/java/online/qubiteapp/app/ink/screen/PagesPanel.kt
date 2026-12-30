@@ -117,27 +117,32 @@ private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String
         GridCells.Adaptive(148.dp),
         modifier.fillMaxWidth().pointerInput(Unit) {
             detectDragGesturesAfterLongPress(
-                onDragStart = { at -> held = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.has(at) }?.key as? String; shift = Offset.Zero },
-                onDragEnd = { held = null }, onDragCancel = { held = null },
+                onDragStart = { at ->
+                    val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.has(at) && it.key is String && it.index < doc.pages.size }
+                    held = hit?.key as? String
+                    shift = Offset.Zero
+                },
+                onDragEnd = { held = null; shift = Offset.Zero }, onDragCancel = { held = null; shift = Offset.Zero },
                 onDrag = { change, by ->
+                    val key = held ?: return@detectDragGesturesAfterLongPress
                     change.consume(); shift += by
-                    val seen = grid.layoutInfo.visibleItemsInfo; val me = seen.firstOrNull { it.key == held }
+                    val seen = grid.layoutInfo.visibleItemsInfo; val me = seen.firstOrNull { it.key == key }
                     if (me != null) {
                         val middle = Offset(me.offset.x + me.size.width / 2f + shift.x, me.offset.y + me.size.height / 2f + shift.y)
-                        val over = seen.firstOrNull { it.key != held && it.key is String && it.index < doc.pages.size && it.has(middle) }
+                        val over = seen.firstOrNull { it.key != key && it.key is String && it.index < doc.pages.size && it.has(middle) }
                         // Лист занял новое место — рука осталась там же.
-                        if (over != null) { doc.movePage(me.key as String, over.index); shift += Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat()) }
+                        if (over != null) { doc.movePage(key, over.index); shift += Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat()) }
                     }
                 },
             )
         },
-        grid, contentPadding = PaddingValues(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        grid, userScrollEnabled = held == null, contentPadding = PaddingValues(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(doc.pages, key = { _, page -> page.info.id }) { i, page ->
             val up = held == page.info.id
             // Соседи расступаются пружиной, а не прыгают.
             Column(Modifier.zIndex(if (up) 1f else 0f).then(if (up) Modifier else Modifier.animateItem(placementSpec = spring(.67f, 220f))).graphicsLayer { if (up) { translationX = shift.x; translationY = shift.y; scaleX = 1.05f; scaleY = 1.05f } }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Mini(doc, page.info, page.content, page.picture, i == current || page.info.id == chosen) { view.showPage(i); picked() }
+                Mini(doc, page.info, page.content, page.picture, up || i == current || page.info.id == chosen) { view.showPage(i); picked() }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     QText("${i + 1}", QText.small, if (i == current) c.orangeInk else c.mute)
                     IconButton(DotIcons.More, "Действия с листом ${i + 1}", { choose(page.info.id) }, chosen = page.info.id == chosen)

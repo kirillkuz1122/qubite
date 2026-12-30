@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -342,7 +344,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
 
         // --- верх: назад и название, инструменты, отмена ---
         Shown(!bare, From.Top, yielding) {
-            TopRow(Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.safeDrawingPadding().then(beside).padding(8.dp), {
+            TopRow(Modifier.fillMaxWidth().onSizeChanged { view.topInset = it.height }.systemBarsPadding().displayCutoutPadding().then(beside).padding(8.dp), {
                 FloatingPanel {
                     Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(DotIcons.Back, "К рисункам", { activity.finish() })
@@ -457,7 +459,25 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             }
         }
 
-        Keep(near) { at -> Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }) { near = null } } }
+        Keep(near) { at ->
+            if (settings.radialMenu) {
+                RadialMenu(
+                    center = at,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight,
+                    settings = settings,
+                    canvas = doc.canvas,
+                    picker = picker,
+                    onAddPage = { doc.addPage(paper = settings.paper); view.showPage(doc.pages.lastIndex) },
+                    onOpenColors = { openPop(Pop.Colors) },
+                    onOpenNate = { side.show(SideTab.Agent) },
+                    onSwitchFlat = { settings.radialMenu = false },
+                    done = { near = null },
+                )
+            } else {
+                Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }) { near = null } }
+            }
+        }
 
         // Проба ведёт снизу, а где низ занят — под верхним рядом.
         if (coach != null) Box(Modifier.align(if (wide && !loupe) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().then(beside).safeDrawingPadding().padding(8.dp).padding(top = if (wide && !loupe) 0.dp else 64.dp), contentAlignment = Alignment.Center) {
@@ -488,7 +508,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         Drawer(side.right, From.Right, veiled = !wide) {
             SideTabs(tabs, side.tab, { side.tab = it }, { side.right.to(0f) }) { tab ->
                 when (tab) {
-                    SideTab.Agent -> AgentTab(agent, first, { first = it; if (it != null) say("Теперь обведите второе решение и нажмите «Сравнить с первым»") }, if (doc.canvas) 0 else page + 1, { view.touched }, look)
+                    SideTab.Agent -> {
+                        val cutSheet = agent.cut?.page?.let { p -> doc.pages.indexOf(p) + 1 }?.takeIf { it > 0 && !doc.canvas } ?: 0
+                        AgentTab(agent, first, { first = it; if (it != null) say("Теперь обведите второе решение и нажмите «Сравнить с первым»") }, if (doc.canvas) 0 else page + 1, { view.touched }, look, cutSheet = cutSheet, canUndo = doc.canUndo, onUndo = { view.finish(); view.select(null); doc.undo() })
+                    }
                     SideTab.Pages -> PagesTab(doc, view, store, page, { if (!wide) side.right.to(0f) }, { said = it }) { window = Window.Pages }
                     SideTab.Layers -> doc.pages.getOrNull(page)?.let { LayersTab(doc, view, it, selection != null) }
                     SideTab.Talk -> CommentsTab(activity.comments, activity.live, doc, view, access >= Access.Comment, access == Access.Owner, comment) { comment = it }

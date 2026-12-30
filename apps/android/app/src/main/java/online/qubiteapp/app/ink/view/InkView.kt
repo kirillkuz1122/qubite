@@ -332,6 +332,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
     private var panning = false
     /** Масштаб сейчас меняют пальцами. */
     private var zooming = false
+    private var zoomed = false
+    private var trioTried = false
     private var focusX = 0f
     private var focusY = 0f
     private var span = 0f
@@ -895,7 +897,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                     requestUnbufferedDispatch(e)
                     tapFirst = e.getPointerId(i)
                     fingersIgnored = false; tapFingers = 0; tapMoved = false; tapTime = e.eventTime
-                    pinched = false; trio.start(careful = false); home = floatArrayOf(scale, tx, ty)
+                    pinched = false; zoomed = false; trioTried = false; trio.start(careful = false); home = floatArrayOf(scale, tx, ty)
                     downX = e.x; downY = e.y
                     velocity?.recycle(); velocity = VelocityTracker.obtain()
                     ruling = false
@@ -920,7 +922,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
                 if (e.actionMasked == MotionEvent.ACTION_UP) fingersUp(e) else if (panning) { aim(e, except = i); if (e.pointerCount - 1 < 2) calm() }
             }
             // Жест тремя пальцами планшет иногда забирает себе (снимок экрана): что успели, то и сделали. А ладонь под пером он убирает сам.
-            MotionEvent.ACTION_CANCEL -> { if (trio.on && !trio.careful) unpinch(); trio.start(careful = false); abort(); stopFingers() }
+            MotionEvent.ACTION_CANCEL -> { if (trio.on && !trio.careful) unpinch(); trio.start(careful = false); trioTried = false; zoomed = false; abort(); stopFingers() }
         }
     }
 
@@ -1095,6 +1097,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
             tx = focusX - (oldX - tx) * k; ty = focusY - (oldY - ty) * k
             scale = next; loose = 0f
             zooming = true
+            if (abs(k - 1) > .01f) zoomed = true
             if (abs(k - 1) > .02f) tapMoved = true
         } else { tx += focusX - oldX; ty += focusY - oldY }
         constrain(); postInvalidateOnAnimation()
@@ -1105,6 +1108,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     private fun pinching(time: Long) {
         if (proximity.near(time)) trio.careful = true
+        if (abs(trio.pull) > Trio.SEEN) trioTried = true
         if (abs(trio.pull) > Taps.pull(tapFingers)) tapMoved = true
         // Толчок в пальцы: жест засчитан, можно отпускать.
         val ready = abs(trio.pull) >= 1 && held(trio.pull > 0).isNotEmpty()
@@ -1209,8 +1213,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         when {
             pinched || loupe -> {}
             ruling -> if (quick && tapFingers == 1) straighten()
-            quick && tapFingers == 2 -> perform(settings.twoFingers)
-            quick && tapFingers == 3 -> perform(settings.threeFingers)
+            quick && tapFingers == 2 && !zoomed -> perform(settings.twoFingers)
+            quick && tapFingers == 3 && !trioTried -> perform(settings.threeFingers)
             quick && tapFingers == 4 -> { record?.said("four"); perform(settings.fourFingers) }
             // Быстро свели два пальца — показать лист целиком.
             tapFingers == 2 && e.eventTime - tapTime < FLICK_MS && scale < home[0] * .8f -> { fitWidth(); buzz() }
@@ -1482,7 +1486,8 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         if (pen.count == 0) { dropWet(); return }
         pen.finish()
         if (ticked(page)) return
-        if (settings.scribbleErases && kind != PenKind.Highlighter && rail == null && twins.isEmpty() && scratch(page)) return
+        val scribbleOk = if (doc.canvas) settings.scribbleInCanvas else settings.scribbleErases
+        if (scribbleOk && kind != PenKind.Highlighter && kind != PenKind.Pencil && rail == null && twins.isEmpty() && scratch(page)) return
         val n = pen.count
         val points = FloatArray(n * InkStroke.STRIDE) { val i = it / 4; when (it % 4) { 0 -> lineX(page, i); 1 -> lineY(page, i); 2 -> pen.line[it].coerceIn(0f, 1f); else -> pen.line[it] } }
         val hand = FloatArray(n * 2) { val i = it / 2; if (it % 2 == 0) ux(page, pen.handX(i) * density) else uy(page, pen.handY(i) * density) }

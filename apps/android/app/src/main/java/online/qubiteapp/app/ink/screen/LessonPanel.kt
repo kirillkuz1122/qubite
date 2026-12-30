@@ -343,7 +343,6 @@ fun BoxScope.LessonText(activity: EditorActivity, doc: InkDocument, view: InkVie
     var tab by remember { mutableStateOf(if (lesson.summary != null) 1 else 0) }
     val progress by Transcript.progress.collectAsState(); val problem by Transcript.problem.collectAsState()
     val mine = progress?.takeIf { it.lesson == lesson.id }
-    val localReady = remember { TinyAsrEngine.available && TinyAsrModels.ready(activity) }
     SidePanel(close, wide) {
         Head(lesson.title, close, "Закрыть текст")
         Segmented(listOfNotNull(0 to "Текст", 1 to "Главное", if (lesson.marks.isEmpty()) null else 2 to "Важное"), tab, { tab = it }, Modifier.fillMaxWidth())
@@ -351,15 +350,21 @@ fun BoxScope.LessonText(activity: EditorActivity, doc: InkDocument, view: InkVie
         if (mine != null) {
             QText(
                 if (mine.part >= 1f) "Составляю пересказ…"
-                else if (localReady) "Расшифровываю на устройстве: ${(mine.part * 100).toInt()}%"
-                else "Расшифровываю: ${(mine.part * 100).toInt()}%",
+                else "Улучшаю расшифровку через DS Free: ${(mine.part * 100).toInt()}%",
                 QText.small,
                 c.mute,
             )
             Thinking()
         } else if (!done || (lesson.summary == null && lesson.text.length > 80)) {
             problem?.let { QText(it, QText.small, c.redInk) }
-            QButton(if (lesson.said.isEmpty()) "Расшифровать" else if (!done) "Продолжить расшифровку" else "Составить пересказ", { Transcript.start(activity.application as QubiteApp, doc.id, lesson) }, Modifier.fillMaxWidth(), ButtonKind.Fill)
+            QButton(
+                if (lesson.said.isEmpty()) "Расшифровать через DS Free"
+                else if (!done) "Улучшить через DS Free"
+                else "Составить пересказ",
+                { Transcript.start(activity.application as QubiteApp, doc.id, lesson) },
+                Modifier.fillMaxWidth(),
+                ButtonKind.Fill,
+            )
         }
         when (tab) {
             0 -> {
