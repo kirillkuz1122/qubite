@@ -13,6 +13,7 @@
 
 use std::time::Duration;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use qubite_kernel::Secret;
 use serde::Deserialize;
 
@@ -28,6 +29,8 @@ pub const PROVIDER_ID: &str = "ds_free";
 pub const CHAT_MODEL: &str = "deepseek-v4.1-flash";
 /// Распознавание речи.
 pub const STT_MODEL: &str = "gigachat-asr";
+/// Бесплатная генерация картинок (GigaChat / Kandinsky).
+pub const IMAGE_MODEL: &str = "gigachat-image";
 /// Модели, которые сервер заводит сам: имя, способность, контекст.
 pub const MODELS: &[(&str, &str, i32)] = &[
     (CHAT_MODEL, "text", 1_000_000),
@@ -428,5 +431,123 @@ fn render(results: &[SearchItem]) -> String {
         NO_RESULTS.into()
     } else {
         blocks.join("\n\n")
+    }
+}
+
+// ---------------------------------------------------------------- генерация картинок
+
+const IMAGE_PATH: &str = "images/generations";
+const MAX_IMAGE_PROMPT_CHARS: usize = 1_000;
+const IMAGE_TIMEOUT_CAP: Duration = Duration::from_secs(120);
+const MAX_IMAGE_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+struct ImageReply {
+    data: Vec<ImageItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ImageItem {
+    #[serde(default)]
+    b64_json: Option<String>,
+}
+
+/// Сгенерировать картинку (JPEG) через бесплатный шлюз `ds-free` (`gigachat-image`).
+pub async fn generate_image(config: &DsFreeConfig, prompt: &str) -> Result<Vec<u8>, ProviderError> {
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return Err(ProviderError::Refused("пустое описание картинки".into()));
+    }
+    if prompt.chars().count() > MAX_IMAGE_PROMPT_CHARS {
+        return Err(ProviderError::Refused(format!(
+            "описание картинки длиннее {MAX_IMAGE_PROMPT_CHARS} знаков"
+        )));
+    }
+    let wait = IMAGE_TIMEOUT_CAP;
+    match tokio::time::timeout(wait, request_image(config, prompt)).await {
+        Ok(reply) => reply,
+        Err(_) => Err(ProviderError::Silent(format!(
+            "ds-free рисует дольше {} с",
+            wait.as_secs()
+        ))),
+    }
+}
+
+async fn request_image(config: &DsFreeConfig, prompt: &str) -> Result<Vec<u8>, ProviderError> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(5))
+        .user_agent(concat!("qubite/", env!("CARGO_PKG_VERSION")))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|error| ProviderError::Refused(format!("HTTP-клиент не создан: {error}")))?;
+    let body = serde_json::json!({
+        "model": IMAGE_MODEL,
+        "prompt": prompt,
+        "n": 1,
+        "response_format": "b64_json",
+    });
+    let response = client
+        .post(format!(
+            "{}/{IMAGE_PATH}",
+            config.base_url.trim_end_matches('/')
+        ))
+        .bearer_auth(config.api_key.expose())
+        .json(&body)
+        .send()
+        .await
+        .map_err(broken)?;
+    let status = response.status().as_u16();
+    let bytes = read_limited(response, MAX_IMAGE_BODY_BYTES).await?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    if (300..=399).contains(&status) {
+        return Err(ProviderError::Refused(
+            "ds-free перенаправил запрос картинки".into(),
+        ));
+    }
+    if !(200..=299).contains(&status) {
+        return Err(refused(status, &text));
+    }
+    let reply: ImageReply = serde_json::from_str(&text)
+        .map_err(|error| ProviderError::NotSent(format!("ответ не прочитан: {error}")))?;
+    let b64 = reply
+        .data
+        .into_iter()
+        .find_map(|item| item.b64_json)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ProviderError::NotSent("ds-free не вернул картинку".into()))?;
+    STANDARD
+        .decode(b64.trim())
+        .map_err(|error| ProviderError::NotSent(format!("картинка не декодируется: {error}")))
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    fn cfg() -> DsFreeConfig {
+        DsFreeConfig {
+            base_url: "http://127.0.0.1:4000/v1".into(),
+            api_key: Secret::new("test-key".into()),
+            patience: Duration::from_secs(10),
+        }
+    }
+
+    #[tokio::test]
+    async fn empty_image_prompt_rejected_before_network() {
+        assert!(matches!(
+            generate_image(&cfg(), "   ").await,
+            Err(ProviderError::Refused(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn long_image_prompt_rejected_before_network() {
+        let too_long = "а".repeat(MAX_IMAGE_PROMPT_CHARS + 1);
+        assert!(matches!(
+            generate_image(&cfg(), &too_long).await,
+            Err(ProviderError::Refused(_))
+        ));
     }
 }

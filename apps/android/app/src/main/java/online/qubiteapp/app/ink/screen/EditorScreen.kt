@@ -337,6 +337,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     fun insert(step: InsertStep) { insertAt = step; pop = Pop.Insert }
     val add = listOf(
         Option(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов") { activity.pickPicture() }, Option(DotIcons.Camera, "Снять камерой", "Доска, страница, опыт") { activity.takePhoto() },
+        Option(DotIcons.Palette, "Картинка (ИИ)", "Бесплатно через DS Free (~50–70 с)") { insert(InsertStep.AiImage) },
         Option(DotIcons.Sticker, "Наклейки", "Помощники, пометки, рамки") { insert(InsertStep.Stickers) }, Option(DotIcons.Graph, "График", "По формуле, числа двигаются") { insert(InsertStep.Graph) },
         Option(DotIcons.Table, "Таблица", null) { insert(InsertStep.Table) }, Option(DotIcons.Group, "Схема", "Блоки и стрелки") { view.newScheme() },
         Option(DotIcons.Star, "Моя библиотека", "Рисунки, которые вы сохранили") { insert(InsertStep.Library) }, Option(DotIcons.Paste, "Вставить скопированное", null) { view.paste() },

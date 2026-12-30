@@ -541,6 +541,32 @@ impl Gateway {
         ds_free::web_search(self.search.as_ref()?, query).await.ok()
     }
 
+    /// Бесплатная генерация картинки (JPEG) через настроенный шлюз `ds-free` (`gigachat-image`).
+    pub async fn generate_image(
+        &self,
+        _auth: &qubite_policy::Authorized<qubite_policy::UseAi>,
+        prompt: &str,
+    ) -> Result<Vec<u8>> {
+        let config = self.search.as_ref().ok_or_else(|| {
+            AiError::SourceNotReady("Генерация картинок через ds-free не настроена".into())
+        })?;
+        ds_free::generate_image(config, prompt)
+            .await
+            .map_err(|error| match error {
+                provider::ProviderError::Refused(reason) => AiError::ProviderRefused {
+                    reason,
+                    alternatives: Vec::new(),
+                },
+                provider::ProviderError::UsageLimit(reason) => AiError::ProviderRefused {
+                    reason,
+                    alternatives: Vec::new(),
+                },
+                _ => AiError::ProviderUnavailable {
+                    alternatives: Vec::new(),
+                },
+            })
+    }
+
     /// Сколько шлюз ждёт ответа провайдера на один вызов. HTTP-запрос, который ждёт AI,
     /// должен жить дольше этого предела (ревью 12.11, №10).
     pub fn call_timeout(&self) -> Duration {
