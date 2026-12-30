@@ -55,6 +55,19 @@ async function refreshWaiting(qc: QueryClient, key: readonly unknown[], ids: str
     found.filter((item): item is DriveItem => item !== undefined).map((item) => [item.id, item]),
   );
   if (fresh.size === 0) return;
+  // EXIF может перенести снимок на другую страницу. Обновляем и порядок, и смещения.
+  const timeline = qc.getQueryData<InfiniteData<PhotoTimeline>>(key);
+  if (
+    timeline?.pages.some((page) =>
+      page.items.some((item) => {
+        const next = fresh.get(item.id);
+        return next && (item.taken_at ?? item.modified_at) !== (next.taken_at ?? next.modified_at);
+      }),
+    )
+  ) {
+    await qc.invalidateQueries({ queryKey: key, exact: true });
+    return;
+  }
   qc.setQueryData<InfiniteData<PhotoTimeline>>([...key], (old) => {
     if (!old) return old;
     return {
@@ -96,7 +109,6 @@ export function usePhotoTimeline({
         }),
       ),
     getNextPageParam: (last) => last.next ?? undefined,
-    placeholderData: (previous) => previous,
     retry: false,
   });
 

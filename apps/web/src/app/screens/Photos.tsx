@@ -15,7 +15,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { currentAccount } from '../../account';
 import { say } from '../../auth/client';
-import { ownDrive, useDriveActions, type DriveItem } from '../drive/api';
+import { ownDrive, useDriveActions, useDriveItem, type DriveItem } from '../drive/api';
 import { DriveShare } from '../drive/DriveShare';
 import { DriveUploads } from '../drive/DriveUploads';
 import { DriveViewer } from '../drive/DriveViewer';
@@ -123,13 +123,32 @@ function AlbumsGrid({
 }
 
 export function PhotosScreen(): ReactNode {
-  const navigate = useNavigate();
   const search = useRouterState({
     select: (s) => s.location.search as Record<string, string | undefined>,
   });
   const tab = parseTab(search.filter);
   const albumId = search.album ?? null;
   const openItemId = search.item ?? null;
+  return (
+    <PhotosFeed
+      key={JSON.stringify([tab, albumId])}
+      tab={tab}
+      albumId={albumId}
+      openItemId={openItemId}
+    />
+  );
+}
+
+function PhotosFeed({
+  tab,
+  albumId,
+  openItemId,
+}: {
+  tab: PhotosTab;
+  albumId: string | null;
+  openItemId: string | null;
+}): ReactNode {
+  const navigate = useNavigate();
   const inAlbumsList = tab === 'albums' && albumId === null;
   const activeFilter: PhotoFilter = tab === 'albums' ? 'all' : tab;
 
@@ -255,7 +274,11 @@ export function PhotosScreen(): ReactNode {
     );
   };
 
-  const activeItem = openItemId ? (items.find((i) => i.id === openItemId) ?? null) : null;
+  const listed = items.find((item) => item.id === openItemId);
+  const direct = useDriveItem(listed ? null : openItemId);
+  const file = direct.data?.item;
+  const activeItem =
+    listed ?? (file && file.id === openItemId && /^(image|video)\//i.test(file.mime) ? file : null);
 
   return (
     <div className="photos-page" data-obj="photos-screen">
@@ -422,7 +445,7 @@ export function PhotosScreen(): ReactNode {
 
       {activeItem && (
         <DriveViewer
-          items={items}
+          items={listed ? items : [activeItem]}
           id={activeItem.id}
           source={ownDrive}
           onMove={(nextId) => go({ item: nextId })}

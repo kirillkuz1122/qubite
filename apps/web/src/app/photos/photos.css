@@ -76,8 +76,8 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  background: var(--q-panel2);
-  border: 1px solid var(--q-line2);
+  background: var(--q-panel-2);
+  border: 1px solid var(--q-line-2);
   border-radius: 12px;
 }
 .photos-selbar-count {
@@ -149,7 +149,7 @@
   aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: 8px;
-  background: var(--q-panel2);
+  background: var(--q-panel-2);
   border: 1px solid var(--q-line);
   transition:
     transform 0.14s ease,
@@ -205,24 +205,33 @@
 
 .photo-tile-check {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 0;
+  left: 0;
   z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.photo-tile-check > span {
+  display: grid;
+  place-items: center;
   width: 24px;
   height: 24px;
-  padding: 0;
   border-radius: 50%;
   border: 1.5px solid var(--q-ink);
   background: color-mix(in srgb, var(--q-bg) 72%, transparent);
-  color: var(--q-bg);
-  cursor: pointer;
-  opacity: 0;
-  transition:
-    opacity 0.14s ease,
-    transform 0.14s ease;
+}
+@media (hover: none) {
+  .photo-tile-check {
+    opacity: 1;
+  }
 }
 .photo-tile:hover .photo-tile-check,
 .photo-tile:focus-within .photo-tile-check,
@@ -230,10 +239,10 @@
 .photo-tile[data-selected='true'] .photo-tile-check {
   opacity: 1;
 }
-.photo-tile[data-selected='true'] .photo-tile-check {
+.photo-tile[data-selected='true'] .photo-tile-check > span {
   background: var(--q-orange);
   border-color: var(--q-orange);
-  color: var(--q-on-orange, #fff);
+  color: var(--q-on-accent);
 }
 
 .photo-tile-star {
@@ -314,7 +323,7 @@
   width: 100%;
   overflow: hidden;
   border-radius: 8px;
-  background: var(--q-panel2);
+  background: var(--q-panel-2);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -380,14 +389,14 @@
   padding: 12px;
   border-radius: 10px;
   border: 1px solid var(--q-line);
-  background: var(--q-panel2);
+  background: var(--q-panel-2);
   color: var(--q-ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .album-pick-row:hover {
-  border-color: var(--q-line2);
+  border-color: var(--q-line-2);
 }
 
 .album-sheet-actions {

@@ -1,6 +1,6 @@
 /** Сетка «Фото» по месяцам и дням: превью WebP, длительность видео, избранное и выделение. */
 import { Button, DotIcon } from '@qubite/ui';
-import { memo, useMemo, useRef, type PointerEvent, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, type PointerEvent, type ReactNode } from 'react';
 import { ownDrive, type DriveItem } from '../drive/api';
 import { formatDuration, groupByMonthDay, isVideo } from './model';
 import './photos.css';
@@ -42,6 +42,8 @@ const PhotoTile = memo(function PhotoTile({
     }
   };
 
+  useEffect(() => cancelHold, []);
+
   const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     cancelHold();
@@ -63,10 +65,10 @@ const PhotoTile = memo(function PhotoTile({
     if (Math.hypot(event.clientX - state.x, event.clientY - state.y) > MOVE_PX) cancelHold();
   };
 
-  const onClick = () => {
+  const onClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     const fired = hold.current?.fired ?? false;
     cancelHold();
-    if (fired) return;
+    if (fired && event.detail !== 0) return;
     if (picking) onToggle(item.id);
     else onOpen(item);
   };
@@ -88,7 +90,7 @@ const PhotoTile = memo(function PhotoTile({
           onToggle(item.id);
         }}
       >
-        {selected && <DotIcon name="check" size={14} />}
+        <span>{selected && <DotIcon name="check" size={14} />}</span>
       </button>
       <button
         type="button"
@@ -96,7 +98,10 @@ const PhotoTile = memo(function PhotoTile({
         aria-label={item.name}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={cancelHold}
+        onPointerUp={() => {
+          // После отпускания придёт click — он должен знать, что снимок уже выбран.
+          if (!hold.current?.fired) cancelHold();
+        }}
         onPointerCancel={cancelHold}
         onClick={onClick}
       >

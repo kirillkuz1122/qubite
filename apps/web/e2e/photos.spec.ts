@@ -189,6 +189,8 @@ test('Фото: лента по дням, фильтры, альбомы и пр
     }),
   );
 
+  if (SHOT_DIR && (page.viewportSize()?.width ?? 0) > 500)
+    await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/photos');
   const screen = page.locator('[data-obj="photos-screen"]');
   await expect(screen).toBeVisible();
@@ -221,6 +223,16 @@ test('Фото: лента по дням, фильтры, альбомы и пр
   await screen.getByRole('radio', { name: 'Все' }).click();
   await expect(screen.locator('.photo-tile')).toHaveCount(3);
 
+  // pointerup и следующий click не должны отменить долгое нажатие.
+  const tile = screen.locator('.photo-tile').first();
+  await tile.locator('.photo-tile-open').click({ delay: 550, position: { x: 60, y: 60 } });
+  await expect(tile.locator('.photo-tile-check')).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(screen.locator('.photo-tile')).toHaveCount(1);
+  await expect(screen.locator('[data-obj="photos-selection"]')).toBeHidden();
+  await page.goForward();
+  await expect(screen.locator('.photo-tile')).toHaveCount(3);
+
   // Выбираем фото и создаём альбом через окно «В альбом».
   await screen
     .locator(`[data-photo-id="${photos[0]!.id}"] button.photo-tile-check`)
@@ -251,4 +263,12 @@ test('Фото: лента по дням, фильтры, альбомы и пр
     () => document.documentElement.scrollWidth > window.innerWidth + 1,
   );
   expect(overflow).toBe(false);
+
+  // Ссылка на фото за пределами первой страницы.
+  const extra = { ...photos[0]!, id: '44444444-4444-4444-8444-444444444444' };
+  await page.route('**/api/v1/drive/items/' + extra.id, (route) =>
+    route.fulfill({ json: { item: toDriveItem(extra) } }),
+  );
+  await page.goto('/photos?item=' + extra.id);
+  await expect(page.getByRole('button', { name: 'Убрать из избранного' })).toBeVisible();
 });
