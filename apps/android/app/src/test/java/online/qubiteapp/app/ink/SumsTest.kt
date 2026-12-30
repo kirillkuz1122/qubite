@@ -133,9 +133,13 @@ class SumsTest {
         val chain = Count.facts("a = 2; 5x + a = 0")
         assertEquals(2.0, chain["a"]!!, 1e-9)
         assertEquals(-0.4, chain["x"]!!, 1e-9)
-        // Новое уравнение ниже на листе заменяет старое значение той же буквы.
+        // Новое уравнение ниже на листе заменяет старое значение той же буквы, сохраняя параметры выше.
         val fresh = Count.facts("3x − 9 = 0", known)
         assertEquals(3.0, fresh["x"]!!, 1e-9)
+        val reSolved = Count.facts("a = 2; x = 1; 5x + a = 0")
+        assertEquals(2.0, reSolved["a"]!!, 1e-9)
+        assertEquals(-0.4, reSolved["x"]!!, 1e-9)
+        assertEquals("−0,4", Count.answer("a = 2; x = 1; 5x + a = 0; x ="))
         // Нелинейные уравнения (включая модуль и деление на неизвестную), формулы с двумя неизвестными и тождества не решаются как одно значение.
         assertNull(Count.solveOne("x² = 4"))
         assertNull(Count.solveOne("abs(x + 2) = 3"))

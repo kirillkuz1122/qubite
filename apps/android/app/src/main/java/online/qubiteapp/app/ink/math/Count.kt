@@ -113,7 +113,7 @@ object Count {
 
     /**
      * Все значения букв из одной или нескольких записей через «;»: и прямые («x = 5»), и линейные уравнения («5x + 2 = 0»).
-     * Если выше на листе уже решали другое уравнение с той же буквой, новое уравнение с одной неизвестной заменяет её значение.
+     * Если выше на листе уже решали другое уравнение с той же буквой, новое уравнение заменяет её значение, сохраняя параметры.
      */
     fun facts(text: String, known: Map<String, Double> = emptyMap()): Map<String, Double> {
         val acc = HashMap<String, Double>(twins(known))
@@ -121,7 +121,7 @@ object Count {
         for (raw in text.split(';')) {
             val part = raw.trim()
             if (part.isEmpty()) continue
-            val found = given(part) ?: solveOne(part, acc) ?: solveOne(part, emptyMap()) ?: continue
+            val found = resolvePart(part, acc) ?: continue
             added[found.first] = found.second
             acc.putAll(twins(mapOf(found)))
         }
@@ -137,11 +137,42 @@ object Count {
         for (raw in parts) {
             val part = raw.trim()
             if (part.isEmpty()) return null
-            val found = given(part) ?: solveOne(part, acc) ?: solveOne(part, emptyMap()) ?: return null
+            val found = resolvePart(part, acc) ?: return null
             added[found.first] = found.second
             acc.putAll(twins(mapOf(found)))
         }
         return added
+    }
+
+    /**
+     * Решить одну запись с учётом накопленных [acc]: сначала прямое присваивание, затем уравнение с одной новой
+     * неизвестной, а если все буквы уже встречались выше — повторно решить относительно искомой, сохранив параметры
+     * (например, `a = 2; x = 1; 5x + a = 0` → `x = −0,4`).
+     */
+    private fun resolvePart(part: String, acc: Map<String, Double>): Pair<String, Double>? {
+        given(part)?.let { return it }
+        solveOne(part, acc)?.let { return it }
+        val clean = normalizeVars(part.trim().trimEnd('.', ',', ';'))
+        val sides = clean.split('=')
+        if (sides.size != 2 || sides[0].isBlank() || sides[1].isBlank()) return null
+        val (lhs, rhs) = try { Expr.parse(sides[0], acc.keys) to Expr.parse(sides[1], acc.keys) } catch (_: ExprError) { return null }
+        val vars = (lhs.names() + rhs.names()).distinct()
+        if (vars.isEmpty() || !vars.all { it in acc }) return null
+        // Если равенство уже выполняется при текущих значениях (например «5x = −2» после «5x + 2 = 0»), значения не меняем.
+        val lv = try { lhs.value(acc) } catch (_: ExprError) { Double.NaN }
+        val rv = try { rhs.value(acc) } catch (_: ExprError) { Double.NaN }
+        val scale = maxOf(1.0, abs(lv), abs(rv))
+        if (lv.isFinite() && rv.isFinite() && abs(lv - rv) <= 1e-7 * scale) {
+            val sole = vars.singleOrNull() ?: return null
+            return sole to acc.getValue(sole)
+        }
+        // Выбираем, какую букву переопределяем: единственную, иначе стандартную неизвестную (x, y, z, t), иначе первую слева.
+        val target = vars.singleOrNull()
+            ?: UNKNOWN_ORDER.firstOrNull { u -> vars.any { it.equals(u, ignoreCase = true) } }?.let { u -> vars.first { it.equals(u, ignoreCase = true) } }
+            ?: lhs.names().firstOrNull()
+            ?: vars.first()
+        val reduced = acc.filterKeys { k -> k != target && !(target.length == 1 && k.length == 1 && target[0].lowercaseChar() in ALIKE && k.equals(target, ignoreCase = true)) }
+        return solveOne(part, reduced)
     }
 
     /**
@@ -196,6 +227,7 @@ object Count {
     private fun round(v: Double) = java.math.BigDecimal(v).round(java.math.MathContext(12)).toDouble()
     private const val SIGNS = "+-−–·×*:/÷^√⁰¹²³⁴⁵⁶⁷⁸⁹⁻ⁿ()"
     private const val ALIKE = "ckmopsuvwxyz"
+    private val UNKNOWN_ORDER = listOf("x", "y", "z", "t")
     private val POLAR = setOf("r", "ρ")
     private val ANGLES = setOf("t", "φ", "θ", "ϕ", "α")
     private val FUNC_OF_X = Regex("""\p{L}\w*\s*\(\s*x\s*\)""")
