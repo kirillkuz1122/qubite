@@ -283,7 +283,7 @@ function SettingsJump() {
     target?.closest('.sec-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   return (
-    <nav className="q-chips" aria-label="Разделы настроек" style={{ marginBottom: 12 }}>
+    <nav className="q-chips" aria-label="Переход по настройкам" style={{ marginBottom: 12 }}>
       {sections.map((s) => (
         <Button key={s.label} size="sm" variant="quiet" onClick={() => jump(s.match)}>
           {s.label}
