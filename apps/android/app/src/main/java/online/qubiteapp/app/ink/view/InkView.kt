@@ -1731,9 +1731,9 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
 
     /** Поверх заливки нарисовали линию или таблицу — значит область могли разделить, нельзя перекрашивать её целиком. */
     private fun divided(content: Content, area: Area): Boolean {
-        val at = content.stack.indexOfFirst { it === area }
+        val at = content.items.indexOfFirst { it === area }
         if (at < 0) return false
-        return content.stack.drop(at + 1).any { it.bounds.touches(area.bounds) && (it is InkStroke && it.pen != PenKind.Highlighter || it is Table) }
+        return content.items.drop(at + 1).any { content.layer(it).visible && it.bounds.touches(area.bounds) && (it is InkStroke && it.pen != PenKind.Highlighter || it is Table) }
     }
 
     /** Что лежит под точкой экрана и бывает другого цвета. */
