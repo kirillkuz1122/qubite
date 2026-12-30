@@ -541,7 +541,11 @@ mod tests {
         let patterns = patterns(&terms("про физике"));
         assert!(patterns.iter().any(|p| p == "физик"), "{patterns:?}");
         assert!(term_line("§1. Физика: электричество", &patterns).is_some());
-        assert!(term_line("Закон Ома\n  физика 8 класс ", &patterns).is_none());
+        assert_eq!(
+            term_line("Закон Ома\n  физика 8 класс ", &patterns),
+            Some((2, "физика 8 класс".into()))
+        );
+        assert!(term_line("Закон Ома\n  электричество 8 класс ", &patterns).is_none());
     }
 
     #[test]

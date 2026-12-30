@@ -35,8 +35,18 @@ const WEB: &[&str] = &[
 ];
 
 fn homework(q: &str) -> bool {
-    has(q, &["что задали", "домашк", "домашнее задан", "что задано"])
-        || q.split(|c: char| !c.is_alphanumeric()).any(|w| w == "дз")
+    has(
+        q,
+        &[
+            "что задали",
+            "что задано",
+            "какое дз",
+            "какая домашк",
+            "какое домашнее",
+        ],
+    ) || (q.contains('?')
+        && (has(q, &["домашк", "домашнее задан"])
+            || q.split(|c: char| !c.is_alphanumeric()).any(|w| w == "дз")))
 }
 
 pub fn source(text: &str) -> Option<Source> {
