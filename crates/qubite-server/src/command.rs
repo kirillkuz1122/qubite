@@ -518,7 +518,7 @@ pub async fn dispatch_command(
     };
     let mut agent_model = None;
     let mut inbox_id = None;
-    if qubite_agent::lookup::source(text).is_some() {
+    if qubite_agent::lookup::source(text).is_some() && result.kind != CommandKind::Order {
         result.kind = CommandKind::Question;
     }
     if let Some((number, body)) = reply {

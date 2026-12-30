@@ -95,10 +95,10 @@ fn guess(text: &str) -> Classification {
         "покажи",
         "помоги",
     ];
-    let kind = if words.contains('?') || ASK.contains(&first) {
-        Kind::Question
-    } else if ORDER.contains(&first) {
+    let kind = if ORDER.contains(&first) {
         Kind::Order
+    } else if words.contains('?') || ASK.contains(&first) {
+        Kind::Question
     } else {
         Kind::Thought
     };

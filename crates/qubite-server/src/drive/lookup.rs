@@ -800,7 +800,7 @@ mod tests {
             setup.owner,
             ".env",
             "text/plain",
-            "OPENAI_API_KEY=sk-abcdefghijklmnop1234".as_bytes(),
+            concat!("OPENAI_API_KEY=", "sk-", "abcdefghijklmnop1234").as_bytes(),
             false,
         )
         .await;

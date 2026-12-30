@@ -97,6 +97,8 @@ class Stage(private val view: InkView) {
     }
     /** Убрать с листа своё, нарисованное раньше: тает на глазах. */
     fun take(page: DocPage, items: List<InkItem>) { if (act?.put(page, emptyList(), items.mapTo(HashSet()) { it.id }) == true) { melting += items.map { page to it }; melted = 0f; wake() } }
+    /** Заменить свои линии на перекрашенные одной правкой. */
+    fun paint(page: DocPage, old: List<InkItem>, next: List<InkItem>) { if (act?.put(page, next, old.mapTo(HashSet()) { it.id }) == true) wake() }
     /** Всё, что было в очереди, уже на листе. */
     val still get() = idle && ready.isEmpty()
     /** Больше ничего не будет: дорисовать, что есть, и уйти. */

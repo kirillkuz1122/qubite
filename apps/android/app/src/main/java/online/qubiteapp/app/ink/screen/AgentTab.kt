@@ -235,7 +235,7 @@ private fun Work(one: Done, agent: Agent) {
         kind == Kind.Look || kind == Kind.Sheet && one.ok -> {}
         kind == Kind.Code -> Work(DotIcons.Graph, if (one.note.isNotEmpty()) "Посчитал: ${one.note.lineSequence().first().take(80)}" else "Программа не вышла: ${one.problem}", bad = !one.ok)
         !one.ok -> Work(DotIcons.Turn, "Не вышло: ${one.order.name}. ${one.problem.replaceFirstChar(Char::uppercase)}", "Попробовать ещё раз", bad = true) { agent.ask("Не вышло «${one.order.name}»: ${one.problem}. Попробуй ещё раз") }
-        else -> Work(when (kind) { Kind.Erase -> DotIcons.Eraser; Kind.Mark -> DotIcons.Highlighter; Kind.Write -> DotIcons.Ink; else -> DotIcons.Eye }, when (kind) { Kind.Erase -> "Стёр: "; Kind.Mark -> "Выделил: "; Kind.Write -> "Написал: "; else -> "" } + one.order.name, "Показать на листе") { agent.show(one) }
+        else -> Work(when (kind) { Kind.Erase -> DotIcons.Eraser; Kind.Mark -> DotIcons.Highlighter; Kind.Write -> DotIcons.Ink; Kind.Color -> DotIcons.Palette; else -> DotIcons.Eye }, when (kind) { Kind.Erase -> "Стёр: "; Kind.Mark -> "Выделил: "; Kind.Write -> "Написал: "; Kind.Color -> "Перекрасил: "; else -> "" } + one.order.name, "Показать на листе") { agent.show(one) }
     }
 }
 

@@ -20,6 +20,7 @@ import online.qubiteapp.app.ink.hand.Scribe
 import online.qubiteapp.app.ink.math.ExprError
 import online.qubiteapp.app.ink.math.Plot
 import online.qubiteapp.app.ink.math.readable
+import online.qubiteapp.app.ink.model.Area
 import online.qubiteapp.app.ink.model.Box
 import online.qubiteapp.app.ink.model.By
 import online.qubiteapp.app.ink.model.Flow
@@ -90,6 +91,8 @@ class Artist(private val context: Context, private val view: InkView, private va
             val one = if (home == null) Done(order, problem = "лист ещё не открылся") else when (order.kind) {
                 Kind.Write -> write(order); Kind.Scheme -> scheme(order); Kind.Table -> table(order); Kind.Graph -> graph(order); Kind.Picture -> picture(order, code)
                 Kind.Mark -> mark(order); Kind.Sheet -> fresh(order); Kind.Erase -> erase(order, past + all); Kind.Code -> calc(order); Kind.Look -> { settle(); Done(order) }
+                Kind.Color -> recolor(order, past + all)
+                Kind.Tape, Kind.Sticker, Kind.Tool -> Done(order, problem = "пока не умею делать это сам — выбери на панели")
             }
             all += one; done(one)
         }
@@ -198,6 +201,31 @@ class Artist(private val context: Context, private val view: InkView, private va
         return Done(order, page.info.id)
     }
 
+    /** Перекрасить последнее своё на листе (или найденное по названию). Написанное человеком не трогаем. */
+    private suspend fun recolor(order: Order, past: List<Done>): Done {
+        settle()
+        val asked = listOf(order.title, order.body).joinToString(" ").lowercase()
+        val color = PAINT_COLORS.firstOrNull { (word) -> word in asked }?.second
+            ?: return Done(order, problem = "не понял, в какой цвет перекрасить")
+        fun mine(one: Done) = view.doc.pages.associateWith { page -> page.items.filter { it.place.by == By.Machine && it.place.born in one.from..one.to } }.filterValues { it.isNotEmpty() }
+        val (target, found) = past.asReversed().firstNotNullOfOrNull { one ->
+            if (one.to == 0L || one.order.kind == Kind.Color || one.order.kind == Kind.Erase) null
+            else mine(one).ifEmpty { null }?.let { one to it }
+        } ?: return Done(order, problem = "нечего перекрашивать")
+        for ((page, items) in found) {
+            val next = items.map { item ->
+                when (item) {
+                    is InkStroke -> item.painted(color)
+                    is Area -> item.painted(color)
+                    is TextBox -> item.with(color = color)
+                    else -> item
+                }
+            }
+            stage.paint(page, items, next)
+        }
+        return Done(order, found.keys.first().info.id, target.box, from = target.from, to = target.to)
+    }
+
     // ------------------------------------------------------------ схема, таблица, график
 
     private fun scheme(order: Order): Done {
@@ -301,8 +329,15 @@ class Artist(private val context: Context, private val view: InkView, private va
     private companion object {
         const val NO_EASEL = "на этом устройстве программы не выполнить: обнови «Android System WebView»"
         /** Что он может переделать сам, узнав, почему не вышло. Рисунок — нет: там занят другой художник. */
-        val RETRY = setOf(Kind.Scheme, Kind.Table, Kind.Graph, Kind.Mark, Kind.Erase)
+        val RETRY = setOf(Kind.Scheme, Kind.Table, Kind.Graph, Kind.Mark, Kind.Erase, Kind.Color)
         val MARKERS = listOf("зел" to 0xFF3FAE69.toInt(), "голуб" to 0xFF2E93D1.toInt(), "син" to 0xFF2E93D1.toInt(), "роз" to 0xFFE0569B.toInt(), "крас" to 0xFFC33F38.toInt(), "оранж" to 0xFFE0702A.toInt())
+        val PAINT_COLORS = listOf(
+            "бел" to 0xFFFFFFFF.toInt(), "черн" to 0xFF1F1E1C.toInt(), "чёрн" to 0xFF1F1E1C.toInt(),
+            "крас" to 0xFFC33F38.toInt(), "син" to 0xFF1F5FBF.toInt(), "голуб" to 0xFF2E93D1.toInt(),
+            "зел" to 0xFF3FAE69.toInt(), "желт" to 0xFFE8B931.toInt(), "жёлт" to 0xFFE8B931.toInt(),
+            "оранж" to 0xFFE0702A.toInt(), "роз" to 0xFFE0569B.toInt(), "сер" to 0xFF7D7872.toInt(),
+            "чернил" to InkStroke.INK_COLOR, "обычн" to InkStroke.INK_COLOR,
+        )
         const val MARKS = 24
         /** Меньше стольких букв — писать его почерком нечем. */
         const val HAND = 15
