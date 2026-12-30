@@ -111,7 +111,9 @@ private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String
     val c = LocalColors.current
     val grid = rememberLazyGridState()
     var held by remember { mutableStateOf<String?>(null) }
-    var shift by remember { mutableStateOf(Offset.Zero) }
+    var dragAt by remember { mutableStateOf(Offset.Zero) }
+    var grabOffset by remember { mutableStateOf(Offset.Zero) }
+    var lastSwapId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { if (current > 5) grid.scrollToItem(current - 3) }
     LazyVerticalGrid(
         GridCells.Adaptive(148.dp),
@@ -120,18 +122,25 @@ private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String
                 onDragStart = { at ->
                     val hit = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.has(at) && it.key is String && it.index < doc.pages.size }
                     held = hit?.key as? String
-                    shift = Offset.Zero
+                    dragAt = at
+                    grabOffset = if (hit != null) Offset(at.x - hit.offset.x, at.y - hit.offset.y) else Offset.Zero
+                    lastSwapId = null
                 },
-                onDragEnd = { held = null; shift = Offset.Zero }, onDragCancel = { held = null; shift = Offset.Zero },
+                onDragEnd = { held = null; lastSwapId = null }, onDragCancel = { held = null; lastSwapId = null },
                 onDrag = { change, by ->
                     val key = held ?: return@detectDragGesturesAfterLongPress
-                    change.consume(); shift += by
-                    val seen = grid.layoutInfo.visibleItemsInfo; val me = seen.firstOrNull { it.key == key }
-                    if (me != null) {
-                        val middle = Offset(me.offset.x + me.size.width / 2f + shift.x, me.offset.y + me.size.height / 2f + shift.y)
-                        val over = seen.firstOrNull { it.key != key && it.key is String && it.index < doc.pages.size && it.has(middle) }
-                        // Лист занял новое место — рука осталась там же.
-                        if (over != null) { doc.movePage(key, over.index); shift += Offset((me.offset.x - over.offset.x).toFloat(), (me.offset.y - over.offset.y).toFloat()) }
+                    change.consume()
+                    dragAt += by
+                    val seen = grid.layoutInfo.visibleItemsInfo
+                    val over = seen.firstOrNull { it.key != key && it.key is String && it.index < doc.pages.size && it.has(dragAt) }
+                    if (over == null) {
+                        lastSwapId = null
+                    } else {
+                        val overId = over.key as String
+                        if (overId != lastSwapId) {
+                            lastSwapId = overId
+                            doc.movePage(key, over.index)
+                        }
                     }
                 },
             )
@@ -140,8 +149,21 @@ private fun Sheets(doc: InkDocument, view: InkView, current: Int, chosen: String
     ) {
         itemsIndexed(doc.pages, key = { _, page -> page.info.id }) { i, page ->
             val up = held == page.info.id
-            // Соседи расступаются пружиной, а не прыгают.
-            Column(Modifier.zIndex(if (up) 1f else 0f).then(if (up) Modifier else Modifier.animateItem(placementSpec = spring(.67f, 220f))).graphicsLayer { if (up) { translationX = shift.x; translationY = shift.y; scaleX = 1.05f; scaleY = 1.05f } }, horizontalAlignment = Alignment.CenterHorizontally) {
+            // Позиция удерживаемого листа всегда считается от абсолютной точки пальца — без накопленной ошибки.
+            val itemInfo = if (up) grid.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.info.id } else null
+            Column(
+                Modifier.zIndex(if (up) 1f else 0f)
+                    .then(if (up) Modifier else Modifier.animateItem(placementSpec = spring(.67f, 220f)))
+                    .graphicsLayer {
+                        if (up && itemInfo != null) {
+                            translationX = dragAt.x - grabOffset.x - itemInfo.offset.x
+                            translationY = dragAt.y - grabOffset.y - itemInfo.offset.y
+                            scaleX = 1.05f
+                            scaleY = 1.05f
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Mini(doc, page.info, page.content, page.picture, up || i == current || page.info.id == chosen) { view.showPage(i); picked() }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     QText("${i + 1}", QText.small, if (i == current) c.orangeInk else c.mute)

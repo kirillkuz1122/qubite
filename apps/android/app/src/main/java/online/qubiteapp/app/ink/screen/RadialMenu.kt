@@ -101,7 +101,7 @@ fun RadialMenu(
                 onOpenColors(); done()
             },
             RadialSlot("sym", DotIcons.Mirror, "Зеркало", settings.symmetry != Symmetry.None) {
-                settings.symmetry = if (settings.symmetry == Symmetry.None) Symmetry.Vertical else Symmetry.None
+                settings.symmetry = if (settings.symmetry == Symmetry.None) Symmetry.Sides else Symmetry.None
                 done()
             },
             RadialSlot("nate", DotIcons.Agent, "Нейт") {

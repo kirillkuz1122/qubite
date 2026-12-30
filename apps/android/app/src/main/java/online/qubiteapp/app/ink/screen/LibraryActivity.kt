@@ -35,12 +35,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +73,10 @@ import kotlinx.coroutines.withContext
 import online.qubiteapp.app.BuildConfig
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.ink.hand.Copybook
+import online.qubiteapp.app.ink.hand.HandPanel
+import online.qubiteapp.app.ink.hand.HandWriting
+import online.qubiteapp.app.ui.LocalStylusWrite
+import online.qubiteapp.app.ui.StylusRequest
 import online.qubiteapp.app.ink.model.InkSettings
 import online.qubiteapp.app.ink.model.InkStore
 import online.qubiteapp.app.ink.model.Notebook
@@ -199,7 +206,28 @@ class LibraryActivity : ComponentActivity() {
         val service = alive.filter { it.service && it.shown }.sortedBy { it.title }
         val shown = alive.filter { (it.trashed > 0) == bin && (bin || !it.service) && (bin || folder.isEmpty() || it.folder == folder) && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }
             .sortedByDescending { if (bin) it.trashed else it.updated }
+        val scope = rememberCoroutineScope()
+        var stylusReq by remember { mutableStateOf<StylusRequest?>(null) }
+        var stylusText by remember { mutableStateOf("") }
+        var stylusHand by remember { mutableStateOf<HandWriting?>(null) }
+        var stylusCleared by remember { mutableIntStateOf(0) }
+        fun openStylus(req: StylusRequest) {
+            stylusReq = req
+            stylusText = req.text
+            stylusHand = HandWriting(this@LibraryActivity, scope) { next -> stylusText = next; req.onApply(next) }
+        }
+        fun closeStylus() {
+            val req = stylusReq
+            scope.launch {
+                stylusHand?.settle()
+                if (req != null) req.onApply(stylusText)
+                stylusHand = null
+                stylusReq = null
+                stylusCleared++
+            }
+        }
 
+        CompositionLocalProvider(LocalStylusWrite provides ::openStylus) {
         BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
             val wide = maxWidth >= 900.dp
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = if (wide) 40.dp else 16.dp)) {
@@ -307,6 +335,20 @@ class LibraryActivity : ComponentActivity() {
                     ShareRow(this@LibraryActivity, book)
                 }
             }
+            val writing = stylusHand
+            if (writing != null) Bar(Modifier.widthIn(max = 760.dp).navigationBarsPadding().padding(8.dp)) {
+                HandPanel(
+                    writing = writing,
+                    onKeyboard = { stylusHand = null; stylusReq = null },
+                    onSend = ::closeStylus,
+                    onClose = { stylusHand = null; stylusReq = null },
+                    cleared = stylusCleared,
+                    narrow = true,
+                    text = stylusText,
+                    sendLabel = "Готово",
+                )
+            }
+        }
         }
     }
 
