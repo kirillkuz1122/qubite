@@ -27,7 +27,7 @@ object PencilSide {
     const val FLAT = .96f
     /** Лежащий шире во столько раз, а его рыхлый слой — ещё в [LOOSE]. */
     const val WIDER = 4.0f
-    const val LOOSE = 1.2f
+    const val LOOSE = 1.35f
     /** Насколько карандаш лежит в мгновение [ms]: 0 — кончиком, 1 — боком грифеля. */
     fun at(lean: FloatArray?, ms: Float) = if (lean == null) 0f else ((leanAt(lean, ms) * (PI.toFloat() / 2) - UPRIGHT) / (FLAT - UPRIGHT)).coerceIn(0f, 1f)
 }
