@@ -146,6 +146,8 @@ private fun Habits(settings: InkSettings, view: InkView, pen: () -> Unit) {
     Segmented(listOf(false to "Главные", true to "Все сразу"), settings.fullBar, { settings.fullBar = it }, Modifier.fillMaxWidth())
     QText("Главные: кисти за одной кнопкой, остальное — в «Инструментах». Зажмите кнопку, ведите и отпустите на нужном.", QText.small, c.mute, Modifier.padding(vertical = 8.dp))
     SheetRow(DotIcons.Pen, "Кнопка пера и жесты", "И проверка нажима, наклона, задержки", pen)
+    QSwitch("Круговое меню под пером", "8 иконок по кругу вместо плоской полосы", settings.radialMenu) { settings.radialMenu = it }
+    if (settings.radialMenu) QSwitch("Закрывать колесо при отпускании", "Выбор только ведением пера без нажатий", settings.radialCloseOnLift) { settings.radialCloseOnLift = it }
     QSwitch("Тёмная бумага", "Только на этом устройстве, чернила посветлеют", settings.darkPaper) { settings.darkPaper = it; view.repaper() }
     QSwitch("Рисовать пальцем", if (settings.fingerDraws) "Один палец рисует, двумя двигают лист" else "Сейчас пальцы двигают лист", settings.fingerDraws) { settings.fingerDraws = it; settings.penSeen = true }
     QSwitch("Ровные фигуры", "Замрите в конце линии, и она выровняется", settings.holdShapes) { settings.holdShapes = it }

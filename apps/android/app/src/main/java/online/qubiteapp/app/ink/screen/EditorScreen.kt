@@ -303,7 +303,11 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
         // Перо задержали, и под ним открылась палитра: ведут дальше, не отрывая, — отпустили на нужном.
         view.onLead = { x, y, up ->
             if (picker.move(Offset(x, y))) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            if (up) picker.drop()
+            if (up) {
+                val chosen = picker.under != null
+                picker.drop()
+                if (!chosen && settings.radialMenu && settings.radialCloseOnLift) near = null
+            }
         }
         view.swipes = side
     }
@@ -508,7 +512,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 )
             }
         } else {
-            Keep(near) { at -> Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }) { near = null } } }
+            Keep(near) { at -> Near(Rect(at, 0f)) { NearPalette(settings, doc, picker, { view.perform(it) }, onSwitchRadial = { settings.radialMenu = true }) { near = null } } }
         }
 
         // Проба ведёт снизу, а где низ занят — под верхним рядом.

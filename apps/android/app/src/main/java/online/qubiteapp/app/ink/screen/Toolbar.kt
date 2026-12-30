@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -44,9 +46,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -215,12 +219,52 @@ private val GLIDE = spring(Motion.sheet.dampingRatio, Motion.sheet.stiffness, In
 /** Сколько ещё видно имя палитры, когда палец отпустили. */
 private const val NAMED_MS = 900L
 
-/** Капля цвета под пальцем и слово, что она сделает здесь. */
+/** Капля цвета с пружинной инерцией: не загораживает кончик стилуса и оставляет прицел на точке попадания. */
 @Composable
 fun PourDrop(pour: Pour, dark: Boolean) {
-    val c = LocalColors.current; val shape = RoundedCornerShape(8.dp); val drop = 52.dp
-    Box(Modifier.offset { IntOffset(pour.at.x.roundToInt() - (drop / 2).roundToPx(), pour.at.y.roundToInt() - (drop / 2).roundToPx()) }.size(drop).clip(CircleShape).background(Color(Brushes.visible(pour.color, dark)).copy(alpha = .9f)).border(3.dp, c.panel, CircleShape))
-    pour.says?.let { QText(it, QText.small, c.ink, Modifier.offset { IntOffset(pour.at.x.roundToInt() + (drop / 2 + 8.dp).roundToPx(), pour.at.y.roundToInt() - 56.dp.roundToPx()) }.clip(shape).background(c.panel2).border(1.dp, c.line2, shape).padding(12.dp, 8.dp)) }
+    val c = LocalColors.current
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(8.dp)
+    val drop = 36.dp
+    val tip = 12.dp
+    val shift = with(density) { Offset(-28.dp.toPx(), -46.dp.toPx()) }
+    val lead by animateOffsetAsState(
+        targetValue = pour.at + shift,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 380f),
+        label = "pourDrop",
+    )
+    val dropColor = Color(Brushes.visible(pour.color, dark))
+    Canvas(Modifier.fillMaxSize()) {
+        drawLine(dropColor.copy(alpha = 0.55f), start = lead, end = pour.at, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+    }
+    Box(
+        Modifier.offset { IntOffset(pour.at.x.roundToInt() - (tip / 2).roundToPx(), pour.at.y.roundToInt() - (tip / 2).roundToPx()) }
+            .size(tip)
+            .clip(CircleShape)
+            .border(2.dp, c.panel, CircleShape)
+            .padding(2.dp)
+            .border(1.5.dp, dropColor, CircleShape),
+    )
+    Box(
+        Modifier.offset { IntOffset(lead.x.roundToInt() - (drop / 2).roundToPx(), lead.y.roundToInt() - (drop / 2).roundToPx()) }
+            .size(drop)
+            .shadow(6.dp, CircleShape)
+            .clip(CircleShape)
+            .background(dropColor.copy(alpha = .94f))
+            .border(2.5.dp, c.panel, CircleShape),
+    )
+    pour.says?.let {
+        QText(
+            it,
+            QText.small,
+            c.ink,
+            Modifier.offset { IntOffset(lead.x.roundToInt() + (drop / 2 + 8.dp).roundToPx(), lead.y.roundToInt() - 16.dp.roundToPx()) }
+                .clip(shape)
+                .background(c.panel2)
+                .border(1.dp, c.line2, shape)
+                .padding(10.dp, 6.dp),
+        )
+    }
 }
 
 /** Все цвета. Взят цвет не из ряда — он виден здесь. Зажали — выбрать палитру. */
@@ -266,7 +310,7 @@ private fun SteadyButton(settings: InkSettings, on: Boolean, roomy: Boolean, ope
  * [picker] ведёт выбор дальше, не отрывая: где отпустили, то и взято. Выбрали — ушла.
  */
 @Composable
-fun NearPalette(settings: InkSettings, doc: InkDocument, picker: Picker, does: (Deed) -> Unit, done: () -> Unit) = FloatingPanel {
+fun NearPalette(settings: InkSettings, doc: InkDocument, picker: Picker, does: (Deed) -> Unit, onSwitchRadial: (() -> Unit)? = null, done: () -> Unit) = FloatingPanel {
     val c = LocalColors.current
     @Composable fun one(key: Any, icon: FloatArray, title: String, on: Boolean, enabled: Boolean = true, act: () -> Unit) =
         IconButton(icon, title, act, Modifier.picked(picker, key, act).clip(RoundedCornerShape(10.dp)).background(if (picker.under == key) c.panel2 else Color.Transparent), enabled = enabled, chosen = on)
@@ -283,6 +327,17 @@ fun NearPalette(settings: InkSettings, doc: InkDocument, picker: Picker, does: (
             }
             // Отменять можно подряд: палитра ждёт.
             one(Deed.Undo, DotIcons.Undo, "Отменить", false, doc.canUndo) { does(Deed.Undo) }; one(Deed.Redo, DotIcons.Redo, "Вернуть", false, doc.canRedo) { does(Deed.Redo) }
+        }
+        if (onSwitchRadial != null) {
+            Box(
+                Modifier.padding(top = 2.dp, bottom = 2.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(role = Role.Button, onClick = onSwitchRadial)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                QText("Колесо", QText.micro, c.mute, maxLines = 1)
+            }
         }
     }
 }
