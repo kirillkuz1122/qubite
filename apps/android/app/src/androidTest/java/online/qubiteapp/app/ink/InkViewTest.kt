@@ -358,8 +358,8 @@ class InkViewTest : TabletTest() {
     /** «Ровная линия», пока держат палец: ведут как попало, а она прямая. */
     @Test fun heldFingerKeepsTheLineStraight() = open(emptyList()) {
         settings.longPress = Deed.Straight; val aside = listOf(width * .15f to height * .75f)
-        pause(1_000); touch(MotionEvent.ACTION_DOWN, aside, MotionEvent.TOOL_TYPE_FINGER); until("ровная линия") { settings.straight }; touch(MotionEvent.ACTION_CANCEL, aside, MotionEvent.TOOL_TYPE_FINGER)
-        pen(line(width * .4f, height * .4f, width * .8f, height * .5f).mapIndexed { i, (x, y) -> x to y + if (i % 2 == 0) 14f else -14f })
+        pause(1_000); touch(MotionEvent.ACTION_DOWN, aside, MotionEvent.TOOL_TYPE_FINGER); until("ровная линия") { settings.straight }
+        pen(line(width * .4f, height * .4f, width * .8f, height * .5f).mapIndexed { i, (x, y) -> x to y + if (i % 2 == 0) 14f else -14f }, cancelFinger = aside)
         val made = items.single() as InkStroke; assertTrue("прямая", made.shape); assertTrue("вся линия: ${made.bounds.width}", made.bounds.width > 200)
     }
 

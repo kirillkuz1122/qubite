@@ -179,8 +179,12 @@ abstract class TabletTest {
          * Линия стилусом; [hold] — сколько подержать в конце, мс. Вся разом: на медленном эмуляторе между точками выходили паузы, и
          * лист честно решал, что перо замерло.
          */
-        fun pen(points: List<Pair<Float, Float>>, hold: Long = 0) {
-            send(points.mapIndexed { i, p -> event(if (i == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS) })
+        fun pen(points: List<Pair<Float, Float>>, hold: Long = 0, cancelFinger: List<Pair<Float, Float>>? = null) {
+            send(buildList {
+                // Планшет отменяет палец при появлении пера. Между событиями нельзя ждать простоя UI дольше FingerHold.WAIT_MS.
+                if (cancelFinger != null) add(event(MotionEvent.ACTION_CANCEL, cancelFinger, MotionEvent.TOOL_TYPE_FINGER))
+                points.forEachIndexed { i, p -> add(event(if (i == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS)) }
+            })
             if (hold > 0) pause(hold)
             touch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
             tools.waitForIdleSync()
