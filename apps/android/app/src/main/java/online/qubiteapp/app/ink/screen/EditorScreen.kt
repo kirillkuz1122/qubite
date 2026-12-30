@@ -349,9 +349,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     fun openPop(next: Pop?) { insertAt = InsertStep.Menu; pop = next }
     /** Цвет подняли из ряда и несут: где он, что сделает здесь, отпустили. */
     fun pour(color: Int, at: Offset, done: Boolean) {
-        if (done) { drop = null; if (at.isSpecified) view.pour(color, at.x, at.y); return }
+        if (done) { drop = null; view.previewPour(0, Float.NaN, Float.NaN); if (at.isSpecified) view.pour(color, at.x, at.y); return }
         val one = drop?.takeIf { it.color == color } ?: Pour(color).also { drop = it; pop = null }
         one.at = at; one.says = view.pours(at.x, at.y)
+        if (at.isSpecified) view.previewPour(color, at.x, at.y)
     }
     CompositionLocalProvider(LocalStylusWrite provides ::openStylus) {
     Guided(coach?.point, menus, Modifier.fillMaxSize().background(c.bg2)) {
