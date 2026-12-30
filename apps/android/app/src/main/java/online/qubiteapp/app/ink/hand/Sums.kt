@@ -274,7 +274,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
         // 2. Вертикальные дроби «(…)/(…)».
         if (strokes.size >= 3) {
             for (s in strokes) {
-                if (s in eqStrokes || !isFractionBar(s) || s.tight.width < refH * .55f || isCrossed(s, strokes, refH) || isInlineMinus(s, strokes, refH)) continue
+                if (s in eqStrokes || !isFractionBar(s) || s.tight.width < refH * .68f || isCrossed(s, strokes, refH) || isInlineMinus(s, strokes, refH) || isDigitCap(s, strokes, refH)) continue
                 val (above, below) = fractionParts(s, strokes.filter { it !== s }, refH)
                 if (above.isEmpty() || below.isEmpty()) continue
                 val box = (above + below + s).map { it.tight }.reduce(Box::union)
@@ -423,7 +423,9 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             power -> if (last in UP && c in UP) 0f else if (last.isLetterOrDigit() || last == ')') .1f else .8f
             // После показателя цифра на строку уже не встаёт.
             last in UP && c.isDigit() -> .8f
-            c in "+−·:/=)" -> if (last in "+−·:/(") .8f else 0f
+            c in "+·:/=)" -> if (last in "+−·:/(") .8f else 0f
+            // Унарный минус сразу после «(» (как «(−1)²») — нормальная запись.
+            c == '−' -> if (last in "+−·:/") .8f else 0f
             else -> 0f
         }
     }
@@ -480,7 +482,13 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             while (grew) {
                 grew = false
                 val pool = candidates.filter { it.tight.right <= sign.left + high * .25f }
-                val bars = out.filter { isFractionBar(it) && !isCrossed(it, candidates, high) && !isInlineMinus(it, out.toList(), high) }
+                val bars = out.filter {
+                    isFractionBar(it) &&
+                        it.tight.width >= high * .68f &&
+                        !isCrossed(it, candidates, high) &&
+                        !isInlineMinus(it, out.toList(), high) &&
+                        !isDigitCap(it, out.toList(), high)
+                }
                 for (bar in bars) {
                     val (above, below) = fractionParts(bar, pool.filter { it !== bar }, high)
                     if (above.isEmpty() || below.isEmpty()) continue
@@ -596,6 +604,18 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                     s.tight.right > bb.left &&
                     s.tight.top < bb.top - eps &&
                     s.tight.bottom > bb.bottom + eps
+            }
+        }
+
+        /** Верхняя «шапочка» цифры (например, верхний штрих «5» или «7»): касается верхнего края штриха под собой. */
+        private fun isDigitCap(bar: InkStroke, peers: List<InkStroke>, refH: Float): Boolean {
+            val bb = bar.tight
+            val tol = refH * .2f
+            return peers.any { s ->
+                s !== bar &&
+                    s.tight.height > refH * .5f &&
+                    abs(s.tight.top - bb.cy) <= tol &&
+                    min(s.tight.right, bb.right) - max(s.tight.left, bb.left) > bb.width * .25f
             }
         }
 

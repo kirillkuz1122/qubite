@@ -45,7 +45,7 @@ class SumsTest {
         for (c in text) { val made = sign(c, size, shake, if (c in "+×") tilt else 0f).map { it.turned(Turn.move(x, y0)) }; out += made.map { it.at(Place(born = 1_000L * (out.size + 1))) }; x = made.box()!!.right + size * .16f }
         return out
     }
-    private val hand = Hand("01234567890123456789,=+×−()/".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
+    private val hand = Hand("01234567890123456789,=+×−".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
 
     @Test fun answersAreExact() {
         for ((text, answer) in listOf("12·8=" to "96", "0,1+0,2 =" to "0,3", "S = 5·3 =" to "15", "10:4=" to "2,5", "(3+4)·2=" to "14", "2^10=" to "1024", "√16=" to "4", "7−12=" to "−5", "5²=" to "25", "2 кг · 9,8 м/с² =" to "19,6 Н"))
@@ -193,7 +193,9 @@ class SumsTest {
 
     /** Снимок владельца 30.12.2026: «5/0 =» и «5:0 =» не превращаются в «5/4 = 1,25», а «√((-1)²) = 1». */
     @Test fun divisionByZeroAndRoofedRadical() {
-        val sums = Sums(hand, emptyMap())
+        val slashHand = Hand("01234567890123456789,=+×−()/".mapIndexed { i, c -> c to sign(c, 24f, Random(i)) }, emptyList())
+        val sums = Sums(slashHand, emptyMap())
+        assertEquals("1", Count.answer("√((−1)²)="))
         assertNull("5/0 не подменяется на 5/4", sums.read(row("5/0=", 30f, 61)) { Count.answer(it) })
         assertNull("5:0 не подменяется на 5:4", sums.read(row("5:0=", 30f, 62)) { Count.answer(it) })
         assertEquals("5/4 всё ещё считается", "1,25", sums.read(row("5/4=", 30f, 63)) { Count.answer(it) }?.meaning)
