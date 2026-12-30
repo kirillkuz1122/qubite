@@ -293,7 +293,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             if (!isFracBarPair) { eqStrokes += a; eqStrokes += b }
         }
 
-        val candidates = ArrayList<Pair<Float, () -> Container?>>()
+        val candidates = ArrayList<Triple<Float, Float, () -> Container?>>()
 
         // 1. Корни с горизонтальной крышей «√(…)».
         for (s in strokes) {
@@ -302,7 +302,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
             val inside = radicalInside(s, roof, strokes)
             if (inside.isEmpty()) continue
             val box = (inside + s).map { it.tight }.reduce(Box::union)
-            candidates += (box.width * box.height) to { Container.Rad(s, inside, box) }
+            candidates += Triple(box.width * box.height, s.tight.width) { Container.Rad(s, inside, box) }
         }
 
         // 2. Вертикальные дроби «(…)/(…)».
@@ -312,14 +312,14 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                 val (above, below) = fractionParts(s, strokes.filter { it !== s }, refH)
                 if (above.isEmpty() || below.isEmpty()) continue
                 val box = (above + below + s).map { it.tight }.reduce(Box::union)
-                candidates += (box.width * box.height) to { Container.Frac(s, above, below, box) }
+                candidates += Triple(box.width * box.height, s.tight.width) { Container.Frac(s, above, below, box) }
             }
         }
         if (candidates.isEmpty()) return emptyList()
 
         val claimed = HashSet<InkStroke>()
         val found = ArrayList<Container>()
-        for ((_, make) in candidates.sortedByDescending { it.first }) {
+        for ((_, _, make) in candidates.sortedWith(compareByDescending<Triple<Float, Float, () -> Container?>> { it.first }.thenByDescending { it.second })) {
             val raw = make() ?: continue
             if (raw.frameStrokes().any { it in claimed }) continue
             val free = strokes.filter { it !in claimed }
@@ -694,8 +694,16 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                 b.cx in (bb.left - padX)..(bb.right + padX) &&
                     min(b.right, bb.right + padX) > max(b.left, bb.left - padX)
             }
-            val rawAbove = aligned.filter { it.tight.cy < bb.cy && it.tight.bottom <= bb.bottom + refH * .35f }
-            val rawBelow = aligned.filter { it.tight.cy > bb.cy && it.tight.top >= bb.top - refH * .35f }
+            val rawAbove = aligned.filter {
+                it.tight.cy < bb.cy &&
+                    it.tight.bottom <= bb.bottom + refH * .35f &&
+                    !(isFractionBar(it) && it.tight.width > bb.width * 1.05f)
+            }
+            val rawBelow = aligned.filter {
+                it.tight.cy > bb.cy &&
+                    it.tight.top >= bb.top - refH * .35f &&
+                    !(isFractionBar(it) && it.tight.width > bb.width * 1.05f)
+            }
             if (rawAbove.isEmpty() || rawBelow.isEmpty()) return emptyList<InkStroke>() to emptyList()
 
             val firstReach = max(refH * .75f, min(bb.width * .45f, refH * 1.05f))
@@ -710,7 +718,7 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                         if (gap <= tightGap) return true
                     }
                     // Вложенная дробная черта внутри числителя или знаменателя тянет свой числитель/знаменатель.
-                    if (isFractionBar(prev) && pb.width >= refH * .68f) {
+                    if (isFractionBar(prev) && pb.width >= refH * .68f && pb.width <= bb.width * 1.05f) {
                         val subPad = max(refH * .35f, pb.width * .15f)
                         if (cb.cx in (pb.left - subPad)..(pb.right + subPad)) {
                             val subReach = max(refH * .75f, min(pb.width * .45f, refH * 1.05f))
@@ -719,8 +727,8 @@ class Sums(hand: Hand, private val common: Map<Char, List<Shape>>) {
                         }
                     }
                     // И наоборот: если сначала взяли знаменатель/числитель вложенной дроби («(8/2)/2»),
-                    // подтягиваем её дробную черту (а на следующем шаге она подтянет свою вторую половину).
-                    if (isFractionBar(cand) && cb.width >= refH * .68f && !isCrossed(cand, pool, refH) && !isDigitCap(cand, pool, refH)) {
+                    // подтягиваем её дробную черту (строго не шире текущей), а затем её вторую половину.
+                    if (isFractionBar(cand) && cb.width >= refH * .68f && cb.width <= bb.width * 1.05f && !isCrossed(cand, pool, refH) && !isDigitCap(cand, pool, refH)) {
                         val subPad = max(refH * .35f, cb.width * .15f)
                         if (pb.cx in (cb.left - subPad)..(cb.right + subPad)) {
                             val subReach = max(refH * .75f, min(cb.width * .45f, refH * 1.05f))
