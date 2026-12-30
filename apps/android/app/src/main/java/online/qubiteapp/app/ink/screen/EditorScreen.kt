@@ -572,7 +572,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 Window.More -> More(activity, store, doc, view, settings, page, wide, access, ::share, { window = it }, { bare = true; window = null; side.close() }, { window = null; side.show(SideTab.Talk) }, close)
                 Window.History -> doc.pages.getOrNull(page)?.let { HistoryPanel(activity, doc, it, wide, ::say, close) }
                 Window.Pages -> BigSheet(close, wide) { Head("Листы", close); PagesTab(doc, view, store, page, close, { said = it }, null) }
-                Window.Paper -> doc.pages.getOrNull(page)?.let { PaperPanel(activity, doc, it, settings, wide, close) }
+                Window.Paper -> doc.pages.getOrNull(page)?.let { PaperPanel(activity, doc, it, settings, wide, onDarkPaper = { view.repaper() }, close = close) }
                 Window.Pen -> PenPanel(settings, wide, { window = Window.Check }, close)
                 Window.Check -> PenCheck(settings) { window = Window.Pen }
                 Window.Rename -> Rename(book?.title.orEmpty(), wide, { Shelf.rename(activity, doc.id, it) }, close) { book?.let { ShareRow(activity, it) } }
