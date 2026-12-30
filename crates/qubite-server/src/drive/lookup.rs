@@ -635,7 +635,7 @@ mod tests {
     async fn session_for(pool: &PgPool, account: Uuid, email: &str) -> Authenticated {
         let mut conn = pool.acquire().await.unwrap();
         let issued = qubite_auth::sessions::create(
-            &mut *conn,
+            &mut conn,
             account,
             &ClientInfo::default(),
             Duration::from_secs(3600),
@@ -751,7 +751,7 @@ mod tests {
 
     async fn run(setup: &Setup, question: &str) -> String {
         let mut conn = setup.state.db.pool().acquire().await.unwrap();
-        find(&setup.state, &mut *conn, &setup.session, question)
+        find(&setup.state, &mut conn, &setup.session, question)
             .await
             .unwrap()
     }
@@ -902,7 +902,7 @@ mod tests {
         )
         .await;
         let mut conn = setup.state.db.pool().acquire().await.unwrap();
-        let error = find(&setup.state, &mut *conn, &session, "закон Ома")
+        let error = find(&setup.state, &mut conn, &session, "закон Ома")
             .await
             .unwrap_err();
         assert_eq!(error.status, axum::http::StatusCode::FORBIDDEN);

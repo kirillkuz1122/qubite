@@ -505,8 +505,8 @@ fn service_line(line: &str) -> bool {
         "перекрашиваю",
         "выделяю",
     ];
-    let promising = |word: &str| verbs.iter().any(|verb| word == *verb);
-    if promising(first) || (first == "сейчас" && words.iter().any(|word| promising(*word))) {
+    let promising = |word: &str| verbs.contains(&word);
+    if promising(first) || (first == "сейчас" && words.iter().any(|word| promising(word))) {
         return true;
     }
     if low.len() <= 80
@@ -563,7 +563,7 @@ fn service_line(line: &str) -> bool {
         return true;
     }
     if words.len() <= 4
-        && words.iter().any(|word| is_color(*word))
+        && words.iter().any(|word| is_color(word))
         && words.iter().any(|word| word.starts_with("цвет"))
         && (words.len() <= 3
             || words

@@ -281,7 +281,7 @@ export async function analyzeItems(
     try {
       const response = await fetch(options.source.content(item), {
         credentials: 'include',
-        signal: options.signal,
+        ...(options.signal ? { signal: options.signal } : {}),
       });
       if (!response.ok) throw new Error(`Сервер ответил ${response.status}`);
       const blob = await response.blob();

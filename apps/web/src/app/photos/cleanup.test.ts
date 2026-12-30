@@ -294,7 +294,7 @@ describe('локальный проход analyzeItems', () => {
       if (url === '/content/broken') return { ok: false, status: 404 } as Response;
       const blob = blobs.get(url);
       if (!blob) throw new Error(`Неожиданный адрес: ${url}`);
-      return { ok: true, status: 200, blob: async () => blob } as Response;
+      return { ok: true, status: 200, blob: async () => blob } as unknown as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
 

@@ -218,7 +218,7 @@ class CopyActivity : ComponentActivity() {
         fun changed(change: () -> Unit) { change(); CopyJobs.watch(this) }
         Column {
             QText("Когда", QText.window, c.ink, Modifier.padding(bottom = 8.dp))
-            QSwitch("Копировать новые фото и видео сама", "Камера и новые снимки — в фоне, на Диск и без дублей", auto) { auto = it; CopyJobs.setAuto(this, it) }
+            QSwitch("Копировать новые фото и видео сама", "Камера и новые снимки — в фоне, на Диск и без дублей", auto) { auto = it; CopyJobs.setAuto(this@CopyActivity, it) }
             QSwitch("И по мобильной сети", "Иначе — только по Wi‑Fi", mobile) { mobile = it; changed { settings.mobile = it } }
             QSwitch("Сама — только на зарядке", null, charging) { charging = it; changed { settings.charging = it } }
         }
