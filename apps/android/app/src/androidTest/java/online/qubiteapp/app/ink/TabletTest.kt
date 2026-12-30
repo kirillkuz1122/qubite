@@ -179,15 +179,33 @@ abstract class TabletTest {
          * Линия стилусом; [hold] — сколько подержать в конце, мс. Вся разом: на медленном эмуляторе между точками выходили паузы, и
          * лист честно решал, что перо замерло.
          */
-        fun pen(points: List<Pair<Float, Float>>, hold: Long = 0, cancelFinger: List<Pair<Float, Float>>? = null) {
-            send(buildList {
-                // Планшет отменяет палец при появлении пера. Между событиями нельзя ждать простоя UI дольше FingerHold.WAIT_MS.
-                if (cancelFinger != null) add(event(MotionEvent.ACTION_CANCEL, cancelFinger, MotionEvent.TOOL_TYPE_FINGER))
-                points.forEachIndexed { i, p -> add(event(if (i == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS)) }
-            })
+        fun pen(points: List<Pair<Float, Float>>, hold: Long = 0) {
+            send(points.mapIndexed { i, p -> event(if (i == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS) })
             if (hold > 0) pause(hold)
             touch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
             tools.waitForIdleSync()
+        }
+        /** Планшет отменяет палец при появлении пера. Не ждём простоя UI между событиями:
+         * иначе истекает время ожидания пера или возврата инструмента в FingerHold. */
+        fun penTakesOver(finger: List<Pair<Float, Float>>, hoverAt: Pair<Float, Float>?, vararg lines: List<Pair<Float, Float>>): Tool {
+            val active = on { editor ->
+                fun dispatch(action: Int, at: List<Pair<Float, Float>>, type: Int) {
+                    val e = event(action, at, type)
+                    try {
+                        if (action == MotionEvent.ACTION_HOVER_MOVE) editor.view.onHoverEvent(e)
+                        else editor.view.dispatchTouchEvent(e)
+                    } finally { e.recycle() }
+                }
+                dispatch(MotionEvent.ACTION_CANCEL, finger, MotionEvent.TOOL_TYPE_FINGER)
+                if (hoverAt != null) dispatch(MotionEvent.ACTION_HOVER_MOVE, listOf(hoverAt), MotionEvent.TOOL_TYPE_STYLUS)
+                for (points in lines) {
+                    points.forEachIndexed { i, p -> dispatch(if (i == 0) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_MOVE, listOf(p), MotionEvent.TOOL_TYPE_STYLUS) }
+                    dispatch(MotionEvent.ACTION_UP, listOf(points.last()), MotionEvent.TOOL_TYPE_STYLUS)
+                }
+                settings.tool
+            }
+            tools.waitForIdleSync()
+            return active
         }
         /** Перо висит над экраном, не касаясь. */
         fun hover(x: Float, y: Float, deed: Deed? = null) {

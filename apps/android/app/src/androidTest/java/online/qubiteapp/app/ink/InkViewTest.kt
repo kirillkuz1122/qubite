@@ -342,24 +342,25 @@ class InkViewTest : TabletTest() {
     @Test fun heldFingerLendsATool() = open(emptyList()) {
         fun row(i: Int) = height * (.35f + i * .1f)
         repeat(3) { i -> pen(line(width * .5f, row(i), width * .8f, row(i))) }; assertEquals(3, items.size)
-        fun cross(i: Int) = pen(line(width * .65f, row(i) - 24, width * .66f, row(i) + 24))
+        fun cross(i: Int) = line(width * .65f, row(i) - 24, width * .66f, row(i) + 24)
         settings.longPress = Deed.Eraser; val aside = listOf(width * .15f to height * .75f)
         pause(1_000); touch(MotionEvent.ACTION_DOWN, aside, MotionEvent.TOOL_TYPE_FINGER); until("ластик в руке") { settings.tool == Tool.Erase }; shot("t23-derzhat")
         touch(MotionEvent.ACTION_UP, aside, MotionEvent.TOOL_TYPE_FINGER); until("палец убрали") { settings.tool == Tool.Write }; assertEquals("ничего не стёрто", 3, items.size)
         // Как на Lenovo: перо подошло — палец отменён, хотя лежит.
         pause(1_000); touch(MotionEvent.ACTION_DOWN, aside, MotionEvent.TOOL_TYPE_FINGER); until("ластик в руке") { settings.tool == Tool.Erase }
-        touch(MotionEvent.ACTION_CANCEL, aside, MotionEvent.TOOL_TYPE_FINGER); hover(width * .65f, row(0) - 40); cross(0); cross(1); assertEquals("стирает", 1, items.size); assertEquals(Tool.Erase, settings.tool)
+        val active = penTakesOver(aside, width * .65f to row(0) - 40, cross(0), cross(1))
+        assertEquals("стирает", 1, items.size); assertEquals(Tool.Erase, active)
         until("перо убрали — снова кисть") { settings.tool == Tool.Write }; pen(line(width * .3f, height * .8f, width * .6f, height * .8f)); assertEquals(2, items.size)
         // Рука легла раньше пера: это ладонь, она справа снизу от острия.
         pause(1_000); val palm = listOf(width * .6f to height * .8f); touch(MotionEvent.ACTION_DOWN, palm, MotionEvent.TOOL_TYPE_FINGER); until("решили, что палец") { settings.tool == Tool.Erase }
-        touch(MotionEvent.ACTION_CANCEL, palm, MotionEvent.TOOL_TYPE_FINGER); hover(width * .55f, height * .7f); assertEquals("ладонь ничего не меняет", Tool.Write, settings.tool)
+        assertEquals("ладонь ничего не меняет", Tool.Write, penTakesOver(palm, width * .55f to height * .7f))
     }
 
     /** «Ровная линия», пока держат палец: ведут как попало, а она прямая. */
     @Test fun heldFingerKeepsTheLineStraight() = open(emptyList()) {
         settings.longPress = Deed.Straight; val aside = listOf(width * .15f to height * .75f)
         pause(1_000); touch(MotionEvent.ACTION_DOWN, aside, MotionEvent.TOOL_TYPE_FINGER); until("ровная линия") { settings.straight }
-        pen(line(width * .4f, height * .4f, width * .8f, height * .5f).mapIndexed { i, (x, y) -> x to y + if (i % 2 == 0) 14f else -14f }, cancelFinger = aside)
+        penTakesOver(aside, null, line(width * .4f, height * .4f, width * .8f, height * .5f).mapIndexed { i, (x, y) -> x to y + if (i % 2 == 0) 14f else -14f })
         val made = items.single() as InkStroke; assertTrue("прямая", made.shape); assertTrue("вся линия: ${made.bounds.width}", made.bounds.width > 200)
     }
 
