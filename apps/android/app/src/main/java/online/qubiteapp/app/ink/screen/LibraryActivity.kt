@@ -224,7 +224,7 @@ class LibraryActivity : ComponentActivity() {
             settings.librarySort == "kind" -> filtered.sortedWith(compareBy<Notebook> { it.canvas }.thenByDescending { it.updated })
             else -> filtered.sortedByDescending { it.updated }
         }
-        val sorts = listOf("updated" to "По дате", "title" to "По имени", "pages" to "По листам", "kind" -> "Умная")
+        val sorts = listOf("updated" to "По дате", "title" to "По имени", "pages" to "По листам", "kind" to "Умная")
         val scope = rememberCoroutineScope()
         var stylusReq by remember { mutableStateOf<StylusRequest?>(null) }
         var stylusText by remember { mutableStateOf("") }
