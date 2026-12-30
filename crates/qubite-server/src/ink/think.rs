@@ -8,6 +8,7 @@ use axum::{
     Json,
     extract::{State, rejection::JsonRejection},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use qubite_ai::{AiRequest, Image, ListenRequest, Untrusted, voice};
 use qubite_policy::UseAi;
 use serde::{Deserialize, Serialize};
@@ -368,6 +369,37 @@ pub async fn listen(
     Ok(Json(InkHeard {
         text: heard.text,
         cost_usd_micros: heard.cost_usd,
+    }))
+}
+
+/// Запрос бесплатной генерации картинки для вставки на лист (`ds-free` / `gigachat-image`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InkImage {
+    #[allow(dead_code)]
+    request_id: Uuid,
+    prompt: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InkGenerated {
+    image: String,
+    mime: String,
+}
+
+/// Сгенерировать картинку по описанию через бесплатный `ds-free` (`gigachat-image`).
+pub async fn image(
+    State(state): State<AppState>,
+    session: Authenticated,
+    input: Result<Json<InkImage>, JsonRejection>,
+) -> Result<Json<InkGenerated>, ApiError> {
+    let auth = authorize::<UseAi>(&state, &session, MODULE).await?;
+    let Json(input) = input.map_err(|_| invalid("Нужны request_id и prompt"))?;
+    let bytes = state.ai.generate_image(&auth, &input.prompt).await?;
+    let mime = image_mime(&bytes).unwrap_or("image/jpeg").to_owned();
+    Ok(Json(InkGenerated {
+        image: STANDARD.encode(bytes),
+        mime,
     }))
 }
 

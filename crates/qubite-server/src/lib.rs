@@ -1567,6 +1567,7 @@ pub fn router_with(state: AppState, extra: Router<AppState>) -> Router {
             "/api/v1/ink/listen",
             post(ink::think::listen).layer(DefaultBodyLimit::max(ink::think::MAX_LISTEN_BODY)),
         )
+        .route("/api/v1/ink/image", post(ink::think::image))
         .route("/api/v1/ink/join", post(ink::people::join))
         .route(
             "/api/v1/ink/board",
@@ -1714,7 +1715,7 @@ impl Limits {
 
 /// Запросы, обработчик которых прямо в себе ждёт ответа модели: реплика репетитора, урок,
 /// разбор мысли, разговор с агентом, проба модели в Console. Только `POST` — чтение быстрое.
-const AI_PATHS: [&str; 11] = [
+const AI_PATHS: [&str; 12] = [
     "/api/command/",
     "/api/v1/english/",
     "/api/v1/agent/",
@@ -1727,6 +1728,7 @@ const AI_PATHS: [&str; 11] = [
     "/api/v1/ink/ask",
     "/api/v1/ink/think",
     "/api/v1/ink/listen",
+    "/api/v1/ink/image",
     "/api/v1/ink/tidy/run",
 ];
 

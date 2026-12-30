@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -176,13 +177,14 @@ private fun kit(settings: InkSettings, view: InkView, full: Boolean, loupe: () -
  */
 @Composable
 private fun RowScope.Colors(settings: InkSettings, on: Boolean, pour: (Int, Offset, Boolean) -> Unit, open: () -> Unit) {
-    val view = LocalView.current; val scope = rememberCoroutineScope(); val step = with(LocalDensity.current) { 32.dp.toPx() }
+    val view = LocalView.current; val scope = rememberCoroutineScope(); val step = with(LocalDensity.current) { 64.dp.toPx() }
     val pull = remember { Animatable(0f) }; var way by remember { mutableIntStateOf(1) }; var named by remember { mutableStateOf(false) }; var place by remember { mutableStateOf(Rect.Zero) }
     fun colors(name: String) = settings.palettes.first { it.name == name }.colors.ifEmpty { settings.recentColors.ifEmpty { InkSettings.PALETTE } }.take(5)
     fun back() { scope.launch { pull.animateTo(0f, Motion.flow) }; scope.launch { delay(NAMED_MS); named = false } }
     Box(Modifier.pointed(Topics.COLORS).onGloballyPositioned { place = it.boundsInWindow() }.clipToBounds().pointerInput(settings) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false); var lifts = false; var gone = 0f
+            val down = awaitFirstDown(requireUnconsumed = false); var lifts = false; var gone = 0f; var turned = false
+            val isStylus = down.type == PointerType.Stylus || down.type == PointerType.Eraser
             val first = awaitTouchSlopOrCancellation(down.id) { change, over -> lifts = abs(over.y) > abs(over.x); gone = over.x; change.consume() } ?: return@awaitEachGesture
             val row = colors(settings.palette.name); val color = row.getOrNull((down.position.x / size.width * row.size).toInt().coerceIn(0, row.lastIndex)) ?: return@awaitEachGesture
             if (lifts) { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); pour(color, place.topLeft + first.position, false) }
@@ -193,8 +195,10 @@ private fun RowScope.Colors(settings: InkSettings, on: Boolean, pour: (Int, Offs
                 val by = change.position.x - last.x; last = change.position; change.consume()
                 if (lifts) { pour(color, place.topLeft + last, !change.pressed); if (!change.pressed) break; continue }
                 if (!change.pressed) break
+                // Переключать палитру свайпом можно только пальцем и строго один раз за жест (перо не должно сбивать цвет при заливке).
+                if (isStylus || turned) continue
                 gone += by
-                if (abs(gone) > step) { way = if (gone < 0) 1 else -1; gone = 0f; settings.turnPalette(way); named = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                if (abs(gone) > step) { way = if (gone < 0) 1 else -1; turned = true; settings.turnPalette(way); named = true; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                 scope.launch { pull.snapTo(Motion.rubber(gone, step)) }
             }
             if (!lifts) back()

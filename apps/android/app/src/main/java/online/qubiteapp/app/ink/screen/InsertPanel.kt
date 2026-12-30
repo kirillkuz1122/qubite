@@ -1,6 +1,10 @@
 package online.qubiteapp.app.ink.screen
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.File
+import java.util.UUID
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,6 +69,10 @@ import online.qubiteapp.app.ink.model.Stamps
 import online.qubiteapp.app.ink.sync.Board
 import online.qubiteapp.app.ink.sync.WebPage
 import online.qubiteapp.app.ink.view.InkView
+import online.qubiteapp.app.ink.sync.Api
+import online.qubiteapp.app.ink.sync.ApiException
+import online.qubiteapp.app.ink.view.insertPicture
+import org.json.JSONObject
 import online.qubiteapp.app.ink.view.PagePainter
 import online.qubiteapp.app.ink.view.Pictures
 import online.qubiteapp.app.ink.view.Sticker
@@ -88,19 +96,20 @@ import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.SheetRow
 import online.qubiteapp.app.ui.sideways
 
-enum class InsertStep { Menu, Stickers, Qubite, Graph, Table, Link, Library, Drawing }
+enum class InsertStep { Menu, Stickers, Qubite, Graph, Table, Link, Library, Drawing, AiImage }
 
-/** «Вставить»: фото, наклейки, дела и документы из Qubite, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
+/** «Вставить»: фото, картинка ИИ, наклейки, дела и документы из Qubite, таблица, ссылка или видео, свой рисунок из библиотеки, скопированное. */
 @Composable
 fun InsertPanel(activity: EditorActivity, view: InkView, start: InsertStep, scribe: () -> Unit, close: () -> Unit) {
     var step by remember(start) { mutableStateOf(start) }
-    val title = when (step) { InsertStep.Menu -> "Вставить"; InsertStep.Stickers -> "Наклейки"; InsertStep.Qubite -> "Из Qubite"; InsertStep.Graph -> "График по формуле"; InsertStep.Table -> "Таблица"; InsertStep.Link -> "Ссылка или видео"; InsertStep.Library -> "Мои рисунки"; InsertStep.Drawing -> "Рисунок" }
+    val title = when (step) { InsertStep.Menu -> "Вставить"; InsertStep.Stickers -> "Наклейки"; InsertStep.Qubite -> "Из Qubite"; InsertStep.Graph -> "График по формуле"; InsertStep.Table -> "Таблица"; InsertStep.Link -> "Ссылка или видео"; InsertStep.Library -> "Мои рисунки"; InsertStep.Drawing -> "Рисунок"; InsertStep.AiImage -> "Картинка (ИИ)" }
     var drawing by remember { mutableStateOf("") }
     Pane(title, when (step) { InsertStep.Menu -> null; InsertStep.Drawing -> ({ step = InsertStep.Library }); else -> ({ step = InsertStep.Menu }) }) {
         when (step) {
             InsertStep.Menu -> {
                 SheetRow(DotIcons.Photo, "Фото или картинка", "Из галереи и файлов", { close(); activity.pickPicture() })
                 SheetRow(DotIcons.Camera, "Снять камерой", "Доска, страница учебника, опыт", { close(); activity.takePhoto() })
+                SheetRow(DotIcons.Palette, "Картинка (ИИ)", "Бесплатная генерация через DS Free (~50–70 с)", { step = InsertStep.AiImage })
                 SheetRow(DotIcons.Sticker, "Наклейки и украшения", "Помощники, пометки, бумажки, ленты, рамки", { step = InsertStep.Stickers })
                 SheetRow(DotIcons.Home, "Из Qubite", "Дело, документ, проект, событие или другой рисунок", { step = InsertStep.Qubite })
                 SheetRow(DotIcons.Ink, "Моим почерком", "Планшет напишет ваш текст или конспект по теме", { close(); scribe() })
@@ -118,6 +127,7 @@ fun InsertPanel(activity: EditorActivity, view: InkView, start: InsertStep, scri
             InsertStep.Link -> NewLink(activity, view, close)
             InsertStep.Library -> Library(view, { drawing = it; step = InsertStep.Drawing }, close)
             InsertStep.Drawing -> SavedDrawing(drawing) { step = InsertStep.Library }
+            InsertStep.AiImage -> NewAiImage(activity, view, close)
         }
     }
 }
@@ -303,6 +313,54 @@ fun SavedDrawing(page: String, done: () -> Unit) {
 }
 
 private fun saved(context: android.content.Context, page: PageInfo) = Saved(page, InkStore.of(context).content(Stamps.id(context), page.id)?.let(Stamps.Label::of) ?: Stamps.Label(), preview(context, page))
+
+/** Генерация картинки через бесплатный `ds-free` (`gigachat-image`) и вставка прямо на лист. */
+@Composable
+private fun NewAiImage(activity: EditorActivity, view: InkView, close: () -> Unit) {
+    val c = LocalColors.current
+    val scope = rememberCoroutineScope()
+    var prompt by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    fun generate() {
+        val clean = prompt.trim()
+        if (clean.isEmpty() || busy) return
+        busy = true; problem = null
+        scope.launch {
+            try {
+                val (name, w, h) = withContext(Dispatchers.IO) {
+                    val body = JSONObject().put("request_id", UUID.randomUUID().toString()).put("prompt", clean)
+                    val res = Api(activity).send("POST", "/api/v1/ink/image", body, slow = true)
+                    val bytes = Base64.decode(res.getString("image"), Base64.DEFAULT)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val ext = if (res.optString("mime").contains("png")) "png" else "jpg"
+                    val fileName = "${UUID.randomUUID()}.$ext"
+                    val out = File(view.doc.files.apply { mkdirs() }, fileName)
+                    out.writeBytes(bytes)
+                    Triple(fileName, bounds.outWidth.coerceAtLeast(1), bounds.outHeight.coerceAtLeast(1))
+                }
+                view.doc.attached(name)
+                view.insertPicture(name, w, h)
+                close()
+            } catch (error: ApiException) {
+                problem = if (error.status == 401) "Войдите в Qubite, чтобы генерировать картинки" else error.message
+            } catch (error: Exception) {
+                problem = error.message ?: "Не удалось сгенерировать картинку"
+            } finally {
+                busy = false
+            }
+        }
+    }
+    QField(prompt, { prompt = it.take(1_000) }, "Что нарисовать (например, схема опыта)", Modifier.fillMaxWidth(), singleLine = false, action = ImeAction.Done, onAction = ::generate)
+    Spacer(Modifier.height(8.dp))
+    if (busy) {
+        QText("Рисую через DS Free (~50–70 с)…", QText.small, c.mute)
+        Thinking()
+    }
+    problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 4.dp)) }
+    QButton(if (busy) "Генерирую…" else "Сгенерировать", ::generate, Modifier.fillMaxWidth().padding(top = 8.dp), ButtonKind.Fill, enabled = !busy && prompt.isNotBlank(), busy = busy)
+}
 
 private fun preview(context: android.content.Context, page: PageInfo): Bitmap? {
     val store = InkStore.of(context); val id = Stamps.id(context)

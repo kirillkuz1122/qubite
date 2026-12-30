@@ -58,9 +58,9 @@ object Brushes {
         target = target, targetModifierRangeStart = 1f, targetModifierRangeEnd = flat,
         input = SourceNode(SourceNode.Source.TILT_IN_RADIANS, PencilSide.UPRIGHT, PencilSide.FLAT),
     )))
-    /** Движок не даёт кончику вырасти больше чем вдвое, поэтому сам кончик крупнее во столько раз, а отклик на нажим мельче. */
-    private const val GROWN = 2.5f
-    private const val LIGHTER = .5f
+    /** Движок не даёт одному TargetNode вырасти больше чем вдвое, поэтому рост ширины разбит на множители ≤ 2. */
+    private const val GROWN = 4.0f
+    private const val LIGHTER = .48f
 
     /** Плотность слоя карандаша [coat] в точке [i], 0…1: считается так же, как её считает движок, пока линию ведут. */
     fun density(s: InkStroke, coat: PencilCoat, i: Int) = (coat.ink * (coat.light + (coat.heavy - coat.light) * s.pressure(i)) * (1 - (1 - LIGHTER) * PencilSide.at(s.lean, s.time(i)))).coerceIn(0f, 1f)
@@ -90,12 +90,12 @@ object Brushes {
                     BrushCoat(
                         tip = BrushTip(scaleX = 1.1f * GROWN, scaleY = .72f * GROWN, rotationDegrees = -22f, behaviors = listOf(
                             pressure(TargetNode.Target.SIZE_MULTIPLIER, .24f / GROWN, 1.25f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[0].light, PENCIL[0].heavy),
-                            lean(TargetNode.Target.SIZE_MULTIPLIER, PencilSide.WIDER), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, 2f), lean(TargetNode.Target.SIZE_MULTIPLIER, 2f), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
                         paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[0].ink)))),
                     BrushCoat(
                         tip = BrushTip(scaleX = .53f * GROWN, scaleY = .42f * GROWN, rotationDegrees = -22f, particleGapDistanceScale = .42f, behaviors = listOf(
                             pressure(TargetNode.Target.SIZE_MULTIPLIER, .32f / GROWN, 1.45f / GROWN), pressure(TargetNode.Target.OPACITY_MULTIPLIER, PENCIL[1].light, PENCIL[1].heavy),
-                            lean(TargetNode.Target.SIZE_MULTIPLIER, PencilSide.WIDER * PencilSide.LOOSE), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
+                            lean(TargetNode.Target.SIZE_MULTIPLIER, 2f), lean(TargetNode.Target.SIZE_MULTIPLIER, 2f), lean(TargetNode.Target.SIZE_MULTIPLIER, PencilSide.LOOSE), lean(TargetNode.Target.OPACITY_MULTIPLIER, LIGHTER))),
                         paint = BrushPaint(colorFunctions = listOf(BrushPaint.ColorFunction.OpacityMultiplier(PENCIL[1].ink)))),
                 ), inputModel = model, developerComment = "Qubite: карандаш"),
         )

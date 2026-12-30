@@ -135,6 +135,9 @@ tap("Название, папка и корзина"); shot("29-papka"); at = fi
 if at: sh(f"input tap {at[0]} {at[1]}"); time.sleep(1); sh("input text 'Fizika'"); tap("Сохранить"); time.sleep(1); shot("29-v-papke")
 if not find("Fizika", 3): failures.append("папка не появилась")
 tap("Название, папка и корзина"); tap("В корзину"); time.sleep(1); shot("30-korzina"); tap("Корзина: 1"); time.sleep(1); tap("Название, папка и корзина"); shot("30-vernut"); tap("Вернуть"); time.sleep(1)
+if not any("Тетрадь," in (n.get("text") or "") for n in nodes()):
+    # С квадратными папками восстановленная тетрадь возвращается внутрь своей папки «Fizika».
+    tap("Fizika"); time.sleep(1)
 if not any("Тетрадь," in (n.get("text") or "") for n in nodes()): failures.append("тетрадь не вернулась из корзины")
 
 # 6. Черновик без краёв
