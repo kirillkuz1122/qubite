@@ -229,8 +229,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     val lessons by produceState(emptyList<Lesson>(), saved, books[doc.id]?.newFiles) { value = withContext(Dispatchers.IO) { Lessons.all(store, doc.id) } }
     var player by remember { mutableStateOf<LessonPlayer?>(null) }
     var talk by remember { mutableStateOf(false) }
+    var liveTalk by remember { mutableStateOf(false) }
+    LaunchedEffect(recording == null) { if (recording == null) liveTalk = false }
     fun listen(lesson: Lesson?, at: Long? = null) {
-        view.finish(); view.select(null); pop = null; side.close()
+        view.finish(); view.select(null); pop = null; side.close(); liveTalk = false
         val made = LessonPlayer(lesson, lesson?.let { Lessons.sound(store, doc.id, it) }, Timeline(doc.pages.flatMap { it.items }))
         if (made.broken) { say("Звук этого урока ещё не приехал с другого устройства"); made.release(); return }
         player = made; talk = lesson != null && at == null
@@ -239,8 +241,8 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
     }
     LaunchedEffect(page) { LessonService.page = doc.pages.getOrNull(page)?.info?.id.orEmpty() }
 
-    // Справа место одно: текст урока и лупа его уже заняли.
-    side.free = !talk && !loupe
+    // Справа место одно: текст урока, живая расшифровка и лупа его уже заняли.
+    side.free = !talk && !liveTalk && !loupe
     side.onShow = { pop = null; view.finish() }
     // Клавиатура сама за своим полем не уходит и закрывала бы пол-листа: окошко сменилось или взялись за лист — её нет.
     val keys = LocalSoftwareKeyboardController.current; val focus = LocalFocusManager.current
@@ -390,7 +392,7 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
                 }
             }
         }
-        RecordingBar(activity, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(8.dp).padding(bottom = lift))
+        RecordingBar(activity, liveTalk, { liveTalk = !liveTalk; if (liveTalk) side.right.to(0f) }, Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(8.dp).padding(bottom = lift))
         Keep(player) { on ->
             Bar(Modifier.widthIn(max = 820.dp).navigationBarsPadding().padding(8.dp)) { PlayerBar(on, view, talk, { talk = !talk; if (talk) side.right.to(0f) }) { player = null } }
         }
@@ -426,7 +428,10 @@ fun EditorScreen(activity: EditorActivity, store: InkStore, doc: InkDocument, vi
             CoachCard(coach, hand, wide, { view.touched }) { activity.finish() }
         }
 
-        // --- справа: текст урока или панель с вкладками ---
+        // --- справа: текст урока, живая расшифровка или панель с вкладками ---
+        Keep(recording?.takeIf { liveTalk }) { rec ->
+            LiveLessonPanel(activity, rec, wide, onAskNate = { liveTalk = false; side.show(SideTab.Agent) }) { liveTalk = false }
+        }
         Keep(player?.takeIf { talk && it.lesson != null }) { on ->
             // Описание могло дополниться, пока слушают: расшифровка идёт рядом.
             on.lesson?.let { now -> LessonText(activity, doc, view, lessons.firstOrNull { it.id == now.id } ?: now, on, wide) { talk = false } }

@@ -22,6 +22,8 @@ playwright-report/
 local.properties
 *.apk
 *.aab
+apps/android/app/src/main/jniLibs/
+apps/android/native/tinyasr/.build/
 
 # Python (временно, пока живут старые сервисы)
 **/__pycache__/

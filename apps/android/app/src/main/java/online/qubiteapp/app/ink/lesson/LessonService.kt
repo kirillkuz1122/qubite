@@ -8,9 +8,10 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -22,26 +23,54 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import online.qubiteapp.app.QubiteApp
 import online.qubiteapp.app.R
 import online.qubiteapp.app.ink.model.InkStore
+import online.qubiteapp.app.ink.model.objects
 import online.qubiteapp.app.ink.screen.EditorActivity
 import online.qubiteapp.app.ink.sync.InkSync
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * Запись урока. Служба с уведомлением: иначе система отключит микрофон, как только откроют другое приложение или погасят экран.
+ * Параллельно с записью `.aac` потоково расшифровывает речь локально на устройстве через Telegram TinyASR, чтобы текст
+ * появлялся в реальном времени и Нейт сразу понимал, что говорят на уроке.
  */
 class LessonService : Service() {
-    /** Идёт запись: в какой тетради и с какого времени. */
-    class Recording(val notebook: String, val start: Long, val marks: List<Lesson.Mark>)
+    /** Идёт запись: тетрадь, старт, закладки и живая расшифровка. */
+    data class Recording(
+        val notebook: String,
+        val start: Long,
+        val marks: List<Lesson.Mark> = emptyList(),
+        val said: List<Lesson.Said> = emptyList(),
+        val partial: String = "",
+        val lang: String = "ru",
+        /** Работает ли сейчас живая локальная расшифровка на TinyASR. */
+        val liveAsr: Boolean = false,
+    )
 
-    private var recorder: MediaRecorder? = null
+    private var capturer: AudioCapturer? = null
     private var file: File? = null
+    private var asrChannel: Channel<FloatArray>? = null
+    private var asrJob: Job? = null
+    private var asrBuilder: AsrTranscriptBuilder? = null
+    private val pcmDropped = AtomicBoolean(false)
+    private val asrComplete = AtomicBoolean(false)
+    private val asrReload = AtomicBoolean(false)
+    @Volatile private var wantedLang: String = "ru"
+    private val main = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,51 +78,196 @@ class LessonService : Service() {
         when (intent?.action) {
             START -> start(intent.getStringExtra(NOTEBOOK).orEmpty())
             MARK -> mark(this)
+            LANG -> switchLanguage(intent.getStringExtra(EXTRA_LANG).orEmpty())
+            RELOAD_ASR -> asrReload.set(true)
             STOP -> finish()
-            else -> if (recorder == null) stopSelf()
+            else -> if (capturer == null) stopSelf()
         }
         return START_NOT_STICKY
     }
 
     private fun start(notebook: String) {
-        if (recorder != null) return
+        if (capturer != null) return
         ServiceCompat.startForeground(this, NOTE, note(notebook), if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
-        val out = File(InkStore.of(this).files(notebook).apply { mkdirs() }, "$TEMP${System.currentTimeMillis()}.aac")
-        @Suppress("DEPRECATION") val made = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+        val ts = System.currentTimeMillis()
+        val out = File(InkStore.of(this).files(notebook).apply { mkdirs() }, "$TEMP$ts.aac")
+        val lang = TinyAsrModels.language(this)
+        wantedLang = lang
+        val channel = Channel<FloatArray>(capacity = 64)
+        val builder = AsrTranscriptBuilder()
+        pcmDropped.set(false)
+        asrComplete.set(false)
+        asrReload.set(false)
+
+        val made = AudioCapturer(
+            outFile = out,
+            maxDurationMs = PART_MS.toLong(),
+            onPcm = { chunk ->
+                if (!channel.trySend(chunk).isSuccess) pcmDropped.set(true)
+            },
+            onMaxDuration = { main.post { next() } },
+            onError = { msg -> main.post { problem.value = msg } },
+        )
         try {
-            made.apply {
-                // Настройка «распознавание речи»: без шумодава для разговора вплотную — учитель далеко.
-                setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-                setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS); setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioChannels(1); setAudioSamplingRate(44_100); setAudioEncodingBitRate(56_000)
-                // Два часа одним файлом сервер не возьмёт: дошли до предела — следующая часть начинается сама.
-                setMaxDuration(PART_MS); setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) next() }
-                setOutputFile(out.path); prepare(); start()
-            }
-            recorder = made; file = out
-            current.value = Recording(notebook, System.currentTimeMillis(), emptyList()); problem.value = null
+            made.start()
+            capturer = made
+            file = out
+            asrChannel = channel
+            asrBuilder = builder
+            current.value = Recording(notebook, ts, lang = lang, liveAsr = TinyAsrEngine.available && TinyAsrModels.ready(this))
+            problem.value = null
+            asrJob = startLiveAsr(notebook, ts, out, channel, builder)
         } catch (error: Exception) {
             Log.e("QubiteLesson", "запись не началась", error)
-            made.release(); out.delete(); problem.value = "Микрофон занят или недоступен: запись не началась"
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf()
+            channel.close()
+            out.delete()
+            problem.value = error.message ?: "Микрофон занят или недоступен: запись не началась"
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun switchLanguage(lang: String) {
+        val clean = if (lang == "en") "en" else "ru"
+        TinyAsrModels.setLanguage(this, clean)
+        wantedLang = clean
+        asrReload.set(true)
+        current.value = current.value?.copy(lang = clean)
+    }
+
+    private fun startLiveAsr(notebook: String, startMs: Long, audioFile: File, channel: Channel<FloatArray>, builder: AsrTranscriptBuilder): Job {
+        val app = application as QubiteApp
+        val checkpoint = checkpointFile(audioFile)
+        val book = InkStore.of(this)[notebook]
+        val contextTitle = listOfNotNull(book?.title?.takeIf { it.isNotBlank() }, book?.folder?.takeIf { it.isNotBlank() }).joinToString(" · ")
+        return app.scope.launch(Dispatchers.Default) {
+            var session: TinyAsrEngine.Session? = null
+            var sessionLang = wantedLang
+            var startedFromBeginning = false
+            var pushedBeforeSession = false
+            var failed = false
+            var commitsSinceSave = 0
+            var lastUiMs = 0L
+
+            fun publish(force: Boolean = false) {
+                val nowMs = System.currentTimeMillis()
+                if (!force && nowMs - lastUiMs < 200L) return
+                lastUiMs = nowMs
+                val segs = builder.segments()
+                val partial = builder.partial
+                current.value = current.value?.takeIf { it.notebook == notebook && it.start == startMs }?.copy(
+                    said = segs,
+                    partial = partial,
+                    lang = wantedLang,
+                    liveAsr = session != null,
+                )
+            }
+
+            fun saveCheckpoint(segs: List<Lesson.Said>) {
+                try {
+                    val tmp = File(checkpoint.path + ".tmp")
+                    tmp.writeText(JSONArray(segs.map { JSONObject().put("at", it.at).put("text", it.text) }).toString())
+                    tmp.renameTo(checkpoint)
+                } catch (_: IOException) {}
+            }
+
+            fun openSessionNow(offsetMs: Long): TinyAsrEngine.Session? {
+                if (!TinyAsrEngine.available || !TinyAsrModels.ready(app)) return null
+                return try {
+                    val lang = wantedLang
+                    builder.beginSession(offsetMs)
+                    TinyAsrEngine.openSession(app, lang, title = contextTitle, lowCpu = true).also {
+                        sessionLang = lang
+                    }
+                } catch (error: Exception) {
+                    Log.w("QubiteLesson", "живая расшифровка TinyASR не поднялась: ${error.message}")
+                    failed = true
+                    null
+                }
+            }
+
+            try {
+                session = openSessionNow(0L)
+                startedFromBeginning = session != null
+                publish(force = true)
+
+                for (pcm in channel) {
+                    // Модель докачалась или пользователь переключил язык посреди урока.
+                    if (asrReload.getAndSet(false) || (session != null && sessionLang != wantedLang) || (session == null && !failed && TinyAsrEngine.available && TinyAsrModels.ready(app))) {
+                        session?.let { old ->
+                            try { builder.applyEvents(old.finish()) } catch (_: Exception) {}
+                            old.close()
+                        }
+                        session = openSessionNow((System.currentTimeMillis() - startMs).coerceAtLeast(0L))
+                        if (session != null && pushedBeforeSession) startedFromBeginning = false
+                        publish(force = true)
+                    }
+                    val active = session
+                    if (active == null) {
+                        pushedBeforeSession = true
+                        continue
+                    }
+                    val events = active.push(pcm, pcm.size)
+                    if (builder.applyEvents(events)) {
+                        val hasCommit = events != null && events.contains("\"commit\"")
+                        publish(force = hasCommit)
+                        if (hasCommit && ++commitsSinceSave >= 4) {
+                            commitsSinceSave = 0
+                            saveCheckpoint(builder.segments())
+                        }
+                    }
+                }
+                // Канал закрыт (запись остановлена): финализируем вторым проходом с абзацами.
+                session?.let { active ->
+                    val tail = active.finish()
+                    builder.applyEvents(tail)
+                    val segs = builder.segments()
+                    if (segs.isNotEmpty()) saveCheckpoint(segs)
+                    asrComplete.set(startedFromBeginning && !pcmDropped.get() && !failed)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("QubiteLesson", "живая расшифровка оборвалась", error)
+                failed = true
+            } finally {
+                session?.close()
+            }
         }
     }
 
     private fun next() { val notebook = current.value?.notebook ?: return; close(); start(notebook) }
     private fun finish() { close(); ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
-    /** Закончить запись и сохранить её уроком. */
+
+    /** Закончить запись и сохранить её уроком вместе с уже готовой живой расшифровкой. */
     private fun close() {
-        val now = current.value; val source = file
-        try { recorder?.stop() } catch (error: RuntimeException) { Log.w("QubiteLesson", "запись слишком короткая", error) }
-        recorder?.release(); recorder = null; file = null; current.value = null
+        val now = current.value
+        val source = file
+        val cap = capturer
+        val chan = asrChannel
+        val job = asrJob
+        val builder = asrBuilder
+        capturer = null; file = null; asrChannel = null; asrJob = null; asrBuilder = null
+        current.value = null
         if (now != null && source != null) {
             val app = application as QubiteApp
-            app.scope.launch { keep(app, now.notebook, source, now.start, now.marks) }
+            app.scope.launch {
+                withContext(Dispatchers.IO) { cap?.stop() }
+                chan?.close()
+                if (job != null) withTimeoutOrNull(8_000L) { job.join() }
+                val liveSaid = builder?.segments().orEmpty()
+                val liveDone = asrComplete.get()
+                checkpointFile(source).delete()
+                keep(app, now.notebook, source, now.start, now.marks, liveSaid, liveDone)
+            }
+        } else {
+            cap?.stop()
+            chan?.close()
         }
     }
 
     /** Приложение смахнули — урок всё равно сохраняется. */
-    override fun onDestroy() { if (recorder != null) finish(); super.onDestroy() }
+    override fun onDestroy() { if (capturer != null) finish(); super.onDestroy() }
 
     private fun note(notebook: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)
@@ -108,12 +282,15 @@ class LessonService : Service() {
         private const val START = "start"
         private const val STOP = "stop"
         private const val MARK = "mark"
+        private const val LANG = "lang"
+        private const val RELOAD_ASR = "reload_asr"
         private const val NOTEBOOK = "notebook"
+        private const val EXTRA_LANG = "lang"
         private const val CHANNEL = "lesson"
         private const val NOTE = 7
         /** Незаконченная запись: имя не похоже на файл тетради, поэтому на сервер она не уходит. */
         private const val TEMP = "rec-"
-        /** Полтора часа — 38 МБ, а сервер берёт файл до 40. */
+        /** Полтора часа — ~32 МБ при 48 кбит/с, а сервер берёт файл до 40. */
         private const val PART_MS = 90 * 60_000
 
         private val current = MutableStateFlow<Recording?>(null)
@@ -126,12 +303,44 @@ class LessonService : Service() {
 
         fun start(context: Context, notebook: String) = ContextCompat.startForegroundService(context, Intent(context, LessonService::class.java).setAction(START).putExtra(NOTEBOOK, notebook))
         fun stop(context: Context) { context.startService(Intent(context, LessonService::class.java).setAction(STOP)) }
+        fun language(context: Context, lang: String) {
+            TinyAsrModels.setLanguage(context, lang)
+            if (current.value != null) context.startService(Intent(context, LessonService::class.java).setAction(LANG).putExtra(EXTRA_LANG, lang))
+        }
+        /** Сообщить активной записи, что офлайн-модель TinyASR только что скачалась. */
+        fun notifyModelReady(context: Context) {
+            if (current.value != null) context.startService(Intent(context, LessonService::class.java).setAction(RELOAD_ASR))
+        }
         fun mark(context: Context) {
             val now = current.value ?: return
-            current.value = Recording(now.notebook, now.start, now.marks + Lesson.Mark(System.currentTimeMillis() - now.start, page))
+            current.value = now.copy(marks = now.marks + Lesson.Mark(System.currentTimeMillis() - now.start, page))
+        }
+        /** Идущая прямо сейчас запись в этой тетради — чтобы Нейт понимал живой урок. */
+        fun liveFor(notebook: String): Recording? = current.value?.takeIf { it.notebook == notebook }
+
+        private fun checkpointFile(audioFile: File): File = File(audioFile.parentFile, audioFile.nameWithoutExtension + ".said.json")
+
+        private fun readCheckpoint(audioFile: File): List<Lesson.Said> {
+            val f = checkpointFile(audioFile)
+            if (!f.isFile) return emptyList()
+            return try {
+                JSONArray(f.readText()).objects().map { Lesson.Said(it.getLong("at"), it.optString("text")) }
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                f.delete()
+            }
         }
 
-        private suspend fun keep(app: QubiteApp, notebook: String, source: File, start: Long, marks: List<Lesson.Mark>) = withContext(Dispatchers.IO) {
+        private suspend fun keep(
+            app: QubiteApp,
+            notebook: String,
+            source: File,
+            start: Long,
+            marks: List<Lesson.Mark>,
+            liveSaid: List<Lesson.Said> = emptyList(),
+            liveDone: Boolean = false,
+        ) = withContext(Dispatchers.IO) {
             val store = InkStore.of(app); val name = "${UUID.randomUUID()}.m4a"
             try {
                 val target = File(store.files(notebook), name)
@@ -139,7 +348,7 @@ class LessonService : Service() {
                 source.delete()
                 store.update(notebook) { it.copy(newFiles = it.newFiles + name) }
                 val day = Instant.ofEpochMilli(start).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMMM, HH:mm", Locale.forLanguageTag("ru")))
-                val lesson = Lessons.save(store, notebook, Lesson(UUID.randomUUID().toString(), 0, name, start, length, "Урок $day", marks))
+                val lesson = Lessons.save(store, notebook, Lesson(UUID.randomUUID().toString(), 0, name, start, length, "Урок $day", marks, said = liveSaid, transcribed = liveDone))
                 changed.value++
                 InkSync.poke(app, app.scope)
                 Transcript.start(app, notebook, lesson)
@@ -151,12 +360,14 @@ class LessonService : Service() {
             }
         }
 
-        /** Запись, оборванная вместе с приложением: достать, что успело записаться. */
+        /** Запись, оборванная вместе с приложением: достать, что успело записаться, вместе с живым текстом. */
         fun rescue(app: QubiteApp, notebook: String) {
             if (current.value != null) return
             app.scope.launch(Dispatchers.IO) {
-                for (file in InkStore.of(app).files(notebook).listFiles { f -> f.name.startsWith(TEMP) }.orEmpty())
-                    keep(app, notebook, file, file.name.removePrefix(TEMP).removeSuffix(".aac").toLongOrNull() ?: file.lastModified(), emptyList())
+                for (file in InkStore.of(app).files(notebook).listFiles { f -> f.name.startsWith(TEMP) && f.extension == "aac" }.orEmpty()) {
+                    val savedSaid = readCheckpoint(file)
+                    keep(app, notebook, file, file.name.removePrefix(TEMP).removeSuffix(".aac").toLongOrNull() ?: file.lastModified(), emptyList(), savedSaid, liveDone = false)
+                }
             }
         }
     }
