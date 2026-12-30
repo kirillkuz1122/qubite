@@ -85,6 +85,7 @@ import online.qubiteapp.app.ink.model.InkStroke
 import online.qubiteapp.app.ink.model.PenKind
 import online.qubiteapp.app.ink.model.Picture
 import online.qubiteapp.app.ink.model.Place
+import online.qubiteapp.app.ink.model.Table
 import online.qubiteapp.app.ink.model.Tape
 import online.qubiteapp.app.ink.model.TextBox
 import online.qubiteapp.app.ink.model.Tool
@@ -1728,11 +1729,18 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         for ((page, was) in before) { val left = page.items.mapTo(HashSet()) { it.id }; onChanged(page, was.items.filter { it.id !in left }) }
     }
 
+    /** Поверх заливки нарисовали линию или таблицу — значит область могли разделить, нельзя перекрашивать её целиком. */
+    private fun divided(content: Content, area: Area): Boolean {
+        val at = content.stack.indexOfFirst { it === area }
+        if (at < 0) return false
+        return content.stack.drop(at + 1).any { it.bounds.touches(area.bounds) && (it is InkStroke && it.pen != PenKind.Highlighter || it is Table) }
+    }
+
     /** Что лежит под точкой экрана и бывает другого цвета. */
     private fun dyeable(page: DocPage, x: Float, y: Float): InkItem? {
         val content = page.content ?: return null; val px = ux(page, x); val py = uy(page, y); val r = dp(9f) / scale
         fun hit(item: InkItem) = item !is Picture && item !is Card && item !is Foreign && item !is Graph && content.free(item) && InkGeometry.hit(item, px, py, px, py, if (item is Area) 0f else r)
-        return content.stack.lastOrNull { it !is Area && hit(it) } ?: content.stack.lastOrNull { it is Area && hit(it) }
+        return content.stack.lastOrNull { it !is Area && hit(it) } ?: content.stack.lastOrNull { it is Area && hit(it) && !divided(content, it) }
     }
 
     /** Что сделает цвет, если отпустить его в этой точке экрана; null — здесь не лист. */
@@ -1757,7 +1765,7 @@ class InkView(context: Context, internal val doc: InkDocument, internal val sett
         val content = page.content ?: return
         val px = ux(page, x); val py = uy(page, y)
         val old = content.stack.lastOrNull { it is Area && content.free(it) && InkGeometry.hit(it, px, py, px, py, 0f) } as Area?
-        if (old != null) { if (old.color != color) { doc.edit(page, content.items.map { if (it === old) old.painted(color) else it }); buzz() }; return }
+        if (old != null && !divided(content, old)) { if (old.color != color) { doc.edit(page, content.items.map { if (it === old) old.painted(color) else it }); buzz() }; return }
         // Лист — целиком, его край тоже граница. Черновик без края: сначала видимое, а если область шире — ещё столько же вокруг.
         fun around(screens: Float) = Box(ux(page, -width * screens), uy(page, -height * screens), ux(page, width * (1 + screens)), uy(page, height * (1 + screens)))
         val areas = if (doc.canvas) listOf(around(.05f), around(1f)) else listOf(Box(0f, 0f, page.info.width, page.info.height))
