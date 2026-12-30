@@ -82,7 +82,10 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         else canvas.drawRect(area.left, area.top, area.right, area.bottom, fill)
         if (picture != null) print(canvas, shot, picture, scale, area)
         else rules(canvas, info.paper, style, if (edges) Box(maxOf(0f, area.left), maxOf(0f, area.top), minOf(info.width, area.right), minOf(info.height, area.bottom)) else area, scale, dark, info.height, edges)
-        if (style.template.isNotEmpty()) template(canvas, style.template, info, dark, scale)
+        if (style.template.isNotEmpty()) {
+            val lum = if (style.tint == 0) 255 else (Color.red(style.tint) * 299 + Color.green(style.tint) * 587 + Color.blue(style.tint) * 114) / 1000
+            template(canvas, style.template, info, dark || (style.tint != 0 && lum < 75), scale)
+        }
         for ((layer, items) in shot.content.order) {
             val seen = items.any { it.bounds.touches(area) && it.id !in skip }
             if (!seen) continue
@@ -124,14 +127,19 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         }
     }
 
-    /** Цвет бумаги; свой на тёмной теме притушен, чтобы не слепил. */
-    private fun paper(style: PageStyle, dark: Boolean): Int = when {
-        style.tint == 0 -> if (dark) Brushes.DARK_PAPER else Brushes.LIGHT_PAPER
-        dark -> Color.rgb(Color.red(style.tint) / 8 + 12, Color.green(style.tint) / 8 + 11, Color.blue(style.tint) / 8 + 10)
-        else -> style.tint or (0xFF shl 24)
+    /** Цвет бумаги: тёмные оттенки остаются тёмными в любой теме, светлые на тёмной притушены. */
+    private fun paper(style: PageStyle, dark: Boolean): Int {
+        if (style.tint == 0) return if (dark) Brushes.DARK_PAPER else Brushes.LIGHT_PAPER
+        val lum = (Color.red(style.tint) * 299 + Color.green(style.tint) * 587 + Color.blue(style.tint) * 114) / 1000
+        return when {
+            lum < 75 -> style.tint or (0xFF shl 24)
+            dark -> Color.rgb(Color.red(style.tint) / 8 + 12, Color.green(style.tint) / 8 + 11, Color.blue(style.tint) / 8 + 10)
+            else -> style.tint or (0xFF shl 24)
+        }
     }
 
     private fun template(canvas: Canvas, name: String, info: PageInfo, dark: Boolean, scale: Float) {
+        if (name.startsWith("preset:")) { preset(canvas, name.removePrefix("preset:"), info, dark, scale); return }
         val sheet = Copybook.sheet(name)
         if (sheet >= 0) { Copybook.draw(canvas, sheet, dark); return }
         val image = files(name)?.let { Pictures.get(it, (info.width * scale).toInt()) } ?: return
@@ -140,6 +148,62 @@ class PagePainter(private val files: (String) -> File? = { null }) {
         photo.colorFilter = if (dark) INVERTED else null
         canvas.drawBitmap(image, null, RectF(0f, 0f, info.width, info.height), photo)
         photo.blendMode = null; photo.colorFilter = null
+    }
+
+    /** Процедурные шаблоны листа: Корнелл, планер дня, встречи, нотный стан. */
+    private fun preset(canvas: Canvas, kind: String, info: PageInfo, dark: Boolean, scale: Float) {
+        val w = info.width; val h = info.height
+        val main = if (dark) 0x44F3EDE3 else 0x443A6EA5
+        val soft = if (dark) 0x26F3EDE3 else 0x263A6EA5
+        rule.strokeWidth = maxOf(1.6f, 1.1f / scale)
+        when (kind) {
+            "cornell" -> {
+                val top = h * .11f; val cue = w * .28f; val sum = h * .82f
+                rule.color = main
+                canvas.drawLine(0f, top, w, top, rule)
+                canvas.drawLine(cue, top, cue, sum, rule)
+                canvas.drawLine(0f, sum, w, sum, rule)
+                rule.color = soft; rule.strokeWidth = maxOf(1f, .9f / scale)
+                var y = top + 38f; while (y < sum - 16f) { canvas.drawLine(cue + 12f, y, w - 24f, y, rule); y += 38f }
+            }
+            "planner" -> {
+                val col = w * .52f; val top = h * .09f
+                rule.color = main
+                canvas.drawLine(0f, top, w, top, rule)
+                canvas.drawLine(col, top, col, h, rule)
+                rule.color = soft; rule.strokeWidth = maxOf(1f, .9f / scale)
+                var y = top + 56f; while (y < h - 32f) {
+                    canvas.drawLine(28f, y, col - 24f, y, rule)
+                    canvas.drawLine(col + 24f, y, w - 28f, y, rule)
+                    canvas.drawRect(col + 24f, y - 22f, col + 42f, y - 4f, rule.apply { style = Paint.Style.STROKE })
+                    rule.style = Paint.Style.FILL
+                    y += 56f
+                }
+            }
+            "meeting" -> {
+                val top = h * .10f; val actions = h * .72f
+                rule.color = main
+                canvas.drawLine(0f, top, w, top, rule)
+                canvas.drawLine(0f, actions, w, actions, rule)
+                rule.color = soft; rule.strokeWidth = maxOf(1f, .9f / scale)
+                var y = top + 40f; while (y < actions - 16f) { canvas.drawLine(28f, y, w - 28f, y, rule); y += 40f }
+                var ay = actions + 46f; while (ay < h - 28f) {
+                    canvas.drawLine(64f, ay, w - 28f, ay, rule)
+                    rule.style = Paint.Style.STROKE
+                    canvas.drawRect(28f, ay - 20f, 48f, ay, rule)
+                    rule.style = Paint.Style.FILL
+                    ay += 46f
+                }
+            }
+            "staff" -> {
+                rule.color = main; rule.strokeWidth = maxOf(1.1f, .8f / scale)
+                var block = 90f
+                while (block + 64f < h - 50f) {
+                    for (line in 0 until 5) { val y = block + line * 14f; canvas.drawLine(48f, y, w - 48f, y, rule) }
+                    block += 130f
+                }
+            }
+        }
     }
 
     /** Текст левым верхним углом в точке. */

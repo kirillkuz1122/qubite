@@ -30,9 +30,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -172,6 +174,7 @@ class LibraryActivity : ComponentActivity() {
         var adding by remember { mutableStateOf(false) }
         var chosen by remember { mutableStateOf<Notebook?>(null) }
         var folder by remember { mutableStateOf("") }
+        var kindFilter by remember { mutableStateOf("all") }
         var mine by remember { mutableStateOf(false) }
         /** Папка, которую правят целиком. */
         var place by remember { mutableStateOf<String?>(null) }
@@ -201,11 +204,27 @@ class LibraryActivity : ComponentActivity() {
         val alive = books.values.filter { !it.deleted }
         val binned = alive.count { it.trashed > 0 }
         val folders = alive.filter { it.shown && it.folder.isNotEmpty() }.map { it.folder }.distinct().sorted()
+        val folderCounts = alive.filter { it.shown && !it.service && it.folder.isNotEmpty() }.groupingBy { it.folder }.eachCount()
         if (bin && binned == 0) bin = false
         if (folder.isNotEmpty() && folder !in folders) folder = ""
         val service = alive.filter { it.service && it.shown }.sortedBy { it.title }
-        val shown = alive.filter { (it.trashed > 0) == bin && (bin || !it.service) && (bin || folder.isEmpty() || it.folder == folder) && (q.isEmpty() || q in it.title.lowercase() || it.id in found) }
-            .sortedByDescending { if (bin) it.trashed else it.updated }
+        val inRoot = !bin && folder.isEmpty() && q.isEmpty() && kindFilter == "all"
+        val shownFolders = if (inRoot) folders else emptyList()
+        val filtered = alive.filter {
+            (it.trashed > 0) == bin &&
+                (bin || !it.service) &&
+                (bin || if (q.isNotEmpty() || kindFilter != "all") (folder.isEmpty() || it.folder == folder) else it.folder == folder) &&
+                (when (kindFilter) { "books" -> !it.canvas; "canvas" -> it.canvas; else -> true }) &&
+                (q.isEmpty() || q in it.title.lowercase() || it.id in found)
+        }
+        val shown = when {
+            bin -> filtered.sortedByDescending { it.trashed }
+            settings.librarySort == "title" -> filtered.sortedBy { it.title.lowercase() }
+            settings.librarySort == "pages" -> filtered.sortedByDescending { it.pages.size }
+            settings.librarySort == "kind" -> filtered.sortedWith(compareBy<Notebook> { it.canvas }.thenByDescending { it.updated })
+            else -> filtered.sortedByDescending { it.updated }
+        }
+        val sorts = listOf("updated" to "По дате", "title" to "По имени", "pages" to "По листам", "kind" to "Умная")
         val scope = rememberCoroutineScope()
         var stylusReq by remember { mutableStateOf<StylusRequest?>(null) }
         var stylusText by remember { mutableStateOf("") }
@@ -249,28 +268,69 @@ class LibraryActivity : ComponentActivity() {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     QField(query, { query = it }, "Поиск по названию и почерку", Modifier.weight(1f, fill = false).widthIn(max = 460.dp).fillMaxWidth(), action = ImeAction.Search)
+                    IconButton(if (settings.libraryList) DotIcons.Sheets else DotIcons.Paper, if (settings.libraryList) "Показать сеткой" else "Показать списком", { settings.libraryList = !settings.libraryList })
                     QButton("Новый рисунок", { adding = true }, kind = ButtonKind.Fill)
                     if (service.isNotEmpty()) IconButton(DotIcons.Star, "Мой почерк и библиотека", { mine = true })
                     IconButton(DotIcons.Learn, "Как это работает", { offered(true) })
                 }
                 problem?.let { QText(it, QText.small, c.redInk, Modifier.padding(top = 12.dp)) }
-                if (folders.isNotEmpty() || binned > 0) Row(Modifier.padding(top = 12.dp).sideways(c.bg), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Все", !bin && folder.isEmpty()) { bin = false; folder = "" }
-                    for (one in folders) Chip(one, !bin && folder == one) { bin = false; folder = one }
+                Row(Modifier.padding(top = 12.dp).sideways(c.bg), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (folder.isNotEmpty() && !bin) {
+                        Chip("← Все папки", false) { folder = "" }
+                        Chip(folder, true) { place = folder }
+                    }
+                    Chip("Все", !bin && kindFilter == "all") { bin = false; kindFilter = "all" }
+                    Chip("Тетради", !bin && kindFilter == "books") { bin = false; kindFilter = "books" }
+                    Chip("Черновики", !bin && kindFilter == "canvas") { bin = false; kindFilter = "canvas" }
                     if (binned > 0) Chip("Корзина: $binned", bin) { bin = true }
-                    if (folder.isNotEmpty()) IconButton(DotIcons.More, "Папка «$folder»", { place = folder })
+                    val sortNow = sorts.firstOrNull { it.first == settings.librarySort } ?: sorts.first()
+                    if (!bin) Chip("Сорт.: ${sortNow.second}", false) {
+                        val next = (sorts.indexOfFirst { it.first == sortNow.first } + 1) % sorts.size
+                        settings.librarySort = sorts[next].first
+                    }
                 }
-                if (shown.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (shown.isEmpty() && shownFolders.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         DotIcon(DotIcons.Ink, c.orange, 56.dp)
                         QText(if (q.isEmpty()) "Здесь будут ваши конспекты" else "Ничего не нашлось", QText.body, c.mute)
                         if (q.isEmpty()) QButton("Начать тетрадь", { create(false, settings.paper) }, kind = ButtonKind.Fill)
                     }
+                } else if (settings.libraryList) LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listItems(shownFolders, key = { "folder:$it" }) { name ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                SheetRow(DotIcons.Folder, name, "Файлов: ${folderCounts[name] ?: 0}", { folder = name }, tint = c.orange)
+                            }
+                            IconButton(DotIcons.More, "Папка «$name»", { place = name })
+                        }
+                    }
+                    listItems(shown, key = { it.id }) { book ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                SheetRow(
+                                    if (book.canvas) DotIcons.Canvas else DotIcons.Paper,
+                                    book.title,
+                                    whenChanged(book) + (if (book.canvas) " · черновик" else " · ${book.pages.size} л.") + if (book.folder.isEmpty()) "" else " · ${book.folder}",
+                                    { if (book.trashed > 0) chosen = book else EditorActivity.open(this@LibraryActivity, book.id) },
+                                )
+                            }
+                            IconButton(DotIcons.More, "Название, папка и корзина", { chosen = book })
+                        }
+                    }
                 } else LazyVerticalGrid(
                     GridCells.Adaptive(if (wide) 190.dp else 148.dp), Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 24.dp, bottom = 40.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) { items(shown, key = { it.id }) { Cover(it, { if (it.trashed > 0) chosen = it else EditorActivity.open(this@LibraryActivity, it.id) }, { chosen = it }) } }
+                ) {
+                    items(shownFolders, key = { "folder:$it" }) { name ->
+                        FolderCard(name, folderCounts[name] ?: 0, { folder = name }, { place = name })
+                    }
+                    items(shown, key = { it.id }) { Cover(it, { if (it.trashed > 0) chosen = it else EditorActivity.open(this@LibraryActivity, it.id) }, { chosen = it }) }
+                }
             }
 
             Keep(offer) { Bar(Modifier.navigationBarsPadding().padding(16.dp)) { TourOffer({ offered(true) }) { offered(false) } } }
@@ -349,6 +409,32 @@ class LibraryActivity : ComponentActivity() {
                 )
             }
         }
+        }
+    }
+
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun FolderCard(name: String, count: Int, open: () -> Unit, more: () -> Unit) {
+        val c = LocalColors.current
+        val shape = RoundedCornerShape(10.dp)
+        Column(
+            Modifier.clip(shape)
+                .combinedClickable(onLongClick = more, onLongClickLabel = "Настройки папки", onClick = open)
+                .semantics { contentDescription = "Папка $name" },
+        ) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(.78f).clip(shape).background(c.panel).border(1.dp, c.line, shape),
+                contentAlignment = Alignment.Center,
+            ) {
+                DotIcon(DotIcons.Folder, c.orange, 48.dp)
+            }
+            Row(Modifier.padding(top = 8.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    QText(name, QText.ui, c.ink, maxLines = 1)
+                    QText("Папка · $count", QText.micro, c.mute, maxLines = 1)
+                }
+                IconButton(DotIcons.More, "Папка «$name»", more)
+            }
         }
     }
 

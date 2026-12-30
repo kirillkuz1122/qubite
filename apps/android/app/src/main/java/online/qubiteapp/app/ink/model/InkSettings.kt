@@ -117,6 +117,9 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
     var scribbleInCanvas by flag("scribbleInCanvas", false)
     /** Круговое меню из 8 слотов при удержании пера вместо плоской палитры. */
     var radialMenu by flag("radialMenu", true)
+    /** Библиотека рисунков: список вместо сетки и порядок сортировки. */
+    var libraryList by flag("library-list", false)
+    var librarySort by word("library-sort", "updated")
     var darkPaper by flag("darkPaper", false)
     /** Ластик убирает штрих целиком (иначе — только под собой). */
     var eraseWhole by flag("eraseWhole", true)
