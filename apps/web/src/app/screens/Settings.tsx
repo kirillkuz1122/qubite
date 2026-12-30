@@ -153,10 +153,7 @@ function ServerGroup({ onOpenChangelog }: { onOpenChangelog: () => void }) {
                     ? `Версия ${versionLine(data.version, deploy?.commit)}`
                     : 'Версия недоступна'}
               </span>
-              <small>
-                {times ? `${times} · ` : ''}
-                <span className="set-ver-link">история версий →</span>
-              </small>
+              {times && <small>{times}</small>}
             </button>
           </span>
         </div>
