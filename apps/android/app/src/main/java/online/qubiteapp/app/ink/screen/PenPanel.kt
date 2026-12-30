@@ -41,6 +41,7 @@ import online.qubiteapp.app.ui.Chip
 import online.qubiteapp.app.ui.Head
 import online.qubiteapp.app.ui.LocalColors
 import online.qubiteapp.app.ui.QButton
+import online.qubiteapp.app.ui.QSwitch
 import online.qubiteapp.app.ui.QText
 import online.qubiteapp.app.ui.Sheet
 import online.qubiteapp.app.ui.Unfold
@@ -49,6 +50,8 @@ import online.qubiteapp.app.ui.Unfold
 @Composable
 fun PenPanel(settings: InkSettings, wide: Boolean, check: () -> Unit, close: () -> Unit) = Sheet("Кнопка пера и жесты", close, wide) {
     val c = LocalColors.current
+    QSwitch("Круговое меню под пером", "8 иконок по кругу вместо плоской полосы", settings.radialMenu) { settings.radialMenu = it }
+    if (settings.radialMenu) QSwitch("Закрывать колесо при отпускании", "Выбор только ведением пера без нажатий", settings.radialCloseOnLift) { settings.radialCloseOnLift = it }
     Choose("Задержать перо на месте", settings.penHold) { settings.penHold = it }
     Choose("Держать палец", settings.longPress, held = true) { settings.longPress = it }
     if (settings.longPress.tool != null && settings.longPress != Deed.Pick || settings.longPress == Deed.Last) QText("«${settings.longPress.title}» — пока держите: палец убрали, и в руке снова прежнее. Сначала прижмите палец, потом подносите перо: когда перо уже рядом, планшет пальцев не видит.", QText.small, c.mute, Modifier.padding(bottom = 8.dp))

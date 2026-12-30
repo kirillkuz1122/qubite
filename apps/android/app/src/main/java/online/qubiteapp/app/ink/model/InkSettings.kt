@@ -117,6 +117,8 @@ class InkSettings private constructor(context: Context, file: String = FILE) {
     var scribbleInCanvas by flag("scribbleInCanvas", false)
     /** Круговое меню из 8 слотов при удержании пера вместо плоской палитры. */
     var radialMenu by flag("radialMenu", true)
+    /** Закрывать колесо сразу, как только перо отпустили в стороне (чистый жест «зажал-выбрал-отпустил»). */
+    var radialCloseOnLift by flag("radialCloseOnLift", false)
     /** Библиотека рисунков: список вместо сетки и порядок сортировки. */
     var libraryList by flag("library-list", false)
     var librarySort by word("library-sort", "updated")
