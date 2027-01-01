@@ -37,7 +37,7 @@
 | IDEA-012 | Редактор кода | Свой редактор кода; Olympiad Judge, Code Visualizer, Algorithm Playground | — | new |
 | IDEA-013 | **Qubite Desktop** (Linux) | Аналог GNOME/KDE, тайлинг, сервисы Qubite встроены | Расширяет Tauri-клиент | new |
 | IDEA-014 | **Qubite OS** | Дистрибутив на базе CachyOS + Qubite Desktop: умный курсор, магазин приложений, AI-функции, лёгкий переход с Windows, свобода интерфейса и выбора стиля, лёгкий установщик и live-система | — | new |
-| IDEA-015 | Qubite CAD | Аналог Fusion 360/Blender, web и desktop | — | new |
+| IDEA-015 | Qubite CAD | Параметрический CAD, web и desktop. Модуль для Android-планшета после Пульта | [CAD-001](https://github.com/kirillkuz1122/qubite/issues/386), [D-1262](decisions/114.md) | accepted |
 | IDEA-016 | Qubite Art | На основе идей ArtCraft, но связан с экосистемой: свой минималистичный интерфейс, есть web-версия | EPIC-STUDIO | new |
 | IDEA-017 | Qubite Password | Свой менеджер паролей (passkeys, TOTP, автозаполнение; AI не видит хранилище) | EPIC-VAULT | new |
 | IDEA-018 | **Qubite Browser** | Браузер с 20 функциями: Site Remix, Feature Injection, Teach by Doing, Agent Tabs, Knowledge Capture, Project Sessions и др. (RAW §4) | Расширение Writer/Search | new |

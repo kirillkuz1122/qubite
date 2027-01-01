@@ -4,6 +4,10 @@
 
 Карточки задач — в [TASKS.md](TASKS.md). Сроков в датах нет: темп зависит от сессий агента и приёмки владельцем.
 
+## Очередь владельца от 01.01.2027
+
+[REV-002](https://github.com/kirillkuz1122/qubite/issues/385) — исправления, завершение «Рисования» и «Диска», работа без сети и синхронизация. Сразу после — [Пульт 2.0](https://github.com/kirillkuz1122/qubite/issues/292), затем [CAD-001](https://github.com/kirillkuz1122/qubite/issues/386) — модуль Qubite CAD для планшета. [Решения D-1260…1262](../product/decisions/114.md).
+
 ## 1. Этапы MVP
 
 ```mermaid
