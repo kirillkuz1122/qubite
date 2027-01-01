@@ -56,7 +56,7 @@ flowchart LR
 | EPIC-MCP | Собственный MCP-сервер, API-ключи, Context Capsules |
 | EPIC-TODAY | Today: виджеты, AI-дайджест, пространства, Progress Digest |
 | EPIC-PLANNER-2 | Гант, зависимости, таймтрекинг, Smart Scheduling, Project Autopilot |
-| EPIC-DOCS-2 | Вставки Ink, AI-правки, шаблоны, базы данных |
+| EPIC-DOCS-2 | [DOC-007 — вкладки и два документа рядом](https://github.com/kirillkuz1122/qubite/issues/384), вставки Ink, AI-правки, шаблоны, базы данных |
 | EPIC-INK-2 | PDF, инструменты, слои, Ink Replay |
 | EPIC-CHATGPT | Вход через ChatGPT и личные лимиты (после проверки условий OpenAI) |
 | EPIC-2FA | Двухфакторный вход, passkeys |

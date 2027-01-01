@@ -36,6 +36,7 @@
 | **[design/DESIGN_SYSTEM.md](design/DESIGN_SYSTEM.md)** | Дизайн-система v2 «Частицы»: правила §0, цвета, шрифт, состояния, движение, ссылка на макеты в Figma |
 | [design/COMPANIONS.md](design/COMPANIONS.md) | Помощники-питомцы и разбор видео-эталона |
 | [design/PULT.md](design/PULT.md) | Макеты модуля «Пульт» (HAR-002): кадры в Figma, что решено, вопросы владельцу |
+| [design/PULT_2.md](design/PULT_2.md) | Пульт 2.0 — тестовые версии, ход работ и обратная связь владельца (#292) |
 | [design/REFERENCES.md](design/REFERENCES.md) | Референсы по ощущению и выбор владельца |
 | [design/CLAUDE_DESIGN_PROMPT.md](design/CLAUDE_DESIGN_PROMPT.md) | Промпт для Claude Design: поиск визуального языка |
 
